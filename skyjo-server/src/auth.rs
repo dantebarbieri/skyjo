@@ -146,21 +146,16 @@ pub fn create_access_token(user: &User, secret: &str) -> Result<String, ServerEr
         exp: (now + Duration::minutes(ACCESS_TOKEN_EXPIRY_MINUTES)).timestamp(),
     };
 
-    jsonwebtoken::encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .map_err(|e| ServerError::InternalError(format!("JWT encode error: {e}")))
+    let key = EncodingKey::from_secret(secret.as_bytes())
+        .map_err(|e| ServerError::InternalError(format!("JWT key error: {e}")))?;
+    jsonwebtoken::encode(&Header::default(), &claims, &key)
+        .map_err(|e| ServerError::InternalError(format!("JWT encode error: {e}")))
 }
 
 pub fn validate_access_token(token: &str, secret: &str) -> Result<AuthUser, ServerError> {
-    let data = jsonwebtoken::decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &Validation::default(),
-    )
-    .map_err(|_| ServerError::Unauthorized)?;
+    let key = DecodingKey::from_secret(secret.as_bytes()).map_err(|_| ServerError::Unauthorized)?;
+    let data = jsonwebtoken::decode::<Claims>(token, &key, &Validation::default())
+        .map_err(|_| ServerError::Unauthorized)?;
 
     let user_id = Uuid::parse_str(&data.claims.sub).map_err(|_| ServerError::Unauthorized)?;
 

@@ -856,9 +856,9 @@ impl InteractiveGame {
         let my_board = self.boards[player].visible_view();
         let mut opponent_boards = Vec::with_capacity(self.num_players - 1);
         let mut opponent_indices = Vec::with_capacity(self.num_players - 1);
-        for i in 0..self.num_players {
+        for (i, board) in self.boards.iter().enumerate().take(self.num_players) {
             if i != player {
-                opponent_boards.push(self.boards[i].visible_view());
+                opponent_boards.push(board.visible_view());
                 opponent_indices.push(i);
             }
         }

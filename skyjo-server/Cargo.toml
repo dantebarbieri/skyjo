@@ -18,12 +18,12 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures = "0.3"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "derive", "uuid", "chrono"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "derive", "uuid", "chrono"] }
 zstd = "0.13"
 rmp-serde = "1"
 chrono = { version = "0.4", features = ["serde"] }
-argon2 = "0.5"
-jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+argon2 = { version = "0.5", features = ["std"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 sha2 = "0.10"
 
 [dev-dependencies]
