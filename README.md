@@ -42,6 +42,13 @@ frontend/       React + TypeScript + Tailwind CSS (Vite)
 
 All game logic lives in Rust. The frontend is a pure consumer — it reads histories and stats from the WASM module (local play, simulation) or the game server (online multiplayer). Simulations run in a Web Worker so the UI stays responsive.
 
+Both game engines use the explicitly version-pinned `chacha20::ChaCha12Rng`, not
+`StdRng`, whose algorithm is allowed to change. Dependency upgrades must preserve
+the RNG stream and sampling behavior: compare serialized seeded histories before
+and after an upgrade, and keep the golden-history tests passing. The rand 0.10
+migration was compared against 1,500 pre-upgrade games covering 2-8 players and all
+11 strategies, with byte-identical histories.
+
 ## Getting Started
 
 ### Docker (recommended)

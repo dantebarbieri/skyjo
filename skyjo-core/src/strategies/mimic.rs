@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -179,7 +179,7 @@ impl Strategy for MimicStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         // Spread flips across different columns — one per column until count is met.
         let mut cols: Vec<usize> = (0..view.num_cols).collect();
@@ -216,7 +216,7 @@ impl Strategy for MimicStrategy {
         result
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         if let Some(discard_val) = view.discard_top(0)
             && let Some(leader_board) = find_leader(view)
             && leader_has_value(leader_board, discard_val)
@@ -230,7 +230,7 @@ impl Strategy for MimicStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         if let Some(leader) = find_leader(view) {
             // Priority 1: Card matches a value on the leader's board
@@ -289,7 +289,7 @@ impl Strategy for MimicStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         // Priority 1: If card matches a leader's value, try to mirror column structure
         if let Some(leader) = find_leader(view)

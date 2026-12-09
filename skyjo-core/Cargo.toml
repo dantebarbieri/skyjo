@@ -6,4 +6,8 @@ edition = "2024"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rand = "0.9"
+rand = "0.10"
+chacha20 = { version = "=0.10.2", default-features = false, features = ["rng"] }
+
+[dev-dependencies]
+sha2 = "0.11"

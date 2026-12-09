@@ -176,7 +176,11 @@ pub fn generate_refresh_token() -> String {
 pub fn hash_refresh_token(token: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(token.as_bytes());
-    format!("{:x}", hasher.finalize())
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub fn refresh_token_expiry() -> chrono::DateTime<Utc> {
@@ -423,7 +427,7 @@ pub async fn user_count(pool: &PgPool) -> Result<i64, ServerError> {
 
 /// Generate a random password suitable for admin-created accounts.
 pub fn generate_random_password() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     let mut rng = rand::rng();
     let chars: Vec<char> = (0..16)
         .map(|_| {
@@ -441,6 +445,14 @@ pub fn generate_random_password() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_token_hash_preserves_stored_lowercase_hex_format() {
+        assert_eq!(
+            hash_refresh_token("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
 
     #[test]
     fn permission_level_from_id_maps_correctly() {

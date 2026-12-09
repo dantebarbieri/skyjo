@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -176,7 +176,7 @@ impl Strategy for SurvivorStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         let mut hidden: Vec<usize> = view
             .my_board
@@ -190,7 +190,7 @@ impl Strategy for SurvivorStrategy {
         hidden
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         let danger = danger_level(view.cumulative_scores[view.my_index]);
 
         if let Some(discard_val) = view.discard_top(0) {
@@ -220,7 +220,7 @@ impl Strategy for SurvivorStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let danger = danger_level(view.cumulative_scores[view.my_index]);
 
@@ -298,7 +298,7 @@ impl Strategy for SurvivorStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         let danger = danger_level(view.cumulative_scores[view.my_index]);
 
@@ -392,7 +392,7 @@ fn position_of_highest_revealed(board: &[VisibleSlot]) -> usize {
 fn pick_hidden_for_column_progress(
     view: &StrategyView,
     hidden: &[usize],
-    rng: &mut dyn RngCore,
+    rng: &mut dyn Rng,
 ) -> usize {
     let cols = column_analysis(view);
     for col_info in &cols {

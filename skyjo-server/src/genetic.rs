@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rand::rngs::StdRng;
-use rand::{Rng, RngCore, SeedableRng};
+use rand::{Rng, RngExt, SeedableRng};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -220,7 +220,7 @@ pub struct GeneticTrainingState {
 impl GeneticTrainingState {
     /// Create a new training state with a random population.
     pub fn new_random(model_path: PathBuf) -> Self {
-        let mut rng = StdRng::from_os_rng();
+        let mut rng = StdRng::from_rng(&mut rand::rng());
         let population: Vec<Vec<f32>> = (0..POPULATION_SIZE)
             .map(|_| random_genome(&mut rng))
             .collect();
@@ -281,7 +281,7 @@ impl GeneticTrainingState {
                             data.total_games_trained,
                             data.saved_generations.len(),
                         );
-                        let mut rng = StdRng::from_os_rng();
+                        let mut rng = StdRng::from_rng(&mut rand::rng());
                         // Rebuild population around the best genome
                         let mut population = Vec::with_capacity(POPULATION_SIZE);
                         population.push(data.best_genome.clone());
@@ -518,7 +518,7 @@ impl GeneticTrainingState {
             .find(|sg| sg.name == name)
             .ok_or_else(|| format!("No saved generation named '{name}'"))?
             .clone();
-        let mut rng = StdRng::from_os_rng();
+        let mut rng = StdRng::from_rng(&mut rand::rng());
         let mut population = Vec::with_capacity(POPULATION_SIZE);
         population.push(saved.genome.clone());
         for _ in 1..POPULATION_SIZE {
@@ -554,7 +554,7 @@ impl GeneticTrainingState {
     /// Reset to a new random population (Generation 0) with a new lineage hash.
     /// Preserved saved generations are kept (they have their own lineage hashes).
     pub fn reset(&mut self) {
-        let mut rng = StdRng::from_os_rng();
+        let mut rng = StdRng::from_rng(&mut rand::rng());
         self.population = (0..POPULATION_SIZE)
             .map(|_| random_genome(&mut rng))
             .collect();
@@ -597,7 +597,7 @@ fn compute_lineage_hash(genome: &[f32]) -> String {
 
 // --- Genetic algorithm operations ---
 
-fn random_genome(rng: &mut dyn RngCore) -> Vec<f32> {
+fn random_genome(rng: &mut dyn Rng) -> Vec<f32> {
     (0..GENOME_SIZE)
         .map(|_| {
             let bits = rng.next_u32();
@@ -607,7 +607,11 @@ fn random_genome(rng: &mut dyn RngCore) -> Vec<f32> {
 }
 
 /// Tournament selection: pick the best of `TOURNAMENT_SIZE` random individuals.
-fn tournament_select(population: &[Vec<f32>], fitnesses: &[f64], rng: &mut impl Rng) -> Vec<f32> {
+fn tournament_select(
+    population: &[Vec<f32>],
+    fitnesses: &[f64],
+    rng: &mut impl RngExt,
+) -> Vec<f32> {
     let mut best_idx = rng.random_range(0..population.len());
     let mut best_fit = fitnesses[best_idx];
     for _ in 1..TOURNAMENT_SIZE {
@@ -623,7 +627,7 @@ fn tournament_select(population: &[Vec<f32>], fitnesses: &[f64], rng: &mut impl 
 /// Simulated Binary Crossover (SBX) with distribution index η.
 /// Unlike BLX-α, SBX preserves locality: offspring tend to cluster near parents
 /// with occasional exploration, making it much more effective in high dimensions.
-fn crossover(parent_a: &[f32], parent_b: &[f32], rng: &mut impl Rng) -> Vec<f32> {
+fn crossover(parent_a: &[f32], parent_b: &[f32], rng: &mut impl RngExt) -> Vec<f32> {
     const ETA: f32 = 20.0; // distribution index: higher = more exploitation
     parent_a
         .iter()
@@ -648,7 +652,7 @@ fn crossover(parent_a: &[f32], parent_b: &[f32], rng: &mut impl Rng) -> Vec<f32>
 /// Mutate a genome in place with Gaussian perturbation and occasional resets.
 fn mutate(
     genome: &mut [f32],
-    rng: &mut impl Rng,
+    rng: &mut impl RngExt,
     mutation_rate: f64,
     mutation_sigma: f32,
     reset_rate: f64,
@@ -670,7 +674,7 @@ fn mutate(
 /// Select an opponent strategy based on the weighted mix.
 /// 50% Statistician, 30% self-play, 10% Defensive/Clearer, 10% Greedy/Rusher.
 fn select_opponent(
-    rng: &mut impl Rng,
+    rng: &mut impl RngExt,
     population: &[Vec<f32>],
     current_idx: usize,
     games_trained: usize,
@@ -700,7 +704,7 @@ fn select_opponent(
 
 /// Select the number of players for a training game.
 /// 30% 2-player, 30% 3-player, 25% 4-player, 15% 5-6 player.
-fn select_player_count(rng: &mut impl Rng) -> usize {
+fn select_player_count(rng: &mut impl RngExt) -> usize {
     let r: f64 = rng.random();
     if r < 0.30 {
         2

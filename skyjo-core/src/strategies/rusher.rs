@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 
 use crate::card::{CardValue, VisibleSlot};
@@ -126,7 +126,7 @@ impl Strategy for RusherStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         let mut hidden: Vec<usize> = view
             .my_board
@@ -140,7 +140,7 @@ impl Strategy for RusherStrategy {
         hidden
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         if let Some(discard_val) = view.discard_top(0) {
             // Take from discard if card is <= 0
             if discard_val <= 0 {
@@ -160,7 +160,7 @@ impl Strategy for RusherStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let hidden: Vec<usize> = view
             .my_board
@@ -200,7 +200,7 @@ impl Strategy for RusherStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         // Check if it completes a column clear — place there
         if let Some(pos) = column_clear_position(view, drawn_card) {

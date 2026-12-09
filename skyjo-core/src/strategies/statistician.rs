@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -175,7 +175,7 @@ impl Strategy for StatisticianStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         // No information to optimize on at this point
         let mut hidden: Vec<usize> = view
@@ -190,7 +190,7 @@ impl Strategy for StatisticianStrategy {
         hidden
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         let avg = average_unknown_value(view);
 
         // Evaluate: what's the best delta we get from taking the discard top?
@@ -228,7 +228,7 @@ impl Strategy for StatisticianStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let avg = average_unknown_value(view);
         let go_out = should_go_out(view, avg);
@@ -338,7 +338,7 @@ impl Strategy for StatisticianStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         let avg = average_unknown_value(view);
         let next_board = next_player_board(view);
@@ -487,7 +487,7 @@ fn pick_flip_for_mode(
     view: &StrategyView,
     hidden: &[usize],
     go_out: bool,
-    rng: &mut dyn RngCore,
+    rng: &mut dyn Rng,
 ) -> usize {
     if go_out {
         // In go-out mode, just flip any hidden to make progress

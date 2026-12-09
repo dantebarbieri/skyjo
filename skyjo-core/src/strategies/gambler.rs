@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -131,7 +131,7 @@ impl Strategy for GamblerStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         let mut hidden: Vec<usize> = view
             .my_board
@@ -145,7 +145,7 @@ impl Strategy for GamblerStrategy {
         hidden
     }
 
-    fn choose_draw(&self, _view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, _view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         DrawChoice::DrawFromDeck
     }
 
@@ -153,7 +153,7 @@ impl Strategy for GamblerStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let cols = column_analysis(view);
 
@@ -196,7 +196,7 @@ impl Strategy for GamblerStrategy {
         &self,
         view: &StrategyView,
         _drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> usize {
         // Replace a random hidden card if any exist
         let hidden: Vec<usize> = view
