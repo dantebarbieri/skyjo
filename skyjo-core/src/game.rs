@@ -1,9 +1,7 @@
-use rand::prelude::SliceRandom;
-// Use StdRng (ChaCha12) instead of StdRng to ensure identical RNG sequences
-// across all platforms. StdRng uses different algorithms on 32-bit (WASM)
-// vs 64-bit (native), causing different game outcomes for the same seed.
+// Name and pin the algorithm: StdRng may change its stream in future releases.
+use chacha20::ChaCha12Rng;
 use rand::SeedableRng;
-use rand::rngs::StdRng;
+use rand::prelude::SliceRandom;
 
 /// Default safety limit: maximum turns per round to prevent infinite loops.
 /// In standard Skyjo (150 cards, 4 cols × 3 rows), a round typically takes
@@ -20,7 +18,7 @@ use crate::strategy::{DeckDrawAction, DrawChoice, Strategy, StrategyView};
 pub struct Game {
     rules: Box<dyn Rules>,
     strategies: Vec<Box<dyn Strategy>>,
-    rng: StdRng,
+    rng: ChaCha12Rng,
     num_players: usize,
     _seed: u64,
 
@@ -57,7 +55,7 @@ impl Game {
         let rules_name = rules.name().to_string();
 
         Ok(Game {
-            rng: StdRng::seed_from_u64(seed),
+            rng: ChaCha12Rng::seed_from_u64(seed),
             num_players,
             _seed: seed,
             boards: Vec::new(),

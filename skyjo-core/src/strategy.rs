@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::card::{CardValue, VisibleSlot};
@@ -125,7 +125,7 @@ pub enum DeckDrawAction {
 }
 
 /// Defines player decision-making at each point in a turn.
-/// All methods receive `&mut dyn RngCore` to enable deterministic randomness.
+/// All methods receive `&mut dyn Rng` to enable deterministic randomness.
 pub trait Strategy: Send + Sync {
     fn name(&self) -> &str;
 
@@ -139,18 +139,18 @@ pub trait Strategy: Send + Sync {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize>;
 
     /// Choose whether to draw from the deck or a discard pile.
-    fn choose_draw(&self, view: &StrategyView, rng: &mut dyn RngCore) -> DrawChoice;
+    fn choose_draw(&self, view: &StrategyView, rng: &mut dyn Rng) -> DrawChoice;
 
     /// After drawing from the deck, decide to keep or discard.
     fn choose_deck_draw_action(
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction;
 
     /// After drawing from a discard pile (must keep), choose where to place it.
@@ -158,6 +158,6 @@ pub trait Strategy: Send + Sync {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> usize;
 }

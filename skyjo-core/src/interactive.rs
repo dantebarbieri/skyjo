@@ -1,6 +1,6 @@
+use chacha20::ChaCha12Rng;
 use rand::SeedableRng;
 use rand::prelude::SliceRandom;
-use rand::rngs::StdRng;
 use serde::{Deserialize, Serialize};
 
 use crate::board::PlayerBoard;
@@ -106,7 +106,7 @@ enum Phase {
 /// Interactive, step-based game engine for human play.
 pub struct InteractiveGame {
     rules: Box<dyn Rules>,
-    rng: StdRng,
+    rng: ChaCha12Rng,
     num_players: usize,
     player_names: Vec<String>,
 
@@ -162,7 +162,7 @@ impl InteractiveGame {
         let rules_name = rules.name().to_string();
 
         let mut game = InteractiveGame {
-            rng: StdRng::seed_from_u64(seed),
+            rng: ChaCha12Rng::seed_from_u64(seed),
             num_players,
             player_names,
             boards: Vec::new(),
@@ -1110,7 +1110,7 @@ mod tests {
     /// Play a complete game through the interactive API and verify it finishes.
     #[test]
     fn interactive_game_plays_to_completion() {
-        use rand::Rng;
+        use rand::RngExt;
 
         let seed = 123;
         let mut game = InteractiveGame::new(
@@ -1121,7 +1121,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut rng = StdRng::seed_from_u64(seed + 1000); // separate rng for random choices
+        let mut rng = ChaCha12Rng::seed_from_u64(seed + 1000); // separate rng for random choices
         let mut max_actions = 10_000;
 
         loop {

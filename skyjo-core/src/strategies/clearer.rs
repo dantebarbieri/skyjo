@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -149,7 +149,7 @@ impl Strategy for ClearerStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         // Flip cards in the same column to maximize chance of finding an early match.
         // Pick a random column, take as many flips there as possible, then spill into
@@ -177,7 +177,7 @@ impl Strategy for ClearerStrategy {
         result
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         if let Some(discard_val) = view.discard_top(0) {
             // Check if discard value completes or advances a column clear
             if find_clear_target(view, discard_val).is_some() {
@@ -197,7 +197,7 @@ impl Strategy for ClearerStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         // Priority 1: Does this card complete a column clear?
         if let Some(pos) = find_completing_position(view, drawn_card) {
@@ -247,7 +247,7 @@ impl Strategy for ClearerStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         // Priority 1: Complete a column clear
         if let Some(pos) = find_completing_position(view, drawn_card) {
@@ -390,7 +390,7 @@ fn find_build_position(view: &StrategyView, value: CardValue) -> Option<usize> {
 fn pick_hidden_in_partial_column(
     view: &StrategyView,
     hidden: &[usize],
-    rng: &mut dyn RngCore,
+    rng: &mut dyn Rng,
 ) -> usize {
     let cols = column_analysis(view);
     for col_info in &cols {

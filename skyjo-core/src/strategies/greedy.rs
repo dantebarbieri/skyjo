@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -121,7 +121,7 @@ impl Strategy for GreedyStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         let mut hidden: Vec<usize> = view
             .my_board
@@ -135,7 +135,7 @@ impl Strategy for GreedyStrategy {
         hidden
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         if let Some(discard_val) = view.discard_top(0) {
             let highest_revealed = highest_revealed_value(&view.my_board);
             if discard_val <= 0 || highest_revealed.is_some_and(|h| discard_val < h) {
@@ -149,7 +149,7 @@ impl Strategy for GreedyStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let hidden: Vec<usize> = view
             .my_board
@@ -187,7 +187,7 @@ impl Strategy for GreedyStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         best_replacement_position(view, drawn_card)
     }

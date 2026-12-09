@@ -1,4 +1,4 @@
-use rand::RngCore;
+use rand::Rng;
 use rand::prelude::SliceRandom;
 use rand::seq::IndexedRandom;
 
@@ -64,7 +64,7 @@ impl Strategy for RandomStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> Vec<usize> {
         let mut hidden: Vec<usize> = view
             .my_board
@@ -78,7 +78,7 @@ impl Strategy for RandomStrategy {
         hidden
     }
 
-    fn choose_draw(&self, view: &StrategyView, rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, rng: &mut dyn Rng) -> DrawChoice {
         // 50/50 between deck and discard (if discard available)
         let has_discard = view.discard_piles.iter().any(|p| !p.is_empty());
         if has_discard && random_bool(rng) {
@@ -101,7 +101,7 @@ impl Strategy for RandomStrategy {
         &self,
         view: &StrategyView,
         _drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let non_cleared: Vec<usize> = view
             .my_board
@@ -134,7 +134,7 @@ impl Strategy for RandomStrategy {
         &self,
         view: &StrategyView,
         _drawn_card: CardValue,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
     ) -> usize {
         let non_cleared: Vec<usize> = view
             .my_board
@@ -147,7 +147,7 @@ impl Strategy for RandomStrategy {
     }
 }
 
-fn random_bool(rng: &mut dyn RngCore) -> bool {
+fn random_bool(rng: &mut dyn Rng) -> bool {
     rng.next_u32() & 1 == 0
 }
 

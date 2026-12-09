@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::card::{CardValue, VisibleSlot};
@@ -226,7 +226,7 @@ impl NeuralNetwork {
     }
 
     /// Create a random NN using He initialization for ReLU layers.
-    pub fn random(rng: &mut dyn RngCore) -> Self {
+    pub fn random(rng: &mut dyn Rng) -> Self {
         let mut genome = Vec::with_capacity(GENOME_SIZE);
 
         // He initialization scale = sqrt(2 / fan_in)
@@ -304,7 +304,7 @@ impl NeuralNetwork {
 }
 
 /// Generate a weight using He initialization (normal distribution with given scale).
-fn he_init_weight(rng: &mut dyn RngCore, scale: f32) -> f32 {
+fn he_init_weight(rng: &mut dyn Rng, scale: f32) -> f32 {
     // Box-Muller transform for normal distribution
     let u1 = (rng.next_u32() as f32 / u32::MAX as f32).max(0.0001);
     let u2 = rng.next_u32() as f32 / u32::MAX as f32 * std::f32::consts::TAU;
@@ -688,7 +688,7 @@ impl Strategy for GeneticStrategy {
         &self,
         view: &StrategyView,
         count: usize,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> Vec<usize> {
         let features = extract_features(view, None);
         let outputs = self.nn.forward(&features);
@@ -702,7 +702,7 @@ impl Strategy for GeneticStrategy {
         scored.into_iter().take(count).map(|(i, _)| i).collect()
     }
 
-    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn RngCore) -> DrawChoice {
+    fn choose_draw(&self, view: &StrategyView, _rng: &mut dyn Rng) -> DrawChoice {
         let features = extract_features(view, None);
         let outputs = self.nn.forward(&features);
 
@@ -721,7 +721,7 @@ impl Strategy for GeneticStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> DeckDrawAction {
         let features = extract_features(view, Some(drawn_card));
         let outputs = self.nn.forward(&features);
@@ -758,7 +758,7 @@ impl Strategy for GeneticStrategy {
         &self,
         view: &StrategyView,
         drawn_card: CardValue,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
     ) -> usize {
         let features = extract_features(view, Some(drawn_card));
         let outputs = self.nn.forward(&features);
