@@ -1,5 +1,5 @@
 # Stage 1: Build server binary
-FROM rust:1.88 AS server-build
+FROM rust:1.94-bookworm AS server-build
 
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./

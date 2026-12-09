@@ -321,8 +321,8 @@ pub fn extract_features(view: &StrategyView, drawn_card: Option<CardValue>) -> V
 
     // Board slots (12 * 3 = 36 features)
     let num_slots = view.num_rows * view.num_cols;
-    for i in 0..num_slots {
-        match &view.my_board[i] {
+    for slot in view.my_board.iter().take(num_slots) {
+        match slot {
             VisibleSlot::Hidden => {
                 features.push(1.0); // is_hidden
                 features.push(0.0); // is_revealed

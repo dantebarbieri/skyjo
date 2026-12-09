@@ -82,7 +82,7 @@ impl Persistence {
         .execute(&self.pool)
         .await?;
 
-        let migrations: &[(&str, &str)] = &[
+        let migrations: &[(&str, &'static str)] = &[
             (
                 "001_initial",
                 include_str!("../../migrations/001_initial.sql"),
@@ -105,7 +105,7 @@ impl Persistence {
             ),
         ];
 
-        for (name, sql) in migrations {
+        for &(name, sql) in migrations {
             let applied: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM _migrations WHERE name = $1)")
                     .bind(name)
@@ -1068,7 +1068,8 @@ impl Persistence {
     ) -> Result<i64, PersistenceError> {
         let sql =
             format!("SELECT COUNT(DISTINCT gs.game_id) FROM game_summary gs WHERE {where_clause}");
-        let mut query = sqlx::query_scalar::<_, i64>(&sql);
+        // where_clause contains only fixed SQL fragments and `$n` placeholders.
+        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
         query = bind_game_list_filters(query, params);
         let count = query.fetch_one(&self.pool).await?;
         Ok(count)
@@ -1111,7 +1112,8 @@ impl Persistence {
             ORDER BY {sort_col} {sort_dir} NULLS LAST, game_id
             LIMIT ${limit_param} OFFSET ${offset_param}",
         );
-        let mut query = sqlx::query_as::<_, GameSummaryRow>(&sql);
+        // Interpolated values are fixed fragments, whitelisted sort keys, and `$n` placeholders.
+        let mut query = sqlx::query_as::<_, GameSummaryRow>(sqlx::AssertSqlSafe(sql));
         query = bind_game_list_filters_query_as(query, params);
         query = query.bind(per_page).bind(offset);
         let rows = query.fetch_all(&self.pool).await?;

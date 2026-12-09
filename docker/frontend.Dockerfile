@@ -1,5 +1,5 @@
 # Stage 1: Build WASM from Rust
-FROM rust:1.88 AS wasm-build
+FROM rust:1.94-bookworm AS wasm-build
 
 RUN curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
 
@@ -18,7 +18,7 @@ FROM node:22-alpine AS frontend-build
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+RUN corepack enable && corepack install -g pnpm@12.28.0
 
 WORKDIR /app
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
