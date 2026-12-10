@@ -84,21 +84,16 @@ export default function NavBar() {
 
   const closeMobile = () => setMobileOpen(false);
 
+  // With shared accounts on, the account strip under the nav handles sign-in.
+  const localAuth = backendAvailable && !shared.enabled;
+
   const handleSignIn = () => {
     closeMobile();
-    if (shared.enabled) {
-      shared.signIn();
-      return;
-    }
     navigate('/login');
   };
 
   const handleSignOut = () => {
     closeMobile();
-    if (shared.enabled) {
-      void shared.signOut();
-      return;
-    }
     logout();
     navigate('/');
   };
@@ -117,20 +112,7 @@ export default function NavBar() {
 
         {/* Desktop auth section — pushed to the right */}
         <div className="ml-auto hidden sm:flex items-center gap-2">
-          {backendAvailable && shared.account && (
-            <>
-              <a
-                href={shared.settingsUrl ?? undefined}
-                className="text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {shared.account.name}
-              </a>
-              <Button variant="ghost" size="sm" className="text-xs sm:text-sm" onClick={handleSignOut}>
-                Sign Out
-              </Button>
-            </>
-          )}
-          {backendAvailable && isAuthenticated && user && (
+          {localAuth && isAuthenticated && user && (
             <>
               <NavLink
                 to="/settings"
@@ -163,7 +145,7 @@ export default function NavBar() {
               </Button>
             </>
           )}
-          {backendAvailable && !isAuthenticated && !shared.account && (
+          {localAuth && !isAuthenticated && (
             <Button
               variant="ghost"
               size="sm"
@@ -194,22 +176,11 @@ export default function NavBar() {
               <div className="flex flex-col gap-1 px-3 pb-3">
                 <NavLinks variant="mobile" onNavigate={closeMobile} />
               </div>
-              {backendAvailable && (
+              {localAuth && (
                 <>
                   <div className="mx-3 h-px bg-border" />
                   <div className="flex flex-col gap-1 px-3 py-3">
-                    {shared.account ? (
-                      <>
-                        <a href={shared.settingsUrl ?? undefined} className={mobileLinkClass(false)}>
-                          {shared.account.name}
-                        </a>
-                        <SheetClose asChild>
-                          <Button variant="ghost" className="justify-start" onClick={handleSignOut}>
-                            Sign Out
-                          </Button>
-                        </SheetClose>
-                      </>
-                    ) : isAuthenticated && user ? (
+                    {isAuthenticated && user ? (
                       <>
                         <NavLink
                           to="/settings"

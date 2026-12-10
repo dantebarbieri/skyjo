@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NavBar from '@/components/nav-bar';
+import AccountHeader from '@/components/account-header';
 import ConnectionBanner from '@/components/connection-banner';
 import PwaUpdatePrompt from '@/components/pwa-update-prompt';
 import { useAuth } from '@/contexts/auth-context';
@@ -34,7 +35,10 @@ export default function App() {
   return (
     <TooltipProvider>
       <div className="min-h-screen bg-background text-foreground">
-        <NavBar />
+        <header>
+          <NavBar />
+          <AccountHeader />
+        </header>
         <ConnectionBanner />
         <div className="mx-auto max-w-7xl px-3 py-4 sm:px-4 sm:py-6">
           <Outlet />

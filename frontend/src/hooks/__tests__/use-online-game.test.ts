@@ -14,7 +14,6 @@ const mockShared = {
   enabled: false,
   account: null as { id: string; name: string; kind: 'full' } | null,
   getGameToken: vi.fn(() => Promise.resolve('game-token')),
-  signIn: () => {},
 };
 vi.mock('@/lib/shared-accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/shared-accounts')>()),

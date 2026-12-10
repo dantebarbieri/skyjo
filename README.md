@@ -106,7 +106,11 @@ When enabled:
 - games where every seat is an account (bots resolve to their bot profiles) are
   recorded in the accounts ledger as casual matches;
 - the legacy `/api/auth/*`, `/api/users/me/*` and `/api/admin/users*` endpoints
-  answer 410 Gone, while `password_hash` is kept for the rollback window.
+  answer 410 Gone, while `password_hash` is kept for the rollback window;
+- every page shows the shared `<accounts-header>` widget in a strip under the
+  nav bar (`src/components/account-header.tsx`). It shows the account and offers
+  Save account / Sign in, Sign out and Account settings, and it replaces the
+  nav bar's own sign-in controls.
 
 #### Legacy account migration (§14)
 
