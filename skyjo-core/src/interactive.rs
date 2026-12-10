@@ -6,9 +6,64 @@ use serde::{Deserialize, Serialize};
 use crate::board::PlayerBoard;
 use crate::card::{CardValue, Slot, VisibleSlot};
 use crate::error::{Result, SkyjoError};
-use crate::history::{ColumnClearEvent, GameHistory, RoundHistory, TurnAction, TurnRecord};
+use crate::history::{
+    ColumnClearEvent, GameHistory, RngMode, RoundHistory, TurnAction, TurnRecord,
+};
 use crate::rules::Rules;
 use crate::strategy::{DeckDrawAction, DrawChoice, Strategy, StrategyView};
+
+/// Revision of the interactive engine's observable behaviour. Bump whenever a
+/// change would make an old action log replay to a different state, so stored
+/// in-progress games recorded under an older revision are not resumed.
+///
+/// Rev 2: bot decisions use a per-decision strategy RNG ([`RngMode::PerDecision`]).
+pub const RULES_REV: u32 = 2;
+
+/// Seed for the strategy RNG used for one bot decision.
+///
+/// Derived from the game seed, the number of actions applied so far and the
+/// acting seat, so it never touches the gameplay RNG that deals and reshuffles.
+pub fn strategy_seed(game_seed: u64, action_index: u64, seat: usize) -> u64 {
+    fn splitmix64(mut z: u64) -> u64 {
+        z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+    // Domain tag "strategy" keeps this stream distinct from any future derived seeds.
+    let tag = u64::from_le_bytes(*b"strategy");
+    let mut h = splitmix64(game_seed ^ tag);
+    h = splitmix64(h ^ action_index);
+    splitmix64(h ^ seat as u64)
+}
+
+/// Complete engine state, including every hidden card, the deck order and
+/// discard piles. Used for resume integrity checks and as the god view in
+/// replay bundles. Never send this to players during a live game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameSnapshot {
+    pub rules_rev: u32,
+    pub rng_mode: RngMode,
+    pub seed: u64,
+    pub action_count: u64,
+    pub num_players: usize,
+    pub player_names: Vec<String>,
+    pub num_rows: usize,
+    pub num_cols: usize,
+    pub round_number: usize,
+    pub phase: String,
+    pub current_player: usize,
+    pub starter: usize,
+    pub boards: Vec<Vec<Slot>>,
+    pub deck: Vec<CardValue>,
+    pub discard_piles: Vec<Vec<CardValue>>,
+    pub cumulative_scores: Vec<i32>,
+    pub going_out_player: Option<usize>,
+    pub turns_after_goer: usize,
+    pub last_round_goer: Option<usize>,
+    pub completed_rounds: usize,
+    pub current_round_turns: usize,
+}
 
 /// What the game needs from the current player.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,7 +107,7 @@ pub enum ActionNeeded {
 }
 
 /// An action submitted by a player.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum PlayerAction {
     InitialFlip { position: usize },
@@ -106,7 +161,11 @@ enum Phase {
 /// Interactive, step-based game engine for human play.
 pub struct InteractiveGame {
     rules: Box<dyn Rules>,
+    /// Gameplay RNG: deals and reshuffles only (plus bot decisions in legacy mode).
     rng: ChaCha12Rng,
+    rng_mode: RngMode,
+    /// Number of successfully applied actions.
+    action_count: u64,
     num_players: usize,
     player_names: Vec<String>,
 
@@ -146,11 +205,24 @@ pub struct InteractiveGame {
 }
 
 impl InteractiveGame {
+    /// Create a game using the current engine revision ([`RngMode::PerDecision`]).
     pub fn new(
         rules: Box<dyn Rules>,
         num_players: usize,
         player_names: Vec<String>,
         seed: u64,
+    ) -> Result<Self> {
+        Self::new_with_rng_mode(rules, num_players, player_names, seed, RngMode::PerDecision)
+    }
+
+    /// Create a game with an explicit RNG mode. `Legacy` reproduces games played
+    /// before the RNG split, where bots drew from the gameplay RNG.
+    pub fn new_with_rng_mode(
+        rules: Box<dyn Rules>,
+        num_players: usize,
+        player_names: Vec<String>,
+        seed: u64,
+        rng_mode: RngMode,
     ) -> Result<Self> {
         if num_players < 2 {
             return Err(SkyjoError::NotEnoughPlayers);
@@ -163,6 +235,8 @@ impl InteractiveGame {
 
         let mut game = InteractiveGame {
             rng: ChaCha12Rng::seed_from_u64(seed),
+            rng_mode,
+            action_count: 0,
             num_players,
             player_names,
             boards: Vec::new(),
@@ -195,6 +269,68 @@ impl InteractiveGame {
 
         game.deal_round()?;
         Ok(game)
+    }
+
+    /// Rebuild a game by applying a logged action sequence from the start.
+    ///
+    /// Never consults a strategy: bot moves are replayed from the log, so the
+    /// result depends only on the seed, rules and actions.
+    pub fn replay(
+        rules: Box<dyn Rules>,
+        num_players: usize,
+        player_names: Vec<String>,
+        seed: u64,
+        actions: impl IntoIterator<Item = PlayerAction>,
+    ) -> Result<Self> {
+        let mut game = Self::new(rules, num_players, player_names, seed)?;
+        for action in actions {
+            game.apply_action(action)?;
+        }
+        Ok(game)
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    pub fn rng_mode(&self) -> RngMode {
+        self.rng_mode
+    }
+
+    /// Number of actions applied so far (the index the next action will get).
+    pub fn action_count(&self) -> u64 {
+        self.action_count
+    }
+
+    pub fn is_game_over(&self) -> bool {
+        matches!(self.phase, Phase::GameOver)
+    }
+
+    /// Full engine state including hidden cards. See [`GameSnapshot`].
+    pub fn snapshot(&self) -> GameSnapshot {
+        GameSnapshot {
+            rules_rev: RULES_REV,
+            rng_mode: self.rng_mode,
+            seed: self.seed,
+            action_count: self.action_count,
+            num_players: self.num_players,
+            player_names: self.player_names.clone(),
+            num_rows: self.rules.num_rows(),
+            num_cols: self.rules.num_cols(),
+            round_number: self.round_number,
+            phase: format!("{:?}", self.phase),
+            current_player: self.current_player,
+            starter: self.starter,
+            boards: self.boards.iter().map(|b| b.slots.clone()).collect(),
+            deck: self.deck.clone(),
+            discard_piles: self.discard_piles.clone(),
+            cumulative_scores: self.cumulative_scores.clone(),
+            going_out_player: self.going_out_player,
+            turns_after_goer: self.turns_after_goer,
+            last_round_goer: self.last_round_goer,
+            completed_rounds: self.completed_rounds.len(),
+            current_round_turns: self.current_round_turns.len(),
+        }
     }
 
     fn deal_round(&mut self) -> Result<()> {
@@ -303,6 +439,14 @@ impl InteractiveGame {
     /// Apply a player action and advance the game state.
     /// Returns the resulting ActionNeeded.
     pub fn apply_action(&mut self, action: PlayerAction) -> Result<ActionNeeded> {
+        let result = self.apply_action_inner(action);
+        if result.is_ok() {
+            self.action_count += 1;
+        }
+        result
+    }
+
+    fn apply_action_inner(&mut self, action: PlayerAction) -> Result<ActionNeeded> {
         self.last_column_clears.clear();
 
         match (&self.phase, action) {
@@ -412,8 +556,9 @@ impl InteractiveGame {
             ) => {
                 let drawn = *drawn_card;
                 let target = self.rules.discard_target(self.current_player);
-                self.discard_piles[target].push(drawn);
+                // Flip first so a rejected position leaves the game untouched.
                 self.boards[self.current_player].flip(position)?;
+                self.discard_piles[target].push(drawn);
                 self.last_column_clears = self.check_and_clear_columns(self.current_player, None);
 
                 // Record turn for history
@@ -780,6 +925,7 @@ impl InteractiveGame {
             rounds: self.completed_rounds.clone(),
             final_scores: self.cumulative_scores.clone(),
             winners,
+            rng_mode: self.rng_mode,
         }
     }
 
@@ -795,8 +941,32 @@ impl InteractiveGame {
     }
 
     /// Compute the action a bot strategy would take in the current game state.
-    /// Uses the game's RNG for deterministic bot behavior.
+    ///
+    /// In [`RngMode::PerDecision`] games the strategy gets a fresh RNG seeded by
+    /// [`strategy_seed`], leaving the gameplay RNG untouched; in legacy games it
+    /// draws from the gameplay RNG as before the split.
     pub fn get_bot_action(&mut self, strategy: &dyn Strategy) -> Result<PlayerAction> {
+        match self.rng_mode {
+            RngMode::PerDecision => {
+                let seat = self.current_player_index().unwrap_or(self.current_player);
+                let mut rng =
+                    ChaCha12Rng::seed_from_u64(strategy_seed(self.seed, self.action_count, seat));
+                self.bot_action_with_rng(strategy, &mut rng)
+            }
+            RngMode::Legacy => {
+                let mut rng = std::mem::replace(&mut self.rng, ChaCha12Rng::seed_from_u64(0));
+                let result = self.bot_action_with_rng(strategy, &mut rng);
+                self.rng = rng;
+                result
+            }
+        }
+    }
+
+    fn bot_action_with_rng(
+        &self,
+        strategy: &dyn Strategy,
+        rng: &mut ChaCha12Rng,
+    ) -> Result<PlayerAction> {
         match &self.phase {
             Phase::SetupFlips {
                 next_player,
@@ -805,7 +975,7 @@ impl InteractiveGame {
                 let player = *next_player;
                 let remaining = *flips_remaining;
                 let view = self.build_strategy_view(player);
-                let positions = strategy.choose_initial_flips(&view, remaining, &mut self.rng);
+                let positions = strategy.choose_initial_flips(&view, remaining, rng);
                 if positions.is_empty() {
                     return Err(SkyjoError::InvalidAction(
                         "Strategy returned no flip positions".into(),
@@ -817,7 +987,7 @@ impl InteractiveGame {
             }
             Phase::WaitingForDraw => {
                 let view = self.build_strategy_view(self.current_player);
-                let choice = strategy.choose_draw(&view, &mut self.rng);
+                let choice = strategy.choose_draw(&view, rng);
                 match choice {
                     DrawChoice::DrawFromDeck => Ok(PlayerAction::DrawFromDeck),
                     DrawChoice::DrawFromDiscard(pile_index) => {
@@ -828,7 +998,7 @@ impl InteractiveGame {
             Phase::WaitingForDeckDrawAction { drawn_card } => {
                 let drawn_card = *drawn_card;
                 let view = self.build_strategy_view(self.current_player);
-                let action = strategy.choose_deck_draw_action(&view, drawn_card, &mut self.rng);
+                let action = strategy.choose_deck_draw_action(&view, drawn_card, rng);
                 match action {
                     DeckDrawAction::Keep(position) => Ok(PlayerAction::KeepDeckDraw { position }),
                     DeckDrawAction::DiscardAndFlip(position) => {
@@ -839,8 +1009,7 @@ impl InteractiveGame {
             Phase::WaitingForDiscardPlacement { drawn_card, .. } => {
                 let drawn_card = *drawn_card;
                 let view = self.build_strategy_view(self.current_player);
-                let position =
-                    strategy.choose_discard_draw_placement(&view, drawn_card, &mut self.rng);
+                let position = strategy.choose_discard_draw_placement(&view, drawn_card, rng);
                 Ok(PlayerAction::PlaceDiscardDraw { position })
             }
             Phase::RoundOver => Ok(PlayerAction::ContinueToNextRound),

@@ -13,8 +13,11 @@ pub use board::PlayerBoard;
 pub use card::{CardValue, Slot, VisibleSlot, standard_deck};
 pub use error::{Result, SkyjoError};
 pub use game::{DEFAULT_MAX_TURNS_PER_ROUND, Game};
-pub use history::GameHistory;
-pub use interactive::{ActionNeeded, InteractiveGame, InteractiveGameState, PlayerAction};
+pub use history::{GameHistory, RngMode};
+pub use interactive::{
+    ActionNeeded, GameSnapshot, InteractiveGame, InteractiveGameState, PlayerAction, RULES_REV,
+    strategy_seed,
+};
 pub use rules::{Rules, StandardRules};
 pub use simulator::{AggregateStats, GameStats, Simulator, SimulatorConfig};
 pub use strategies::common::common_concepts;

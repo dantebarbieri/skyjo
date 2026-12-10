@@ -11,7 +11,7 @@ use crate::AppStateInner;
 use crate::error::ServerError;
 use crate::messages::{ClientMessage, PlayerSlotType, ServerMessage, WireFormat};
 use crate::persistence::Persistence;
-use crate::room::SharedRoom;
+use crate::room::{Room, SharedRoom};
 
 /// Stable machine-readable error code from variant name (strips data payloads).
 fn error_code(err: &ServerError) -> String {
@@ -296,61 +296,8 @@ pub async fn handle_ws(
         }
 
         // Schedule auto-kick or bot-conversion check for this player
-        {
-            let room_clone = room.clone();
-            let state_ref = state.clone();
-            let timeout = room_guard.effective_disconnect_bot_timeout();
-            tokio::spawn(async move {
-                tokio::time::sleep(timeout).await;
-                let mut room_guard = room_clone.lock().await;
-                match room_guard.phase {
-                    crate::room::RoomPhase::InGame => {
-                        // Convert disconnected players to bots instead of kicking
-                        let converted = room_guard.convert_disconnected_to_bots(timeout);
-                        for &slot in &converted {
-                            let name = room_guard.players[slot].name.clone();
-                            // Broadcast conversion notification to all connected players
-                            for (i, p) in room_guard.players.iter().enumerate() {
-                                if p.connected {
-                                    let _ = room_guard.broadcast_tx.send((
-                                        i,
-                                        ServerMessage::PlayerConvertedToBot {
-                                            slot,
-                                            name: name.clone(),
-                                        },
-                                    ));
-                                }
-                            }
-                        }
-                        if !converted.is_empty() {
-                            room_guard.broadcast_game_state();
-                            // If it's now a bot's turn, run bot turns
-                            if room_guard.is_current_player_bot() {
-                                drop(room_guard);
-                                let room_clone2 = room_clone.clone();
-                                let persistence = state_ref.persistence.clone();
-                                tokio::spawn(async move {
-                                    run_bot_turns_with_persistence(room_clone2, Some(persistence))
-                                        .await;
-                                });
-                            }
-                        }
-                    }
-                    _ => {
-                        // In Lobby or GameOver, kick as before
-                        let kicked = room_guard.auto_kick_disconnected(timeout);
-                        for (_, token) in &kicked {
-                            if let Some(t) = token {
-                                state_ref.lobby.sessions.remove(t);
-                            }
-                        }
-                        if !kicked.is_empty() {
-                            room_guard.broadcast_lobby_state();
-                        }
-                    }
-                }
-            });
-        }
+        let timeout = room_guard.effective_disconnect_bot_timeout();
+        schedule_disconnect_check(room.clone(), state.clone(), timeout);
     }
 
     tracing::info!("Player {player_index} disconnected from room {room_code}");
@@ -528,6 +475,9 @@ async fn handle_parsed_message(
 
             match room_guard.start_game() {
                 Ok(()) => {
+                    if let Err(e) = register_game_start(&mut room_guard, &state.persistence).await {
+                        return Some(error_msg(e));
+                    }
                     room_guard.broadcast_game_state();
 
                     // Persist game start
@@ -603,6 +553,9 @@ async fn handle_parsed_message(
                         "action_applied"
                     );
 
+                    if let Err(e) = commit_pending(&mut room_guard, &state.persistence).await {
+                        return Some(error_msg(e));
+                    }
                     room_guard.broadcast_action(player_index, &action, false, &delta);
 
                     // Check if game just ended
@@ -747,6 +700,64 @@ async fn handle_parsed_message(
     }
 }
 
+/// After `timeout`, convert still-disconnected players to bots (in game) or
+/// kick them (lobby / game over).
+pub fn schedule_disconnect_check(
+    room_clone: SharedRoom,
+    state_ref: Arc<AppStateInner>,
+    timeout: Duration,
+) {
+    tokio::spawn(async move {
+        tokio::time::sleep(timeout).await;
+        let mut room_guard = room_clone.lock().await;
+        match room_guard.phase {
+            crate::room::RoomPhase::InGame => {
+                // Convert disconnected players to bots instead of kicking
+                let converted = room_guard.convert_disconnected_to_bots(timeout);
+                for &slot in &converted {
+                    let name = room_guard.players[slot].name.clone();
+                    // Broadcast conversion notification to all connected players
+                    for (i, p) in room_guard.players.iter().enumerate() {
+                        if p.connected {
+                            let _ = room_guard.broadcast_tx.send((
+                                i,
+                                ServerMessage::PlayerConvertedToBot {
+                                    slot,
+                                    name: name.clone(),
+                                },
+                            ));
+                        }
+                    }
+                }
+                if !converted.is_empty() {
+                    room_guard.broadcast_game_state();
+                    // If it's now a bot's turn, run bot turns
+                    if room_guard.is_current_player_bot() {
+                        drop(room_guard);
+                        let room_clone2 = room_clone.clone();
+                        let persistence = state_ref.persistence.clone();
+                        tokio::spawn(async move {
+                            run_bot_turns_with_persistence(room_clone2, Some(persistence)).await;
+                        });
+                    }
+                }
+            }
+            _ => {
+                // In Lobby or GameOver, kick as before
+                let kicked = room_guard.auto_kick_disconnected(timeout);
+                for (_, token) in &kicked {
+                    if let Some(t) = token {
+                        state_ref.lobby.sessions.remove(t);
+                    }
+                }
+                if !kicked.is_empty() {
+                    room_guard.broadcast_lobby_state();
+                }
+            }
+        }
+    });
+}
+
 /// Handle a player signaling readiness for the next round.
 /// Shared by `ReadyForNextRound` and `ContinueRound` (backward compat).
 async fn handle_round_ready(
@@ -761,6 +772,9 @@ async fn handle_round_ready(
             if all_ready {
                 match room_guard.continue_round() {
                     Ok(()) => {
+                        if let Err(e) = commit_pending(&mut room_guard, &state.persistence).await {
+                            return Some(error_msg(e));
+                        }
                         room_guard.broadcast_game_state();
 
                         if room_guard.is_current_player_bot() {
@@ -794,7 +808,7 @@ async fn handle_round_ready(
 }
 
 /// Schedule a turn timeout check, with optional persistence for game-over handling.
-fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Option<Persistence>) {
+pub fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Option<Persistence>) {
     tokio::spawn(async move {
         // Read the timer duration
         let timer_secs = {
@@ -813,6 +827,14 @@ fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Option<
         // Check and apply timeout
         match room_guard.check_turn_timeout() {
             Ok(Some((player, action, delta))) => {
+                if let Some(p) = &persistence
+                    && commit_pending(&mut room_guard, p).await.is_err()
+                {
+                    // Rolled back; try the timeout again shortly.
+                    drop(room_guard);
+                    schedule_turn_timeout_with_persistence(room.clone(), persistence.clone());
+                    return;
+                }
                 room_guard.broadcast_timeout_action(player, &action, &delta);
 
                 // Check if the timeout action ended the game
@@ -862,7 +884,7 @@ fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Option<
 }
 
 /// Run consecutive bot turns, optionally persisting game-over.
-async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Option<Persistence>) {
+pub async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Option<Persistence>) {
     loop {
         // Delay for natural pacing
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -878,6 +900,14 @@ async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Option<Pe
 
         match room_guard.apply_bot_action() {
             Ok((bot_player, action, delta)) => {
+                if let Some(p) = &persistence
+                    && commit_pending(&mut room_guard, p).await.is_err()
+                {
+                    // Rolled back; the next loop iteration retries the turn.
+                    drop(room_guard);
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
                 room_guard.broadcast_action(bot_player, &action, true, &delta);
 
                 // Check if game just ended
@@ -906,6 +936,81 @@ async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Option<Pe
             }
         }
     }
+}
+
+/// Commit the room's not-yet-durable actions (and, at game end, the replay
+/// bundle) before anything about them is broadcast. On failure the actions are
+/// rolled back so clients never see state that would be lost in a restart.
+pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Result<(), ServerError> {
+    let Some(local_ref) = room.game_id else {
+        return Ok(());
+    };
+    let pending = room.uncommitted_actions().to_vec();
+    if pending.is_empty() {
+        return Ok(());
+    }
+
+    let bundle = if room.phase == crate::room::RoomPhase::GameOver {
+        room.game_record.as_ref().and_then(|(seats, config)| {
+            match crate::resume::build_replay_bundle(
+                config,
+                seats,
+                skyjo_core::RULES_REV,
+                &room.action_log,
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|b| crate::resume::encode_bundle(&b).map_err(|e| e.to_string()))
+            {
+                Ok(bytes) => Some(bytes),
+                Err(e) => {
+                    tracing::error!(%local_ref, "failed to build replay bundle: {e}");
+                    None
+                }
+            }
+        })
+    } else {
+        None
+    };
+
+    match persistence
+        .commit_game_actions(local_ref, &pending, bundle.as_deref())
+        .await
+    {
+        Ok(()) => {
+            room.mark_committed();
+            Ok(())
+        }
+        Err(e) => {
+            tracing::error!(%local_ref, "failed to commit game actions: {e}");
+            if let Err(re) = room.rollback_uncommitted() {
+                tracing::error!(%local_ref, "rollback after failed commit failed: {re}");
+            }
+            Err(ServerError::InternalError(
+                "Could not save the action; please try again".to_string(),
+            ))
+        }
+    }
+}
+
+/// Register a freshly started game's durable record. On failure the start is undone.
+async fn register_game_start(
+    room: &mut Room,
+    persistence: &Persistence,
+) -> Result<(), ServerError> {
+    let (Some(local_ref), Some((seats, config))) = (room.game_id, room.game_record.as_ref()) else {
+        return Ok(());
+    };
+    if let Err(e) = persistence
+        .create_game_room(local_ref, &room.code, seats, config)
+        .await
+    {
+        tracing::error!(%local_ref, "failed to register game start: {e}");
+        room.abort_start();
+        return Err(ServerError::InternalError(
+            "Could not start the game; please try again".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 async fn send_msg(tx: &mut SplitSink<WebSocket, Message>, msg: &ServerMessage, format: WireFormat) {

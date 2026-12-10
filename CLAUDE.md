@@ -106,6 +106,9 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - `GET /api/rooms/{code}` — room info
 - `POST /api/rooms/{code}/join` — join a room (returns session token)
 - `GET /api/rooms/{code}/ws?token=...` — WebSocket upgrade (authenticated via session token)
+- `GET /api/replays/{local_ref}` — replay bundle (JSON) for a finished game; 404 while the game is live
+
+**Durable games and resume:** Every accepted game action is committed to `game_actions` (migration 006) before it is broadcast; if the commit fails, the room rolls back to the last committed state. On startup, `resume::resume_active_rooms` rebuilds each `active` room from its seed, rules and action log, checks the stored state hash, and restores it with all seats disconnected (players reconnect with their old session token, matched by hash). Logs that fail verification are marked `unrecoverable`. The final commit stores a replay bundle in `game_replays`. Server games use per-decision strategy RNG (`RngMode::PerDecision`) so bot play is identical after a resume.
 
 **Genetic training API:**
 - `GET /api/genetic/model` — current best genome
