@@ -2541,6 +2541,40 @@ mod tests {
     // Factories
     // ========================================================================
 
+    /// `bots.json` (bot-account sync and calibration) must list exactly the
+    /// room strategies, with one default and names `accounts-admin` accepts.
+    #[test]
+    fn bots_manifest_matches_available_strategies() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../bots.json")).unwrap();
+        assert_eq!(manifest["game"], "skyjo");
+        let bots = manifest["bots"].as_array().unwrap();
+        let strategies: Vec<String> = bots
+            .iter()
+            .map(|b| b["strategy"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(strategies, available_strategies());
+        assert_eq!(
+            bots.iter().filter(|b| b["default"] == true).count(),
+            1,
+            "exactly one default bot"
+        );
+        let genome = vec![0.0; skyjo_core::GENOME_SIZE];
+        for bot in bots {
+            let name = bot["name"].as_str().unwrap();
+            assert!(
+                (3..=20).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-'),
+                "invalid bot name {name}"
+            );
+            assert!(!bot["version"].as_str().unwrap().is_empty());
+            assert!(!bot["description"].as_str().unwrap().is_empty());
+            assert!(make_strategy(bot["strategy"].as_str().unwrap(), Some(&genome), 0).is_ok());
+        }
+    }
+
     #[test]
     fn make_strategy_creates_all_base_strategies() {
         let strategies = [

@@ -96,6 +96,15 @@ update them, change the rev in both `skyjo-server/Cargo.toml` and
 `scripts/vendor-accounts-packages.mjs`, then run
 `node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
 
+**Bot accounts.** [`bots.json`](bots.json) lists the 11 room strategies with a
+version, bot-account name, description and the `default` bot (Greedy, the
+calibration anchor). The accounts owner creates or updates the 🤖 accounts
+with `accounts-admin bots sync --manifest bots.json`. Bot seats resolve to the
+profile whose strategy matches exactly, then by base strategy, so saved genetic
+generations (`Genetic:<name>`) use the Genetic account. Bump a bot's `version`
+whenever its behaviour changes; a test keeps the list in sync with
+`available_strategies()`.
+
 ## Getting Started
 
 ### Docker (recommended)
