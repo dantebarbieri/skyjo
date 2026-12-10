@@ -170,6 +170,24 @@ docker compose up --build
 
 The app is served on port **8080** by default. Override with `PORT=3000 docker compose up --build`.
 
+### Backup restore test
+
+`scripts/restore-test.sh` restores a `skyjo_postgres` backup into a throwaway
+`postgres:17-alpine` container and checks it: every migration and core table
+is present, every `users` row still has its argon2 `password_hash` (the
+account claim depends on it), `game_players` references are intact and, with
+`--source-container`, row counts match the live database. With `--image` it
+also runs `game-admin check-compat` and boots `skyjo-server` from that image
+against the restored copy. Only Docker is needed. It must pass before the
+shared-accounts migration (design §13.4, §14).
+
+```bash
+scripts/restore-test.sh --dump /path/to/skyjo.sql.gz --image skyjo:live   # a nightly dump (.sql, .sql.gz, .sql.zst or pg_dump -Fc)
+scripts/restore-test.sh --source-container skyjo-db --image skyjo:live    # dump the live container now
+```
+
+It exits 0 on pass, 1 on any failed check and 2 on usage errors; `--keep` leaves the scratch containers up.
+
 ### Development
 
 Prerequisites: [Rust](https://rustup.rs/), [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/), [Node.js ≥ 22](https://nodejs.org/), and [pnpm](https://pnpm.io/).
