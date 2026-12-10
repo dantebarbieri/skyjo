@@ -542,6 +542,19 @@ mod tests {
 
     #[test]
     fn every_room_mutation_is_logged_and_rebuilds_exactly() {
+        // Seeds are random and a game can occasionally end in its first round
+        // (a doubled going-out penalty), so retry until one spans rounds.
+        for _ in 0..20 {
+            if check_logged_game_rebuilds() > 0 {
+                return;
+            }
+        }
+        panic!("no game spanned several rounds");
+    }
+
+    /// Play a game, checking each log entry, then rebuild it. Returns the
+    /// number of round transitions seen.
+    fn check_logged_game_rebuilds() -> usize {
         let mut room = started_room();
         let mut rounds_seen = 0;
         while step(&mut room) {
@@ -558,11 +571,11 @@ mod tests {
             );
         }
         assert_eq!(room.phase, RoomPhase::GameOver);
-        assert!(rounds_seen > 0, "game should span several rounds");
 
         let (_, config) = room.game_record.as_ref().unwrap();
         let rebuilt = rebuild_game(config, RULES_REV, &room.action_log).unwrap();
         assert_eq!(rebuilt.snapshot(), room.game.as_ref().unwrap().snapshot());
+        rounds_seen
     }
 
     #[test]
