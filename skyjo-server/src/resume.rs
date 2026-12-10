@@ -457,14 +457,16 @@ async fn mark_unrecoverable(
 /// check (everyone starts disconnected) and the current turn's bot move or
 /// turn timer.
 pub async fn restart_room_tasks(state: &crate::AppState, room: crate::room::SharedRoom) {
-    let (timeout, bot_turn) = {
+    let (delays, bot_turn) = {
         let guard = room.lock().await;
         (
-            guard.effective_disconnect_bot_timeout(),
+            guard.disconnect_check_schedule(),
             guard.is_current_player_bot(),
         )
     };
-    crate::ws::schedule_disconnect_check(room.clone(), state.clone(), timeout);
+    for delay in delays {
+        crate::ws::schedule_disconnect_check(room.clone(), state.clone(), delay);
+    }
     let persistence = state.persistence.clone();
     if bot_turn {
         tokio::spawn(async move {
