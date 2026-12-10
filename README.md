@@ -128,6 +128,27 @@ generations (`Genetic:<name>`) use the Genetic account. Bump a bot's `version`
 whenever its behaviour changes; a test keeps the list in sync with
 `available_strategies()`.
 
+**Calibration.** [`calibration/skyjo-ffa.json`](calibration/skyjo-ffa.json)
+holds the fitted starting ratings for the `skyjo:ffa` pool, and
+[`skyjo-ffa.md`](calibration/skyjo-ffa.md) is its report. They come from the
+`skyjo-calibrate` crate: 10,000 games × 5 seeds of 4-player mixed lineups,
+Greedy anchored at 1500, with held-out, live-probe, synthetic-recovery and
+golden-hash checks. Random (under 1% wins) is excluded, and Genetic isn't rated
+because its genome isn't in the repo. A file can't contain its own commit SHA,
+so before import the deploy re-binds `engine_build` to the deployed commit.
+`restamp` replays the golden run and refuses if the engine plays differently:
+
+```sh
+docker exec skyjo skyjo-calibrate restamp --engine-build "$GIT_SHA" \
+  --file /usr/share/skyjo/calibration/skyjo-ffa.json --out /tmp/skyjo-ffa.json
+accounts-admin calibration import /tmp/skyjo-ffa.json
+```
+
+The accounts service needs `ACCOUNTS_ENGINE_BUILD_SKYJO=$GIT_SHA` and
+`ACCOUNTS_RULES_VERSION_SKYJO=2` (`skyjo_core::RULES_REV`). To refit after an
+engine change, run `cargo run --release -p skyjo-calibrate -- run
+--engine-build <sha>` and commit both files.
+
 ## Getting Started
 
 ### Docker (recommended)
