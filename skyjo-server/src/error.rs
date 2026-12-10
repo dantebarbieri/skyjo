@@ -62,6 +62,8 @@ pub enum ServerError {
     // Deploy quiesce (§8.5): retry after the given number of milliseconds.
     Paused(u64),
     Updating,
+    /// `game-admin drain on`: no new games until the pending deploy lands.
+    Draining,
 
     /// Legacy local accounts are retired once shared accounts are enabled.
     Gone,
@@ -73,7 +75,7 @@ pub enum ServerError {
 impl ServerError {
     pub fn status_code(&self) -> StatusCode {
         match self {
-            Self::Paused(_) | Self::Updating => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Paused(_) | Self::Updating | Self::Draining => StatusCode::SERVICE_UNAVAILABLE,
             Self::Gone => StatusCode::GONE,
             Self::RoomNotFound => StatusCode::NOT_FOUND,
             Self::UserNotFound => StatusCode::NOT_FOUND,
@@ -126,6 +128,9 @@ impl ServerError {
             Self::InternalError(msg) => format!("Internal error: {msg}"),
             Self::Paused(_) => "Server is updating; your move will be retried".into(),
             Self::Updating => "Server is updating, please try again shortly".into(),
+            Self::Draining => {
+                "New games are paused for a server update; games in progress continue".into()
+            }
             Self::Gone => "Skyjo accounts moved to the shared account service".into(),
             Self::MatchmadeRoom => "This room was created by matchmaking and is reserved".into(),
         }

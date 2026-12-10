@@ -63,6 +63,20 @@ TTL). Players see "Updating…" and their move goes through after release, with
 paused time credited back to turn timers. On shutdown the server closes sockets
 with code 1012 so clients reconnect straight away.
 
+Deploy-gate commands (design §8.5):
+
+- `docker exec <old> game-admin drain on|off` stops (or resumes) new games on
+  the running server; games in progress continue. Drain lives in memory, so a
+  new container starts with it off. It doesn't flip the accounts service's
+  `games.accepting_new`; set that accounts-side.
+- `docker run --rm -e DATABASE_URL=… <candidate> game-admin check-compat` opens
+  the live store read-only and replays every active game with the candidate
+  build. It prints a JSON report and exits 1 if any game has a different
+  `rules_rev` or doesn't reproduce its stored `state_hash`es (2 on errors).
+- `game-admin export-replays <dir>` (same setup) writes every stored replay
+  bundle plus one built now for each finished game missing one, and an
+  `index.json`. It exits 1 if any bundle couldn't be built.
+
 ### Shared accounts
 
 Skyjo can use the shared accounts service (`accounts.danteb.com`, from

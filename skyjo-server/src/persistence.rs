@@ -19,12 +19,15 @@ pub enum PersistenceError {
     Accounts(String),
     /// The store is quiesced for a deploy; retry after the given delay.
     Paused(crate::quiesce::Paused),
+    /// `game-admin drain on`: no new games start until the drain is lifted.
+    Draining,
 }
 
 impl std::fmt::Display for PersistenceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Paused(p) => write!(f, "paused, retry after {} ms", p.retry_after_ms),
+            Self::Draining => write!(f, "draining: new games are not accepted"),
             Self::Sqlx(e) => write!(f, "database error: {e}"),
             Self::Io(e) => write!(f, "IO error: {e}"),
             Self::Json(e) => write!(f, "JSON error: {e}"),
@@ -68,6 +71,7 @@ pub struct Persistence {
     pool: PgPool,
     gate: std::sync::Arc<crate::quiesce::StoreGate>,
     accounts: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::accounts::Accounts>>>,
+    draining: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl From<crate::quiesce::Paused> for PersistenceError {
@@ -88,9 +92,47 @@ impl Persistence {
             pool,
             gate: std::sync::Arc::new(crate::quiesce::StoreGate::new()),
             accounts: Default::default(),
+            draining: Default::default(),
         };
         persistence.migrate().await?;
         Ok(persistence)
+    }
+
+    /// Open the store read-only, without running migrations. Used by the
+    /// offline `game-admin check-compat` / `export-replays` commands, which a
+    /// candidate image runs against the live store (design §8.5).
+    pub async fn connect_read_only(database_url: &str) -> Result<Self, PersistenceError> {
+        use std::str::FromStr;
+        let options = sqlx::postgres::PgConnectOptions::from_str(database_url)?
+            .options([("default_transaction_read_only", "on")]);
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect_with(options)
+            .await?;
+        Ok(Self {
+            pool,
+            gate: std::sync::Arc::new(crate::quiesce::StoreGate::new()),
+            accounts: Default::default(),
+            draining: Default::default(),
+        })
+    }
+
+    /// While draining, no new game is registered (design §8.5 step 7). In
+    /// memory only: a new container always starts accepting games.
+    pub fn set_draining(&self, on: bool) {
+        self.draining.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_draining(&self) -> bool {
+        self.draining.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn check_not_draining(&self) -> Result<(), PersistenceError> {
+        if self.is_draining() {
+            Err(PersistenceError::Draining)
+        } else {
+            Ok(())
+        }
     }
 
     /// Install the shared-accounts handle (only when accounts are configured).
@@ -1620,6 +1662,7 @@ impl Persistence {
         seats: &[crate::resume::SeatRecord],
         config: &crate::resume::GameRoomConfig,
     ) -> Result<(), PersistenceError> {
+        self.check_not_draining()?;
         let _permit = self.gate.enter()?;
         sqlx::query(
             "INSERT INTO game_rooms (local_ref, room_code, seats, config, rules_rev, engine_build)
@@ -1703,6 +1746,7 @@ impl Persistence {
         let accounts = self
             .accounts()
             .ok_or_else(|| PersistenceError::Accounts("accounts are not enabled".into()))?;
+        self.check_not_draining()?;
         let _permit = self.gate.enter()?;
         let mut tx = accounts.client().store().begin().await?;
         sqlx08::query(
@@ -1858,10 +1902,59 @@ impl Persistence {
     pub async fn load_active_game_rooms(
         &self,
     ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
-        let rooms: Vec<(Uuid, String, String, String, i32, String)> = sqlx::query_as(
-            "SELECT local_ref, room_code, seats::text, config::text, rules_rev, engine_build
-             FROM game_rooms WHERE status = 'active' ORDER BY created_at",
+        self.load_game_rooms("active", false).await
+    }
+
+    /// Finished rooms that have no stored replay bundle, with their logs.
+    #[allow(clippy::type_complexity)]
+    pub async fn load_finished_rooms_without_bundle(
+        &self,
+    ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
+        self.load_game_rooms("finished", true).await
+    }
+
+    /// `local_ref`s of every stored replay bundle, oldest first.
+    pub async fn list_replay_bundles(&self) -> Result<Vec<Uuid>, PersistenceError> {
+        Ok(
+            sqlx::query_scalar(
+                "SELECT local_ref FROM game_replays ORDER BY finished_at, local_ref",
+            )
+            .fetch_all(&self.pool)
+            .await?,
         )
+    }
+
+    /// A stored replay bundle as JSON bytes, whatever the room's status.
+    pub async fn load_stored_bundle(
+        &self,
+        local_ref: Uuid,
+    ) -> Result<Option<Vec<u8>>, PersistenceError> {
+        let row: Option<(Vec<u8>,)> =
+            sqlx::query_as("SELECT bundle FROM game_replays WHERE local_ref = $1")
+                .bind(local_ref)
+                .fetch_optional(&self.pool)
+                .await?;
+        match row {
+            Some((bytes,)) => Ok(Some(crate::resume::decode_bundle_json(&bytes)?)),
+            None => Ok(None),
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    async fn load_game_rooms(
+        &self,
+        status: &str,
+        without_bundle: bool,
+    ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
+        let rooms: Vec<(Uuid, String, String, String, i32, String)> = sqlx::query_as(
+            "SELECT g.local_ref, g.room_code, g.seats::text, g.config::text, g.rules_rev, g.engine_build
+             FROM game_rooms g
+             WHERE g.status = $1
+               AND (NOT $2 OR NOT EXISTS (SELECT 1 FROM game_replays r WHERE r.local_ref = g.local_ref))
+             ORDER BY g.created_at",
+        )
+        .bind(status)
+        .bind(without_bundle)
         .fetch_all(&self.pool)
         .await?;
 
