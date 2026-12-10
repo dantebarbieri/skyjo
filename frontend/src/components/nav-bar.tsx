@@ -4,6 +4,7 @@ import { Menu, Trophy } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
+import { useSharedAccount } from '@/lib/shared-accounts';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -77,6 +78,7 @@ function NavLinks({
 
 export default function NavBar() {
   const { user, isAuthenticated, backendAvailable, logout } = useAuth();
+  const shared = useSharedAccount();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -84,11 +86,19 @@ export default function NavBar() {
 
   const handleSignIn = () => {
     closeMobile();
+    if (shared.enabled) {
+      shared.signIn();
+      return;
+    }
     navigate('/login');
   };
 
   const handleSignOut = () => {
     closeMobile();
+    if (shared.enabled) {
+      void shared.signOut();
+      return;
+    }
     logout();
     navigate('/');
   };
@@ -107,6 +117,19 @@ export default function NavBar() {
 
         {/* Desktop auth section — pushed to the right */}
         <div className="ml-auto hidden sm:flex items-center gap-2">
+          {backendAvailable && shared.account && (
+            <>
+              <a
+                href={shared.settingsUrl ?? undefined}
+                className="text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {shared.account.name}
+              </a>
+              <Button variant="ghost" size="sm" className="text-xs sm:text-sm" onClick={handleSignOut}>
+                Sign Out
+              </Button>
+            </>
+          )}
           {backendAvailable && isAuthenticated && user && (
             <>
               <NavLink
@@ -140,7 +163,7 @@ export default function NavBar() {
               </Button>
             </>
           )}
-          {backendAvailable && !isAuthenticated && (
+          {backendAvailable && !isAuthenticated && !shared.account && (
             <Button
               variant="ghost"
               size="sm"
@@ -175,7 +198,18 @@ export default function NavBar() {
                 <>
                   <div className="mx-3 h-px bg-border" />
                   <div className="flex flex-col gap-1 px-3 py-3">
-                    {isAuthenticated && user ? (
+                    {shared.account ? (
+                      <>
+                        <a href={shared.settingsUrl ?? undefined} className={mobileLinkClass(false)}>
+                          {shared.account.name}
+                        </a>
+                        <SheetClose asChild>
+                          <Button variant="ghost" className="justify-start" onClick={handleSignOut}>
+                            Sign Out
+                          </Button>
+                        </SheetClose>
+                      </>
+                    ) : isAuthenticated && user ? (
                       <>
                         <NavLink
                           to="/settings"

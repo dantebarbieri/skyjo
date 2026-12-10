@@ -15,6 +15,8 @@ pub enum PersistenceError {
     Io(std::io::Error),
     Json(serde_json::Error),
     NotFound(String),
+    /// The shared-accounts ledger store failed.
+    Accounts(String),
     /// The store is quiesced for a deploy; retry after the given delay.
     Paused(crate::quiesce::Paused),
 }
@@ -27,6 +29,7 @@ impl std::fmt::Display for PersistenceError {
             Self::Io(e) => write!(f, "IO error: {e}"),
             Self::Json(e) => write!(f, "JSON error: {e}"),
             Self::NotFound(msg) => write!(f, "not found: {msg}"),
+            Self::Accounts(e) => write!(f, "accounts ledger error: {e}"),
         }
     }
 }
@@ -36,6 +39,16 @@ impl std::error::Error for PersistenceError {}
 impl From<sqlx::Error> for PersistenceError {
     fn from(e: sqlx::Error) -> Self {
         Self::Sqlx(e)
+    }
+}
+impl From<game_accounts::RecordError> for PersistenceError {
+    fn from(e: game_accounts::RecordError) -> Self {
+        Self::Accounts(e.to_string())
+    }
+}
+impl From<sqlx08::Error> for PersistenceError {
+    fn from(e: sqlx08::Error) -> Self {
+        Self::Accounts(e.to_string())
     }
 }
 impl From<std::io::Error> for PersistenceError {
@@ -54,6 +67,7 @@ impl From<serde_json::Error> for PersistenceError {
 pub struct Persistence {
     pool: PgPool,
     gate: std::sync::Arc<crate::quiesce::StoreGate>,
+    accounts: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::accounts::Accounts>>>,
 }
 
 impl From<crate::quiesce::Paused> for PersistenceError {
@@ -73,9 +87,20 @@ impl Persistence {
         let persistence = Self {
             pool,
             gate: std::sync::Arc::new(crate::quiesce::StoreGate::new()),
+            accounts: Default::default(),
         };
         persistence.migrate().await?;
         Ok(persistence)
+    }
+
+    /// Install the shared-accounts handle (only when accounts are configured).
+    pub fn set_accounts(&self, accounts: std::sync::Arc<crate::accounts::Accounts>) {
+        let _ = self.accounts.set(accounts);
+    }
+
+    /// The shared-accounts handle, if accounts are enabled.
+    pub fn accounts(&self) -> Option<&std::sync::Arc<crate::accounts::Accounts>> {
+        self.accounts.get()
     }
 
     /// Get a reference to the connection pool.
@@ -124,6 +149,10 @@ impl Persistence {
             (
                 "006_resume",
                 include_str!("../../migrations/006_resume.sql"),
+            ),
+            (
+                "007_accounts",
+                include_str!("../../migrations/007_accounts.sql"),
             ),
         ];
 
@@ -200,8 +229,8 @@ impl Persistence {
             let (slot_type_id, strategy_name) = player_slot_type_to_row(&player.slot_type);
             sqlx::query(
                 "INSERT INTO room_snapshot_players
-                    (room_code, slot_index, slot_type_id, player_name, strategy_name, was_human)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                    (room_code, slot_index, slot_type_id, player_name, strategy_name, was_human, account_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
             )
             .bind(&snapshot.code)
             .bind(idx as i32)
@@ -209,6 +238,7 @@ impl Persistence {
             .bind(&player.name)
             .bind(strategy_name)
             .bind(player.was_human)
+            .bind(player.account_id)
             .execute(&mut *tx)
             .await?;
         }
@@ -290,7 +320,7 @@ impl Persistence {
 
         // Batch-fetch all child rows
         let all_players: Vec<BatchedSnapshotPlayerRow> = sqlx::query_as(
-            "SELECT room_code, slot_index, slot_type_id, player_name, strategy_name, was_human
+            "SELECT room_code, slot_index, slot_type_id, player_name, strategy_name, was_human, account_id
              FROM room_snapshot_players WHERE room_code = ANY($1) ORDER BY room_code, slot_index",
         )
         .bind(&room_codes)
@@ -324,6 +354,7 @@ impl Persistence {
                     name: p.player_name.unwrap_or_default(),
                     slot_type: row_to_player_slot_type(p.slot_type_id, p.strategy_name),
                     was_human: p.was_human,
+                    account_id: p.account_id,
                 });
         }
 
@@ -399,7 +430,7 @@ impl Persistence {
         row: SnapshotRow,
     ) -> Result<RoomSnapshot, PersistenceError> {
         let player_rows: Vec<SnapshotPlayerRow> = sqlx::query_as(
-            "SELECT slot_index, slot_type_id, player_name, strategy_name, was_human
+            "SELECT slot_index, slot_type_id, player_name, strategy_name, was_human, account_id
              FROM room_snapshot_players WHERE room_code = $1 ORDER BY slot_index",
         )
         .bind(&row.room_code)
@@ -428,6 +459,7 @@ impl Persistence {
                 name: p.player_name.unwrap_or_default(),
                 slot_type: row_to_player_slot_type(p.slot_type_id, p.strategy_name),
                 was_human: p.was_human,
+                account_id: p.account_id,
             })
             .collect();
 
@@ -538,6 +570,40 @@ impl Persistence {
         }
 
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// A shared account's Skyjo role (`skyjo_roles`); `User` when unassigned.
+    pub async fn account_role(
+        &self,
+        account_id: Uuid,
+    ) -> Result<crate::auth::PermissionLevel, PersistenceError> {
+        let id: Option<i32> =
+            sqlx::query_scalar("SELECT permission_level_id FROM skyjo_roles WHERE account_id = $1")
+                .bind(account_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(id
+            .map(crate::auth::PermissionLevel::from_id)
+            .unwrap_or(crate::auth::PermissionLevel::User))
+    }
+
+    /// Bind a game's players to shared accounts (accounts mode only).
+    pub async fn set_game_player_accounts(
+        &self,
+        game_id: Uuid,
+        accounts: &[(usize, Uuid)],
+    ) -> Result<(), PersistenceError> {
+        for &(idx, account_id) in accounts {
+            sqlx::query(
+                "UPDATE game_players SET account_id = $3 WHERE game_id = $1 AND player_index = $2",
+            )
+            .bind(game_id)
+            .bind(idx as i32)
+            .bind(account_id)
+            .execute(&self.pool)
+            .await?;
+        }
         Ok(())
     }
 
@@ -1623,6 +1689,99 @@ impl Persistence {
         Ok(())
     }
 
+    /// Like [`Self::create_game_room`], but opens the accounts ledger match in
+    /// the same transaction (§8.3: the room record and the ledger open commit
+    /// together or not at all).
+    pub async fn create_game_room_with_ledger(
+        &self,
+        local_ref: Uuid,
+        room_code: &str,
+        seats: &[crate::resume::SeatRecord],
+        config: &crate::resume::GameRoomConfig,
+        open: game_accounts::OpenMatch,
+    ) -> Result<(), PersistenceError> {
+        let accounts = self
+            .accounts()
+            .ok_or_else(|| PersistenceError::Accounts("accounts are not enabled".into()))?;
+        let _permit = self.gate.enter()?;
+        let mut tx = accounts.client().store().begin().await?;
+        sqlx08::query(
+            "INSERT INTO public.game_rooms (local_ref, room_code, seats, config, rules_rev, engine_build)
+             VALUES ($1::uuid, $2, $3::jsonb, $4::jsonb, $5, $6)",
+        )
+        .bind(local_ref.to_string())
+        .bind(room_code)
+        .bind(serde_json::to_string(seats)?)
+        .bind(serde_json::to_string(config)?)
+        .bind(skyjo_core::RULES_REV as i32)
+        .bind(crate::resume::ENGINE_BUILD)
+        .execute(tx.connection())
+        .await?;
+        let _staged = accounts.client().open_match(&mut tx, open).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Like [`Self::commit_game_actions`] for the final commit of a game with
+    /// an open ledger match: the last actions, the replay bundle, the finished
+    /// status and the ledger result commit in one transaction.
+    pub async fn commit_game_actions_with_result(
+        &self,
+        local_ref: Uuid,
+        actions: &[crate::resume::LoggedAction],
+        bundle: &[u8],
+        final_scores: &[i32],
+        moves: u64,
+    ) -> Result<(), PersistenceError> {
+        let accounts = self
+            .accounts()
+            .ok_or_else(|| PersistenceError::Accounts("accounts are not enabled".into()))?;
+        let _permit = self.gate.enter()?;
+        let mut tx = accounts.client().store().begin().await?;
+        let id = local_ref.to_string();
+        for a in actions {
+            sqlx08::query(
+                "INSERT INTO public.game_actions (local_ref, idx, actor_seat, action, state_hash)
+                 VALUES ($1::uuid, $2, $3, $4::jsonb, $5)",
+            )
+            .bind(&id)
+            .bind(a.idx as i32)
+            .bind(a.actor_seat.map(|s| s as i32))
+            .bind(serde_json::to_string(&a.action)?)
+            .bind(a.state_hash.clone())
+            .execute(tx.connection())
+            .await?;
+        }
+        sqlx08::query(
+            "INSERT INTO public.game_replays (local_ref, replay_format, rules_rev, engine_build, bundle)
+             VALUES ($1::uuid, $2, $3, $4, $5)
+             ON CONFLICT (local_ref) DO NOTHING",
+        )
+        .bind(&id)
+        .bind(crate::resume::REPLAY_FORMAT as i32)
+        .bind(skyjo_core::RULES_REV as i32)
+        .bind(crate::resume::ENGINE_BUILD)
+        .bind(bundle.to_vec())
+        .execute(tx.connection())
+        .await?;
+        let duration: Option<i64> = sqlx08::query_scalar(
+            "UPDATE public.game_rooms SET status = 'finished', updated_at = NOW()
+             WHERE local_ref = $1::uuid
+             RETURNING EXTRACT(EPOCH FROM (NOW() - created_at))::bigint",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *tx.connection())
+        .await?;
+        let result =
+            crate::accounts::match_result(final_scores, moves, duration.unwrap_or(0).max(0) as u64);
+        let _staged = accounts
+            .client()
+            .report_result(&mut tx, local_ref, result)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Set a game room's status (`abandoned`, `unrecoverable`, ...). Only
     /// `active` rooms change, so a finished game stays finished.
     pub async fn set_game_room_status(
@@ -1913,6 +2072,7 @@ struct SnapshotPlayerRow {
     player_name: Option<String>,
     strategy_name: Option<String>,
     was_human: bool,
+    account_id: Option<Uuid>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -1924,6 +2084,7 @@ struct BatchedSnapshotPlayerRow {
     player_name: Option<String>,
     strategy_name: Option<String>,
     was_human: bool,
+    account_id: Option<Uuid>,
 }
 
 // ── Helper functions ────────────────────────────────────────────────

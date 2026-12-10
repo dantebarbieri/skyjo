@@ -22,10 +22,14 @@ RUN corepack enable && corepack install -g pnpm@12.28.0
 
 WORKDIR /app
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend/vendor/ vendor/
 RUN pnpm install --frozen-lockfile
 
 COPY frontend/ .
 COPY --from=wasm-build /app/frontend/pkg/ pkg/
+# Shared accounts origin; empty keeps them disabled (see README).
+ARG VITE_ACCOUNTS_URL=""
+ENV VITE_ACCOUNTS_URL=$VITE_ACCOUNTS_URL
 RUN pnpm build
 
 # Stage 3: Build server binary

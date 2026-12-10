@@ -123,6 +123,8 @@ pub enum ServerMessage {
     },
     /// Server is shutting down. Clients should reconnect after a brief delay.
     ServerShutdown,
+    /// Accounts `Hello` accepted; the socket is bound to this seat.
+    Welcome { seat: usize },
     /// The server is quiesced for an update; the client's last action was not
     /// applied and should be resent after `retry_after_ms`.
     Paused { retry_after_ms: u64 },

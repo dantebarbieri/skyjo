@@ -23,6 +23,8 @@
     "workbox-window": "^7.4.1"
   },
   "dependencies": {
+    "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.1.0.tgz",
+    "@danteb/accounts-react": "file:vendor/danteb-accounts-react-0.1.0.tgz",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

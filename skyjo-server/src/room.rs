@@ -50,6 +50,8 @@ pub struct PlayerSlotSnapshot {
     pub name: String,
     pub slot_type: PlayerSlotType,
     pub was_human: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<uuid::Uuid>,
 }
 
 /// A player slot in the room.
@@ -71,6 +73,8 @@ pub struct PlayerSlot {
     pub broadcast_lag_count: u32,
     /// Authenticated user ID (set during WebSocket upgrade if JWT is valid).
     pub user_id: Option<uuid::Uuid>,
+    /// Shared account bound to this seat (accounts mode only).
+    pub account_id: Option<uuid::Uuid>,
     /// Whether this player has readied up in the lobby.
     pub ready: bool,
 }
@@ -120,6 +124,9 @@ pub struct Room {
     pub committed_actions: usize,
     /// Seats and configuration captured at game start, stored with the log.
     pub game_record: Option<(Vec<SeatRecord>, GameRoomConfig)>,
+    /// Whether the current game has an open shared-accounts ledger match, so
+    /// its final commit must report the result in the same transaction.
+    pub ledger_open: bool,
 }
 
 /// Validate and sanitize a player name.
@@ -171,6 +178,7 @@ impl Room {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         });
         // Remaining slots are empty
@@ -186,6 +194,7 @@ impl Room {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: None,
                 ready: false,
             });
         }
@@ -215,6 +224,7 @@ impl Room {
             action_log: Vec::new(),
             committed_actions: 0,
             game_record: None,
+            ledger_open: false,
         }
     }
 
@@ -306,6 +316,7 @@ impl Room {
                     latency_ms: None,
                     broadcast_lag_count: 0,
                     user_id: None,
+                    account_id: None,
                     ready: false,
                 };
             }
@@ -329,6 +340,7 @@ impl Room {
                     latency_ms: None,
                     broadcast_lag_count: 0,
                     user_id: None,
+                    account_id: None,
                     ready: false,
                 };
             }
@@ -478,6 +490,7 @@ impl Room {
                     latency_ms: None,
                     broadcast_lag_count: 0,
                     user_id: None,
+                    account_id: None,
                     ready: false,
                 });
             }
@@ -537,6 +550,7 @@ impl Room {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -611,6 +625,7 @@ impl Room {
                 slot_type: p.slot_type.clone(),
                 was_human: p.was_human,
                 user_id: p.user_id,
+                account_id: p.account_id,
                 token_hash: p
                     .session_token
                     .as_ref()
@@ -635,6 +650,7 @@ impl Room {
         self.game_id = Some(uuid::Uuid::new_v4());
         self.game_seed = Some(seed);
         self.game_record = Some((seats, config));
+        self.ledger_open = false;
         self.action_log.clear();
         self.committed_actions = 0;
         self.round_ready.clear();
@@ -644,12 +660,21 @@ impl Room {
         Ok(())
     }
 
+    /// The seat bound to this shared account, if any.
+    pub fn account_seat(&self, account_id: uuid::Uuid) -> Option<usize> {
+        self.players
+            .iter()
+            .take(self.num_players)
+            .position(|p| p.account_id == Some(account_id))
+    }
+
     /// Undo `start_game` when the game could not be registered durably.
     pub fn abort_start(&mut self) {
         self.game = None;
         self.game_id = None;
         self.game_seed = None;
         self.game_record = None;
+        self.ledger_open = false;
         self.action_log.clear();
         self.committed_actions = 0;
         self.round_ready.clear();
@@ -854,6 +879,7 @@ impl Room {
                     latency_ms: None,
                     broadcast_lag_count: 0,
                     user_id: s.user_id,
+                    account_id: s.account_id,
                     ready: false,
                 }
             })
@@ -884,6 +910,7 @@ impl Room {
             action_log: record.actions.clone(),
             committed_actions: record.actions.len(),
             game_record: Some((record.seats.clone(), config.clone())),
+            ledger_open: false,
         };
         if matches!(
             room.game.as_ref().map(|g| g.get_action_needed()),
@@ -976,6 +1003,7 @@ impl Room {
                     latency_ms: None,
                     broadcast_lag_count: 0,
                     user_id: None,
+                    account_id: None,
                     ready: false,
                 };
                 kicked.push((i, token));
@@ -1275,6 +1303,7 @@ impl Room {
                 name: p.name.clone(),
                 slot_type: p.slot_type.clone(),
                 was_human: p.was_human,
+                account_id: p.account_id,
             })
             .collect();
 
@@ -1319,6 +1348,7 @@ impl Room {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: ps.account_id,
                 ready: false,
             })
             .collect();
@@ -1349,6 +1379,7 @@ impl Room {
             action_log: Vec::new(),
             committed_actions: 0,
             game_record: None,
+            ledger_open: false,
         }
     }
 
@@ -2108,6 +2139,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2160,6 +2192,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2183,6 +2216,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2211,6 +2245,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         room.promote_host(1).unwrap();
@@ -2247,6 +2282,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         room.players[2] = PlayerSlot {
@@ -2260,6 +2296,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2299,6 +2336,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2335,6 +2373,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         assert_eq!(room.next_available_slot(), None);
@@ -2367,6 +2406,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2390,6 +2430,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 
@@ -2648,6 +2689,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         // In lobby phase, auto_kick_disconnected should kick, not convert to bot
@@ -2747,6 +2789,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         room.set_ready(1, true).unwrap();
@@ -2790,6 +2833,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         let err = room.start_game().unwrap_err();
@@ -2820,6 +2864,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: true,
         };
         assert!(room.players[1].ready);
@@ -2873,6 +2918,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         let state = room.lobby_state();
@@ -2943,6 +2989,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
         room.configure_slot(2, "Bot:Random").unwrap();
@@ -2974,6 +3021,7 @@ mod tests {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: None,
                 ready: false,
             };
         }
@@ -3015,6 +3063,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: true,
         };
         // Start and play through a game
@@ -3043,6 +3092,7 @@ mod tests {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: None,
                 ready: true,
             };
         }
@@ -3096,6 +3146,7 @@ mod tests {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: None,
                 ready: true,
             };
         }
@@ -3137,6 +3188,7 @@ mod tests {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: None,
                 ready: true,
             };
         }
@@ -3176,6 +3228,7 @@ mod tests {
                 latency_ms: None,
                 broadcast_lag_count: 0,
                 user_id: None,
+                account_id: None,
                 ready: true,
             };
         }
@@ -3226,6 +3279,7 @@ mod tests {
             latency_ms: None,
             broadcast_lag_count: 0,
             user_id: None,
+            account_id: None,
             ready: false,
         };
 

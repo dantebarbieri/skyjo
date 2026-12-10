@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod auth;
 pub mod error;
 pub mod genetic;
@@ -40,94 +41,104 @@ pub type AppState = Arc<AppStateInner>;
 
 // --- Auth Middleware ---
 
-/// Middleware that requires a valid JWT with moderator or admin permission.
-/// Used to protect genetic mutation endpoints and other privileged routes.
-pub async fn require_moderator_middleware(
-    State(state): State<AppState>,
+/// Resolve the request's Bearer token to a user. With shared accounts enabled
+/// the token is an accounts access token and the Skyjo role comes from
+/// `skyjo_roles`; otherwise it is a legacy Skyjo JWT.
+pub async fn authenticate_request(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Result<auth::AuthUser, ServerError> {
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .ok_or(ServerError::Unauthorized)?;
+    match state.persistence.accounts() {
+        Some(accounts) => {
+            let player = accounts.verify(token)?;
+            let permission = state
+                .persistence
+                .account_role(player.id)
+                .await
+                .map_err(|e| ServerError::InternalError(e.to_string()))?;
+            Ok(auth::AuthUser {
+                id: player.id,
+                username: player.name.clone(),
+                display_name: player.name,
+                permission,
+            })
+        }
+        None => auth::validate_access_token(token, &state.jwt_secret),
+    }
+}
+
+async fn require_permission(
+    state: AppState,
     mut req: axum::extract::Request,
     next: Next,
+    allowed: fn(auth::PermissionLevel) -> bool,
 ) -> Response {
-    let auth_header = req
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok());
-
-    let token = match auth_header {
-        Some(h) => match h.strip_prefix("Bearer ") {
-            Some(t) => t,
-            None => return ServerError::Unauthorized.into_response(),
-        },
-        None => return ServerError::Unauthorized.into_response(),
-    };
-
-    match auth::validate_access_token(token, &state.jwt_secret) {
+    match authenticate_request(&state, req.headers()).await {
         Ok(user) => {
-            if user.permission == auth::PermissionLevel::User {
+            if !allowed(user.permission) {
                 return ServerError::Forbidden.into_response();
             }
             req.extensions_mut().insert(user);
             next.run(req).await
         }
-        Err(_) => ServerError::Unauthorized.into_response(),
+        Err(e) => e.into_response(),
     }
+}
+
+/// Middleware that requires a valid JWT with moderator or admin permission.
+/// Used to protect genetic mutation endpoints and other privileged routes.
+pub async fn require_moderator_middleware(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: Next,
+) -> Response {
+    require_permission(state, req, next, |p| p != auth::PermissionLevel::User).await
 }
 
 /// Middleware that requires a valid JWT (any permission level).
 pub async fn require_auth_middleware(
     State(state): State<AppState>,
-    mut req: axum::extract::Request,
+    req: axum::extract::Request,
     next: Next,
 ) -> Response {
-    let auth_header = req
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok());
-
-    let token = match auth_header {
-        Some(h) => match h.strip_prefix("Bearer ") {
-            Some(t) => t,
-            None => return ServerError::Unauthorized.into_response(),
-        },
-        None => return ServerError::Unauthorized.into_response(),
-    };
-
-    match auth::validate_access_token(token, &state.jwt_secret) {
-        Ok(user) => {
-            req.extensions_mut().insert(user);
-            next.run(req).await
-        }
-        Err(_) => ServerError::Unauthorized.into_response(),
-    }
+    require_permission(state, req, next, |_| true).await
 }
 
 /// Middleware that requires admin permission.
 pub async fn require_admin_middleware(
     State(state): State<AppState>,
-    mut req: axum::extract::Request,
+    req: axum::extract::Request,
     next: Next,
 ) -> Response {
-    let auth_header = req
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok());
+    require_permission(state, req, next, |p| p == auth::PermissionLevel::Admin).await
+}
 
-    let token = match auth_header {
-        Some(h) => match h.strip_prefix("Bearer ") {
-            Some(t) => t,
-            None => return ServerError::Unauthorized.into_response(),
-        },
-        None => return ServerError::Unauthorized.into_response(),
-    };
+/// Legacy Skyjo account endpoints (`/auth/*`, `/users/me/*`, `/admin/users*`)
+/// answer 410 Gone once shared accounts are enabled (design §14).
+pub async fn legacy_accounts_gone_middleware(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: Next,
+) -> Response {
+    if state.persistence.accounts().is_some() {
+        return ServerError::Gone.into_response();
+    }
+    next.run(req).await
+}
 
-    match auth::validate_access_token(token, &state.jwt_secret) {
-        Ok(user) => {
-            if user.permission != auth::PermissionLevel::Admin {
-                return ServerError::Forbidden.into_response();
-            }
-            req.extensions_mut().insert(user);
-            next.run(req).await
-        }
-        Err(_) => ServerError::Unauthorized.into_response(),
+/// The caller's account, when shared accounts are enabled and a Bearer is sent.
+fn request_account(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Result<Option<game_accounts::Player>, ServerError> {
+    match state.persistence.accounts() {
+        Some(accounts) => accounts.verify_bearer(headers),
+        None => Ok(None),
     }
 }
 
@@ -135,17 +146,24 @@ pub async fn require_admin_middleware(
 
 pub async fn create_room(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CreateRoomRequest>,
 ) -> Result<Json<CreateRoomResponse>, ServerError> {
     if state.persistence.gate().is_paused() {
         return Err(ServerError::Updating);
     }
+    let account = request_account(&state, &headers)?;
     let (genetic_games, genetic_gen) = {
         let g = state.genetic.lock().await;
         (g.total_games_trained, g.generation)
     };
-    let (code, token, player_index) = state.lobby.create_room(
-        req.player_name,
+    let (name, account_id) = match account {
+        Some(player) => (player.name, Some(player.id)),
+        None => (req.player_name, None),
+    };
+    let (code, token, player_index) = state.lobby.create_room_as(
+        name,
+        account_id,
         req.num_players,
         req.rules,
         genetic_games,
@@ -154,7 +172,7 @@ pub async fn create_room(
 
     Ok(Json(CreateRoomResponse {
         room_code: code,
-        session_token: token.to_string(),
+        session_token: token.map(|t| t.to_string()),
         player_index,
     }))
 }
@@ -193,14 +211,48 @@ pub async fn room_info(
 pub async fn join_room(
     State(state): State<AppState>,
     Path(code): Path<String>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<JoinRoomRequest>,
 ) -> Result<Json<JoinRoomResponse>, ServerError> {
-    let (token, player_index) = state.lobby.join_room(&code, req.player_name).await?;
+    let (name, account_id) = match request_account(&state, &headers)? {
+        Some(player) => (player.name, Some(player.id)),
+        None => (req.player_name, None),
+    };
+    let (token, player_index) = state.lobby.join_room_as(&code, name, account_id).await?;
 
     Ok(Json(JoinRoomResponse {
-        session_token: token.to_string(),
+        session_token: token.map(|t| t.to_string()),
         player_index,
     }))
+}
+
+/// `GET /api/me/rooms`: the caller's active rooms, for a "Resume game" banner.
+/// Only available with shared accounts enabled.
+pub async fn my_rooms(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Vec<lobby::MyRoom>>, ServerError> {
+    if state.persistence.accounts().is_none() {
+        return Err(ServerError::RoomNotFound);
+    }
+    let player = request_account(&state, &headers)?.ok_or(ServerError::Unauthorized)?;
+    let rooms = state
+        .lobby
+        .rooms_for_account(player.id)
+        .await
+        .into_iter()
+        .map(|(room_code, player_index, phase)| lobby::MyRoom {
+            room_code,
+            player_index,
+            phase: match phase {
+                room::RoomPhase::Lobby => "lobby",
+                room::RoomPhase::InGame => "in_game",
+                room::RoomPhase::GameOver => "game_over",
+            }
+            .to_string(),
+        })
+        .collect();
+    Ok(Json(rooms))
 }
 
 /// Lightweight session validation endpoint.

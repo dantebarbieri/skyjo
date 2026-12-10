@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { WasmProvider } from '@/contexts/wasm-context';
 import { AuthProvider } from '@/contexts/auth-context';
+import { SharedAccountsProvider } from '@/lib/shared-accounts';
 import App from './App';
 import SimulatorRoute from '@/routes/simulator';
 import PlayRoute from '@/routes/play';
@@ -23,6 +24,7 @@ import './index.css';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
+      <SharedAccountsProvider>
       <AuthProvider>
         <WasmProvider>
           <Routes>
@@ -48,6 +50,7 @@ createRoot(document.getElementById('root')!).render(
           </Routes>
         </WasmProvider>
       </AuthProvider>
+      </SharedAccountsProvider>
     </BrowserRouter>
   </StrictMode>
 );

@@ -8,6 +8,7 @@ import {
 } from '@/schemas';
 import type { PendingColumnClear } from './use-interactive-game';
 import { useAuth } from '@/contexts/auth-context';
+import { ACCOUNT_SESSION, WS_CLOSE_ACCOUNT_REVOKED, useSharedAccount } from '@/lib/shared-accounts';
 import type { z } from 'zod';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected';
@@ -118,6 +119,12 @@ export function useOnlineGame(
   const pendingClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectAbortRef = useRef<AbortController | null>(null);
   const { accessToken } = useAuth();
+  const shared = useSharedAccount();
+  // Account-bound seats have no room session token; they authenticate the
+  // socket with a first-frame Hello carrying a game-scoped accounts token.
+  const accountSession = shared.enabled && sessionToken === ACCOUNT_SESSION;
+  const getGameTokenRef = useRef(shared.getGameToken);
+  getGameTokenRef.current = shared.getGameToken;
 
   const send = useCallback((msg: { type: string; [key: string]: unknown }) => {
     const ws = wsRef.current;
@@ -150,9 +157,12 @@ export function useOnlineGame(
     // This detects stale tokens (e.g. after server restart) without relying on
     // browser WebSocket error codes, which don't expose HTTP status.
     const encodedToken = encodeURIComponent(sessionToken);
-    fetch(`/api/rooms/${roomCode}/validate-session?token=${encodedToken}`, {
-      signal: abortController.signal,
-    })
+    const validated = accountSession
+      ? Promise.resolve(new Response(null, { status: 200 }))
+      : fetch(`/api/rooms/${roomCode}/validate-session?token=${encodedToken}`, {
+        signal: abortController.signal,
+      });
+    validated
       .then((res) => {
         if (abortController.signal.aborted) return;
 
@@ -183,13 +193,22 @@ export function useOnlineGame(
         if (abortController.signal.aborted) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        let wsUrl = `${protocol}//${window.location.host}/api/rooms/${roomCode}/ws?token=${encodedToken}`;
-        if (accessToken) {
+        let wsUrl = accountSession
+          ? `${protocol}//${window.location.host}/api/rooms/${roomCode}/ws`
+          : `${protocol}//${window.location.host}/api/rooms/${roomCode}/ws?token=${encodedToken}`;
+        if (accessToken && !accountSession) {
           wsUrl += `&access_token=${encodeURIComponent(accessToken)}`;
         }
         const ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
+          if (accountSession) {
+            getGameTokenRef.current()
+              .then((token) => {
+                if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'Hello', token }));
+              })
+              .catch(() => ws.close());
+          }
           setConnectionStatus('connected');
           setLastError(null);
           reconnectAttemptRef.current = 0;
@@ -386,6 +405,8 @@ export function useOnlineGame(
                 return { ...prev, players };
               });
               break;
+            case 'Welcome':
+              break;
             case 'ServerShutdown':
               setLastError('Server is shutting down. Please reconnect shortly.');
               break;
@@ -398,7 +419,7 @@ export function useOnlineGame(
           clearPaused();
 
           // Session expired close code — stop reconnecting immediately
-          if (event.code === WS_CLOSE_SESSION_EXPIRED) {
+          if (event.code === WS_CLOSE_SESSION_EXPIRED || event.code === WS_CLOSE_ACCOUNT_REVOKED) {
             setSessionExpired(true);
             reconnectAttemptRef.current = 999;
             setReconnectAttempt(999);
@@ -444,7 +465,7 @@ export function useOnlineGame(
           }, delay);
         }
       });
-  }, [roomCode, sessionToken, accessToken, clearPaused]);
+  }, [roomCode, sessionToken, accessToken, accountSession, clearPaused]);
 
   // Connect when we have room code and token
   useEffect(() => {

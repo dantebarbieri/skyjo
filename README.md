@@ -63,6 +63,39 @@ TTL). Players see "Updating…" and their move goes through after release, with
 paused time credited back to turn timers. On shutdown the server closes sockets
 with code 1012 so clients reconnect straight away.
 
+### Shared accounts
+
+Skyjo can use the shared accounts service (`accounts.danteb.com`, from
+[dantebarbieri/game-accounts](https://github.com/dantebarbieri/game-accounts)).
+It is **off unless `ACCOUNTS_INTERNAL_URL` is set**; without it the server and
+frontend behave exactly as before.
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `ACCOUNTS_INTERNAL_URL` | server | Internal API base (e.g. `http://accounts:8080`); enables the integration |
+| `ACCOUNTS_PUBLIC_URL` | server | Public issuer origin used to verify tokens (required when enabled) |
+| `ACCOUNTS_GAME_ID` | server | Game id registered with the accounts service (default `skyjo`) |
+| `ACCOUNTS_CREDENTIAL_FILE` / `ACCOUNTS_CREDENTIAL` | server | Game credential (secret); prefer the file form |
+| `VITE_ACCOUNTS_URL` | frontend build arg | Accounts origin for the browser client; empty keeps the UI unchanged |
+
+When enabled:
+- room create/join accept `Authorization: Bearer <game token>` and bind the seat
+  to the account, so no room session token is returned;
+- account seats open the WebSocket without `?token=` and send
+  `{"type":"Hello","token":…}` as the first frame; the server answers `Welcome`
+  and closes with **4401** if the session is later revoked;
+- games where every seat is an account (bots resolve to their bot profiles) are
+  recorded in the accounts ledger as casual matches;
+- the legacy `/api/auth/*`, `/api/users/me/*` and `/api/admin/users*` endpoints
+  answer 410 Gone, while `password_hash` is kept for the rollback window.
+
+The `@danteb/accounts-*` packages aren't on npm, so `frontend/vendor/` holds
+tarballs packed from a pinned game-accounts commit, installed through `file:`
+dependencies. CI and Docker need no access to that repo for the frontend. To
+update them, change the rev in both `skyjo-server/Cargo.toml` and
+`scripts/vendor-accounts-packages.mjs`, then run
+`node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
+
 ## Getting Started
 
 ### Docker (recommended)
