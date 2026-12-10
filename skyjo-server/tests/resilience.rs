@@ -318,6 +318,7 @@ fn ready_state_resets_on_snapshot_restore() {
         latency_ms: None,
         broadcast_lag_count: 0,
         user_id: None,
+        account_id: None,
         ready: true,
     };
 
@@ -343,6 +344,7 @@ fn ready_state_preserved_through_bot_conversion_and_rejoin() {
         latency_ms: None,
         broadcast_lag_count: 0,
         user_id: None,
+        account_id: None,
         ready: true,
     };
     room.players[2] = PlayerSlot {
@@ -356,6 +358,7 @@ fn ready_state_preserved_through_bot_conversion_and_rejoin() {
         latency_ms: None,
         broadcast_lag_count: 0,
         user_id: None,
+        account_id: None,
         ready: true,
     };
 

@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
+import { ACCOUNT_SESSION, useSharedAccount } from '@/lib/shared-accounts';
 import {
   useOnlineGame,
   type RoomLobbyState,
@@ -25,24 +26,31 @@ import type { InteractiveGameState, PlayerAction, ActionNeeded } from '@/types';
 
 // --- API helpers ---
 
-async function createRoom(playerName: string, numPlayers: number, rules: string) {
+function roomHeaders(bearer: string | null): HeadersInit {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  return headers;
+}
+
+/** With a shared-account bearer the server binds the seat to the account and mints no session token. */
+async function createRoom(playerName: string, numPlayers: number, rules: string, bearer: string | null = null) {
   const res = await fetch('/api/rooms', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: roomHeaders(bearer),
     body: JSON.stringify({ player_name: playerName, num_players: numPlayers, rules }),
   });
   if (!res.ok) throw new Error(await res.text());
-  return res.json() as Promise<{ room_code: string; session_token: string; player_index: number }>;
+  return res.json() as Promise<{ room_code: string; session_token: string | null; player_index: number }>;
 }
 
-async function joinRoom(code: string, playerName: string) {
+async function joinRoom(code: string, playerName: string, bearer: string | null = null) {
   const res = await fetch(`/api/rooms/${code}/join`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: roomHeaders(bearer),
     body: JSON.stringify({ player_name: playerName }),
   });
   if (!res.ok) throw new Error(await res.text());
-  return res.json() as Promise<{ session_token: string; player_index: number }>;
+  return res.json() as Promise<{ session_token: string | null; player_index: number }>;
 }
 
 // --- Main Route ---
@@ -51,6 +59,14 @@ export default function PlayOnlineRoute() {
   const { roomCode: urlRoomCode } = useParams<{ roomCode?: string }>();
   const navigate = useNavigate();
   const { backendAvailable } = useAuth();
+  const shared = useSharedAccount();
+  const sharedSignedIn = shared.account != null;
+  const getGameToken = shared.getGameToken;
+  const accountBearer = useCallback(
+    () => (sharedSignedIn ? getGameToken() : Promise.resolve(null)),
+    // getGameToken is recreated each render; the signed-in flag is what matters.
+    [sharedSignedIn],
+  );
 
   const [sessionToken, setSessionToken] = useState<string | null>(() =>
     sessionStorage.getItem('skyjo-online-token')
@@ -103,23 +119,23 @@ export default function PlayOnlineRoute() {
   const handleCreate = useCallback(async (playerName: string, numPlayers: number, rules: string) => {
     setFormError(null);
     try {
-      const result = await createRoom(playerName, numPlayers, rules);
+      const result = await createRoom(playerName, numPlayers, rules, await accountBearer());
       sessionStorage.setItem('skyjo-online-name', playerName);
       setRoomCode(result.room_code);
-      setSessionToken(result.session_token);
+      setSessionToken(result.session_token ?? ACCOUNT_SESSION);
       setPlayerIndex(result.player_index);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Failed to create room');
     }
-  }, []);
+  }, [accountBearer]);
 
   const handleJoin = useCallback(async (code: string, playerName: string) => {
     setFormError(null);
     try {
-      const result = await joinRoom(code, playerName);
+      const result = await joinRoom(code, playerName, await accountBearer());
       sessionStorage.setItem('skyjo-online-name', playerName);
       setRoomCode(code);
-      setSessionToken(result.session_token);
+      setSessionToken(result.session_token ?? ACCOUNT_SESSION);
       setPlayerIndex(result.player_index);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Failed to join room');
@@ -268,13 +284,16 @@ function JoinOrCreate({
 }) {
   const [mode, setMode] = useState<'choose' | 'create' | 'join'>(initialRoomCode ? 'join' : 'choose');
   const { user, isAuthenticated } = useAuth();
+  const shared = useSharedAccount();
   const [name, setName] = useState(() => sessionStorage.getItem('skyjo-online-name') || '');
   const [numPlayers, setNumPlayers] = useState(2);
   const [rules, setRules] = useState('Standard');
   const [joinCode, setJoinCode] = useState(initialRoomCode);
 
   // For authenticated users: use display_name as default if input is empty
-  const effectiveName = name.trim() || (isAuthenticated && user ? user.display_name : '');
+  const effectiveName = name.trim()
+    || (shared.account ? shared.account.name : '')
+    || (isAuthenticated && user ? user.display_name : '');
   const canSubmit = effectiveName.length > 0;
 
   return (
@@ -284,6 +303,20 @@ function JoinOrCreate({
       {error && (
         <div className="bg-destructive/15 text-destructive px-4 py-3 rounded-md text-sm text-center">
           {error}
+        </div>
+      )}
+
+      {shared.enabled && (
+        <div className="text-sm text-center text-muted-foreground">
+          {shared.account ? (
+            <>Playing as <span className="font-medium text-foreground">{shared.account.name}</span></>
+          ) : (
+            <>
+              Playing as a guest.{' '}
+              <button type="button" className="underline" onClick={shared.signIn}>Sign in</button>
+              {' '}to keep your games and stats.
+            </>
+          )}
         </div>
       )}
 

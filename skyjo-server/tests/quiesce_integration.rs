@@ -144,6 +144,7 @@ async fn quiesce_rejects_writes_then_play_resumes() {
     let rooms_before = room_rows(&state).await;
     let err = skyjo_server::create_room(
         State(state.clone()),
+        axum::http::HeaderMap::new(),
         Json(CreateRoomRequest {
             player_name: "Bob".to_string(),
             num_players: 2,

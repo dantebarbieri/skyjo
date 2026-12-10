@@ -50,6 +50,9 @@ pub struct SeatRecord {
     /// after a restart.
     #[serde(default)]
     pub token_hash: Option<String>,
+    /// Shared account bound to the seat (accounts mode); bots use their bot account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<uuid::Uuid>,
 }
 
 /// Room/game configuration stored when a game starts.
@@ -311,7 +314,7 @@ pub fn build_replay_bundle(
         .iter()
         .map(|s| ReplaySeat {
             seat: s.seat,
-            account_id: s.user_id,
+            account_id: s.account_id.or(s.user_id),
             display_name: config
                 .player_names
                 .get(s.seat)

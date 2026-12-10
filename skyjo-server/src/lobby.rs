@@ -59,6 +59,32 @@ impl Lobby {
         genetic_games_trained: usize,
         genetic_generation: usize,
     ) -> Result<(String, SessionToken, usize), ServerError> {
+        let (code, token, idx) = self.create_room_as(
+            player_name,
+            None,
+            num_players,
+            rules,
+            genetic_games_trained,
+            genetic_generation,
+        )?;
+        Ok((
+            code,
+            token.expect("anonymous seats get a session token"),
+            idx,
+        ))
+    }
+
+    /// Create a room whose creator is either anonymous (gets a session token)
+    /// or a shared account (seat bound to `account_id`, no session token).
+    pub fn create_room_as(
+        &self,
+        player_name: String,
+        account_id: Option<uuid::Uuid>,
+        num_players: usize,
+        rules: Option<String>,
+        genetic_games_trained: usize,
+        genetic_generation: usize,
+    ) -> Result<(String, Option<SessionToken>, usize), ServerError> {
         let player_name = crate::room::validate_player_name(&player_name)?;
         if !(2..=8).contains(&num_players) {
             return Err(ServerError::InvalidNumPlayers);
@@ -68,7 +94,7 @@ impl Lobby {
         }
 
         let code = self.generate_code();
-        let token = SessionToken::new();
+        let token = account_id.is_none().then(SessionToken::new);
         let player_index = 0;
 
         let mut room = Room::new(
@@ -79,12 +105,15 @@ impl Lobby {
             genetic_games_trained,
             genetic_generation,
         );
-        room.players[player_index].session_token = Some(token.clone());
+        room.players[player_index].session_token = token.clone();
+        room.players[player_index].account_id = account_id;
 
         let shared = Arc::new(Mutex::new(room));
         self.rooms.insert(code.clone(), shared);
-        self.sessions
-            .insert(token.to_string(), (code.clone(), player_index));
+        if let Some(token) = &token {
+            self.sessions
+                .insert(token.to_string(), (code.clone(), player_index));
+        }
 
         Ok((code, token, player_index))
     }
@@ -95,6 +124,19 @@ impl Lobby {
         code: &str,
         player_name: String,
     ) -> Result<(SessionToken, usize), ServerError> {
+        let (token, slot) = self.join_room_as(code, player_name, None).await?;
+        Ok((token.expect("anonymous seats get a session token"), slot))
+    }
+
+    /// Join a room anonymously (session token) or as a shared account. An
+    /// account that already holds a seat in the room gets that seat back
+    /// (rejoin), in any phase.
+    pub async fn join_room_as(
+        &self,
+        code: &str,
+        player_name: String,
+        account_id: Option<uuid::Uuid>,
+    ) -> Result<(Option<SessionToken>, usize), ServerError> {
         crate::room::validate_room_code(code)?;
         let player_name = crate::room::validate_player_name(&player_name)?;
 
@@ -106,20 +148,29 @@ impl Lobby {
 
         let mut room = room_ref.lock().await;
 
+        if let Some(id) = account_id
+            && let Some(seat) = room.account_seat(id)
+        {
+            return Ok((None, seat));
+        }
+
         if room.phase != crate::room::RoomPhase::Lobby {
             return Err(ServerError::GameAlreadyStarted);
         }
 
         let slot = room.next_available_slot().ok_or(ServerError::RoomFull)?;
 
-        let token = SessionToken::new();
+        let token = account_id.is_none().then(SessionToken::new);
         room.players[slot].name = player_name.clone();
         room.players[slot].slot_type = crate::messages::PlayerSlotType::Human;
-        room.players[slot].session_token = Some(token.clone());
+        room.players[slot].session_token = token.clone();
+        room.players[slot].account_id = account_id;
         room.touch();
 
-        self.sessions
-            .insert(token.to_string(), (code.to_string(), slot));
+        if let Some(token) = &token {
+            self.sessions
+                .insert(token.to_string(), (code.to_string(), slot));
+        }
 
         // Notify other players
         for (i, p) in room.players.iter().enumerate() {
@@ -153,6 +204,27 @@ impl Lobby {
         }
         self.sessions.insert(token.to_string(), found.clone());
         Some(found)
+    }
+
+    /// Active rooms in which this account holds a seat: (room_code, seat, phase).
+    pub async fn rooms_for_account(
+        &self,
+        account_id: uuid::Uuid,
+    ) -> Vec<(String, usize, crate::room::RoomPhase)> {
+        let rooms: Vec<(String, SharedRoom)> = self
+            .rooms
+            .iter()
+            .map(|e| (e.key().clone(), e.value().clone()))
+            .collect();
+        let mut out = Vec::new();
+        for (code, room) in rooms {
+            let room = room.lock().await;
+            if let Some(seat) = room.account_seat(account_id) {
+                out.push((code, seat, room.phase.clone()));
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
     }
 
     /// Get a room by code.
@@ -220,6 +292,8 @@ impl Lobby {
 /// Request body for creating a room.
 #[derive(Debug, Deserialize)]
 pub struct CreateRoomRequest {
+    /// Ignored for account requests: the name comes from the access token.
+    #[serde(default)]
     pub player_name: String,
     pub num_players: usize,
     pub rules: Option<String>,
@@ -229,20 +303,24 @@ pub struct CreateRoomRequest {
 #[derive(Debug, Serialize)]
 pub struct CreateRoomResponse {
     pub room_code: String,
-    pub session_token: String,
+    /// Absent for account seats, which authenticate with a `Hello` frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_token: Option<String>,
     pub player_index: usize,
 }
 
 /// Request body for joining a room.
 #[derive(Debug, Deserialize)]
 pub struct JoinRoomRequest {
+    #[serde(default)]
     pub player_name: String,
 }
 
 /// Response after joining a room.
 #[derive(Debug, Serialize)]
 pub struct JoinRoomResponse {
-    pub session_token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_token: Option<String>,
     pub player_index: usize,
 }
 
@@ -253,6 +331,14 @@ pub struct RoomInfoResponse {
     pub num_players: usize,
     pub rules: String,
     pub players_joined: usize,
+    pub phase: String,
+}
+
+/// One of the caller's active rooms (`GET /api/me/rooms`).
+#[derive(Debug, Serialize)]
+pub struct MyRoom {
+    pub room_code: String,
+    pub player_index: usize,
     pub phase: String,
 }
 

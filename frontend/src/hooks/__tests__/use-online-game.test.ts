@@ -8,6 +8,19 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => mockAuth,
 }));
 
+// --- Mock shared accounts ---
+
+const mockShared = {
+  enabled: false,
+  account: null as { id: string; name: string; kind: 'full' } | null,
+  getGameToken: vi.fn(() => Promise.resolve('game-token')),
+  signIn: () => {},
+};
+vi.mock('@/lib/shared-accounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/shared-accounts')>()),
+  useSharedAccount: () => mockShared,
+}));
+
 // --- Mock WebSocket ---
 
 type WsHandler = {
@@ -33,8 +46,10 @@ class MockWebSocket {
   close = vi.fn();
   send = vi.fn();
   readyState = MockWebSocket.OPEN;
+  url: string;
 
-  constructor() {
+  constructor(url: string) {
+    this.url = url;
     mockWsInstances.push(this);
   }
 }
@@ -65,6 +80,8 @@ beforeEach(() => {
   mockWsInstances = [];
   fetchResponses = [];
   mockAuth.accessToken = null;
+  mockShared.enabled = false;
+  mockShared.account = null;
   mockFetch.mockClear();
 });
 
@@ -281,6 +298,36 @@ describe('useOnlineGame', () => {
       last_column_clears: [],
     };
   }
+
+  describe('shared accounts', () => {
+    it('authenticates an account seat with a first-frame Hello instead of a URL token', async () => {
+      mockShared.enabled = true;
+      mockShared.account = { id: 'a1', name: 'Ada', kind: 'full' };
+      const { result } = renderHook(() => useOnlineGame('ABCDEF', 'account', 0));
+
+      await waitFor(() => expect(mockWsInstances.length).toBe(1));
+      expect(mockFetch).not.toHaveBeenCalled();
+      const ws = mockWsInstances[0] as WsHandler & { url: string };
+      expect(ws.url).toMatch(/\/api\/rooms\/ABCDEF\/ws$/);
+
+      act(() => ws.onopen?.());
+      await waitFor(() =>
+        expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'Hello', token: 'game-token' })),
+      );
+
+      act(() => ws.onmessage?.({ data: JSON.stringify({ type: 'Welcome', seat: 0 }) }));
+      expect(result.current.lastError).toBeNull();
+    });
+
+    it('stops reconnecting when the server closes with 4401 (account revoked)', async () => {
+      mockShared.enabled = true;
+      const { result } = renderHook(() => useOnlineGame('ABCDEF', 'account', 0));
+      await waitFor(() => expect(mockWsInstances.length).toBe(1));
+
+      act(() => mockWsInstances[0].onclose?.({ code: 4401, reason: '' }));
+      expect(result.current.sessionExpired).toBe(true);
+    });
+  });
 
   describe('deploy pause and restart', () => {
     it('shows updating and resends the last move after Paused', async () => {

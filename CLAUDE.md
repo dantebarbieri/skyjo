@@ -123,9 +123,11 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - `DELETE /api/genetic/saved/{name}` — delete a saved generation
 - `GET /api/genetic/saved/{name}/model` — get a specific saved genome
 
-**WebSocket protocol (client → server):** `ConfigureSlot`, `SetNumPlayers`, `SetRules`, `SetTurnTimer`, `KickPlayer`, `BanPlayer`, `PromoteHost`, `StartGame`, `PlayAgain`, `ReturnToLobby`, `Action`, `ContinueRound`, `Ping`
+**WebSocket protocol (client → server):** `ConfigureSlot`, `SetNumPlayers`, `SetRules`, `SetTurnTimer`, `KickPlayer`, `BanPlayer`, `PromoteHost`, `StartGame`, `PlayAgain`, `ReturnToLobby`, `Action`, `ContinueRound`, `Ping`, and `Hello { token }` (first frame only, for shared-account seats connecting without `?token=`)
 
-**WebSocket protocol (server → client):** `RoomState`, `GameState`, `ActionApplied`, `BotAction`, `TimeoutAction`, `PlayerJoined`, `PlayerLeft`, `PlayerReconnected`, `Kicked`, `Error`, `Pong`
+**WebSocket protocol (server → client):** `RoomState`, `GameState`, `ActionApplied`, `BotAction`, `TimeoutAction`, `PlayerJoined`, `PlayerLeft`, `PlayerReconnected`, `Kicked`, `Error`, `Pong`, `Paused`, `ServerShutdown`, `Welcome { seat }` (reply to `Hello`)
+
+**Shared accounts (`accounts.rs`):** Inert unless `ACCOUNTS_INTERNAL_URL` is set (also `ACCOUNTS_PUBLIC_URL`, `ACCOUNTS_GAME_ID` default `skyjo`, `ACCOUNTS_CREDENTIAL_FILE`/`ACCOUNTS_CREDENTIAL`). When enabled, REST create/join accept a Bearer game token and bind the seat to the account (no session token is minted); `GET /api/me/rooms` lists the caller's rooms; account seats authenticate the WebSocket with `Hello` and are closed with 4401 on revocation; all-account games (bots via bot profiles) open a casual ledger match in the same transaction as the game record and report the result with the final action; on boot, unresumed ledger matches are abandoned; legacy account endpoints return 410. The frontend gates on the `VITE_ACCOUNTS_URL` build arg (`src/lib/shared-accounts.tsx`) and uses tarballs vendored in `frontend/vendor/` (rebuild with `scripts/vendor-accounts-packages.mjs`).
 
 **Room features:** 2–8 player rooms with 6-character codes, player slots (Human/Bot/Empty), IP banning (creator-only), optional turn timers, automatic cleanup (5min after game over, 10min after disconnect).
 

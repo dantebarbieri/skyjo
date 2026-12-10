@@ -1,0 +1,480 @@
+//! Shared-accounts integration (design §7, §8). Entirely inert unless
+//! `ACCOUNTS_INTERNAL_URL` is set: with it unset, no handle is installed and
+//! every code path behaves exactly as before.
+//!
+//! When enabled:
+//! - room create/join accept `Authorization: Bearer <accounts token>` and bind
+//!   the seat to the account (no room session token is minted);
+//! - the WebSocket admits account seats with a first-frame `Hello`, and
+//!   closes them with 4401 on revocation, suspension or key removal;
+//! - games whose every seat resolves to an account (humans by token, bots via
+//!   the accounts service's bot profiles) open a casual ledger match in the
+//!   same transaction as the game's durable record, and report the result in
+//!   the same transaction as the final action.
+
+use std::sync::Arc;
+
+use game_accounts::{
+    AbandonReason, AccountsClient, AuthError, HelloAuth, HttpTransport, MatchResult, MatchSource,
+    OpenMatch, Placement, Player, RecordError, Seat, Store, TimeControl, TokenVerifier,
+};
+use uuid::Uuid;
+
+use crate::error::ServerError;
+use crate::messages::PlayerSlotType;
+use crate::resume::{GameRoomConfig, SeatRecord};
+
+/// Ledger pool for room games. Room games are never rated (§7.4).
+pub const ROOM_POOL: &str = "skyjo:casual";
+
+/// Turn length reported when a room has no turn timer.
+const UNTIMED_TURN_SECS: u32 = 0;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountsConfig {
+    pub internal_url: String,
+    pub public_url: String,
+    pub game_id: String,
+    pub credential: String,
+}
+
+impl AccountsConfig {
+    /// `Ok(None)` when `ACCOUNTS_INTERNAL_URL` is unset or empty.
+    pub fn from_env() -> Result<Option<Self>, String> {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
+
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
+        let non_empty = |k: &str| {
+            get(k)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let Some(internal_url) = non_empty("ACCOUNTS_INTERNAL_URL") else {
+            return Ok(None);
+        };
+        let public_url = non_empty("ACCOUNTS_PUBLIC_URL")
+            .ok_or("ACCOUNTS_PUBLIC_URL is required when ACCOUNTS_INTERNAL_URL is set")?;
+        let game_id = non_empty("ACCOUNTS_GAME_ID").unwrap_or_else(|| "skyjo".to_string());
+        let credential = match (
+            non_empty("ACCOUNTS_CREDENTIAL_FILE"),
+            non_empty("ACCOUNTS_CREDENTIAL"),
+        ) {
+            (Some(path), _) => std::fs::read_to_string(&path)
+                .map_err(|e| format!("reading ACCOUNTS_CREDENTIAL_FILE {path}: {e}"))?
+                .trim()
+                .to_string(),
+            (None, Some(value)) => value,
+            (None, None) => {
+                return Err(
+                    "ACCOUNTS_CREDENTIAL_FILE (or ACCOUNTS_CREDENTIAL) is required when \
+                     ACCOUNTS_INTERNAL_URL is set"
+                        .into(),
+                );
+            }
+        };
+        if credential.is_empty() {
+            return Err("accounts game credential is empty".into());
+        }
+        Ok(Some(Self {
+            internal_url,
+            public_url: public_url.trim_end_matches('/').to_string(),
+            game_id,
+            credential,
+        }))
+    }
+}
+
+/// The game-accounts store lives in the `game_accounts` schema of Skyjo's own
+/// database (its table names overlap Skyjo's public ones).
+pub fn store_url(database_url: &str) -> String {
+    let sep = if database_url.contains('?') { '&' } else { '?' };
+    format!("{database_url}{sep}options=-c%20search_path%3Dgame_accounts")
+}
+
+pub struct Accounts {
+    client: AccountsClient,
+    tasks: std::sync::Mutex<Option<game_accounts::client::BackgroundTasks>>,
+}
+
+impl Accounts {
+    /// Connect the ledger store (Postgres, `game_accounts` schema) and the
+    /// internal API. Migration 007 must have created the schema.
+    pub async fn connect(config: &AccountsConfig, database_url: &str) -> Result<Self, String> {
+        let store = Store::connect(&store_url(database_url))
+            .await
+            .map_err(|e| format!("accounts store: {e}"))?;
+        let transport = HttpTransport::new(&config.internal_url, config.credential.clone())
+            .map_err(|e| format!("accounts transport: {e}"))?;
+        let client = AccountsClient::with_transport(
+            &config.public_url,
+            &config.game_id,
+            store,
+            Arc::new(transport),
+            game_accounts::client::unix_now(),
+        )
+        .await
+        .map_err(|e| format!("accounts client: {e}"))?;
+        Ok(Self::from_client(client))
+    }
+
+    pub fn from_client(client: AccountsClient) -> Self {
+        Self {
+            client,
+            tasks: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Start delivery, health, cache and event tasks for the server lifetime.
+    pub fn start(&self) {
+        let tasks = self.client.start();
+        if let Ok(mut slot) = self.tasks.lock() {
+            *slot = Some(tasks);
+        }
+    }
+
+    pub fn client(&self) -> &AccountsClient {
+        &self.client
+    }
+
+    pub fn verify(&self, token: &str) -> Result<Player, ServerError> {
+        self.client.verify(token).map_err(auth_error)
+    }
+
+    /// Verify an optional `Authorization: Bearer` header. `Ok(None)` when absent.
+    pub fn verify_bearer(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<Option<Player>, ServerError> {
+        let Some(value) = headers.get(axum::http::header::AUTHORIZATION) else {
+            return Ok(None);
+        };
+        let token = value
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or(ServerError::Unauthorized)?;
+        self.verify(token).map(Some)
+    }
+
+    /// Bot account for a room bot strategy (`Greedy`, `Genetic:<saved>`, ...).
+    /// Reads the cached profiles, refreshing them on a miss (first boot, or a
+    /// bot profiled since the last refresh).
+    pub async fn bot_account(&self, strategy: &str) -> Option<Uuid> {
+        if let Ok(bots) = self.client.bots().await
+            && let Some(id) = bot_account_in(&bots, strategy)
+        {
+            return Some(id);
+        }
+        let bots = self.client.refresh_bots().await.ok()?;
+        bot_account_in(&bots, strategy)
+    }
+
+    /// Reconcile ledger entries after a restart: resumed rooms continue, all
+    /// other unfinished entries are abandoned as unrecoverable.
+    pub async fn recover(&self, resumed: &[Uuid]) {
+        let entries = match self.client.store().ledger_entries().await {
+            Ok(entries) => entries,
+            Err(e) => {
+                tracing::error!("accounts ledger unavailable at startup: {e}");
+                return;
+            }
+        };
+        for (local_ref, entry) in entries {
+            if entry.terminal.is_some() {
+                continue;
+            }
+            let resumable = resumed.contains(&local_ref);
+            match self.client.store().recover(local_ref, resumable).await {
+                Ok(()) | Err(RecordError::MissingMatch) => {}
+                Err(e) => tracing::error!(%local_ref, "accounts ledger recovery failed: {e}"),
+            }
+        }
+    }
+
+    /// Whether this game has an open ledger match.
+    pub async fn has_match(&self, local_ref: Uuid) -> bool {
+        matches!(self.client.store().ledger(local_ref).await, Ok(Some(_)))
+    }
+
+    /// Stage an unrecoverable abandon for a game whose ledger match is open.
+    pub async fn abandon(&self, local_ref: Uuid) {
+        if !self.has_match(local_ref).await {
+            return;
+        }
+        let result = async {
+            let mut tx = self.client.store().begin().await?;
+            let _staged = self
+                .client
+                .abandon(&mut tx, local_ref, AbandonReason::Unrecoverable)
+                .await?;
+            tx.commit().await
+        }
+        .await;
+        if let Err(e) = result {
+            tracing::error!(%local_ref, "accounts abandon failed: {e}");
+        }
+    }
+
+    pub async fn record_shutdown(&self) {
+        if let Err(e) = self
+            .client
+            .store()
+            .record_shutdown(game_accounts::client::unix_now())
+            .await
+        {
+            tracing::warn!("accounts shutdown marker not recorded: {e}");
+        }
+        if let Ok(mut slot) = self.tasks.lock() {
+            slot.take();
+        }
+    }
+}
+
+pub fn auth_error(e: AuthError) -> ServerError {
+    match e {
+        AuthError::NeedsSnapshot => ServerError::Updating,
+        _ => ServerError::Unauthorized,
+    }
+}
+
+/// Exact strategy match first, then the base strategy (`Genetic:<saved>` → `Genetic`).
+pub fn bot_account_in(bots: &[game_accounts::BotProfile], strategy: &str) -> Option<Uuid> {
+    let base = strategy.split(':').next().unwrap_or(strategy);
+    bots.iter()
+        .find(|b| b.strategy.eq_ignore_ascii_case(strategy))
+        .or_else(|| bots.iter().find(|b| b.strategy.eq_ignore_ascii_case(base)))
+        .map(|b| b.account_id)
+}
+
+/// Build the ledger open for a room game, or `None` when some seat has no
+/// account (such games are played and logged locally, unreported).
+pub fn build_open(
+    local_ref: Uuid,
+    room_code: &str,
+    seats: &[SeatRecord],
+    config: &GameRoomConfig,
+) -> Option<OpenMatch> {
+    let ledger_seats = seats
+        .iter()
+        .map(|s| {
+            Some(Seat {
+                seat: u16::try_from(s.seat).ok()?,
+                account_id: s.account_id?,
+                bot: matches!(s.slot_type, PlayerSlotType::Bot { .. }),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if !(2..=8).contains(&ledger_seats.len()) {
+        return None;
+    }
+    Some(OpenMatch {
+        local_ref,
+        pool: ROOM_POOL.to_string(),
+        rules_version: skyjo_core::RULES_REV.to_string(),
+        source: MatchSource::Room,
+        request_id: None,
+        room_code: room_code.to_string(),
+        seats: ledger_seats,
+        time_control: TimeControl::Realtime {
+            turn_secs: config
+                .turn_timer_secs
+                .and_then(|s| u32::try_from(s).ok())
+                .unwrap_or(UNTIMED_TURN_SECS),
+        },
+        rated: false,
+        variant: config.rules_name.clone(),
+        config: serde_json::json!({
+            "rules": config.rules_name,
+            "num_players": config.num_players,
+        }),
+    })
+}
+
+/// Placements from final cumulative scores: lowest is first, ties share a place.
+pub fn placements(final_scores: &[i32]) -> Vec<Placement> {
+    final_scores
+        .iter()
+        .enumerate()
+        .map(|(seat, score)| Placement {
+            seat: seat as u16,
+            place: 1 + final_scores.iter().filter(|s| *s < score).count() as u16,
+        })
+        .collect()
+}
+
+pub fn match_result(final_scores: &[i32], moves: u64, duration_secs: u64) -> MatchResult {
+    MatchResult {
+        placements: placements(final_scores),
+        ended_at: game_accounts::client::unix_now(),
+        duration_secs,
+        moves,
+        extra: serde_json::json!({ "final_scores": final_scores }),
+    }
+}
+
+/// Admit a WebSocket by its first `Hello` frame and find the account's seat.
+pub async fn admit_hello<F>(
+    accounts: &Accounts,
+    room: &crate::room::SharedRoom,
+    first_frame: F,
+) -> Result<(usize, Player), ServerError>
+where
+    F: std::future::Future<Output = Option<String>>,
+{
+    let mut hello = HelloAuth::new(std::time::Instant::now());
+    let player = match hello
+        .wait(
+            first_frame,
+            accounts.client.verifier(),
+            game_accounts::client::unix_now(),
+        )
+        .await
+    {
+        Ok(player) => player,
+        Err(AuthError::UnknownKey) => {
+            // Fetch the new keys so the client's retry can be admitted.
+            let client = accounts.client.clone();
+            tokio::spawn(async move {
+                let _ = client.refresh_jwks().await;
+            });
+            return Err(ServerError::Unauthorized);
+        }
+        Err(e) => return Err(auth_error(e)),
+    };
+    // The room lock is only taken after the frame arrives.
+    let seat = room
+        .lock()
+        .await
+        .account_seat(player.id)
+        .ok_or(ServerError::Unauthorized)?;
+    Ok((seat, player))
+}
+
+/// Whether an accounts event (or, after a lagged subscription, the current
+/// admission state) must close this admitted player's socket.
+pub fn should_close(
+    verifier: &TokenVerifier,
+    player: &Player,
+    event: Option<&game_accounts::EventEnvelope>,
+) -> bool {
+    let now = game_accounts::client::unix_now();
+    match event {
+        Some(envelope) => TokenVerifier::closes_player(&envelope.event, player, now),
+        None => !verifier.admitted_player_allowed(player, now),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_unset_is_none() {
+        assert_eq!(AccountsConfig::from_lookup(|_| None), Ok(None));
+        assert_eq!(
+            AccountsConfig::from_lookup(|k| (k == "ACCOUNTS_INTERNAL_URL").then(|| " ".into())),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn config_requires_public_url_and_credential() {
+        let only_internal =
+            |k: &str| (k == "ACCOUNTS_INTERNAL_URL").then(|| "http://accounts:8080".to_string());
+        assert!(AccountsConfig::from_lookup(only_internal).is_err());
+        let cfg = AccountsConfig::from_lookup(|k| match k {
+            "ACCOUNTS_INTERNAL_URL" => Some("http://accounts:8080".into()),
+            "ACCOUNTS_PUBLIC_URL" => Some("https://accounts.example/".into()),
+            "ACCOUNTS_CREDENTIAL" => Some("secret".into()),
+            _ => None,
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(cfg.public_url, "https://accounts.example");
+        assert_eq!(cfg.game_id, "skyjo");
+    }
+
+    #[test]
+    fn store_url_sets_search_path() {
+        assert_eq!(
+            store_url("postgres://u:p@h/db"),
+            "postgres://u:p@h/db?options=-c%20search_path%3Dgame_accounts"
+        );
+        assert_eq!(
+            store_url("postgres://h/db?sslmode=disable"),
+            "postgres://h/db?sslmode=disable&options=-c%20search_path%3Dgame_accounts"
+        );
+    }
+
+    #[test]
+    fn placements_share_ties() {
+        let p = placements(&[40, 12, 40, 99]);
+        let places: Vec<u16> = p.iter().map(|p| p.place).collect();
+        assert_eq!(places, vec![2, 1, 2, 4]);
+    }
+
+    #[test]
+    fn bot_lookup_falls_back_to_base_strategy() {
+        let id = Uuid::new_v4();
+        let bots = vec![game_accounts::BotProfile {
+            strategy: "Genetic".into(),
+            strategy_version: "1".into(),
+            account_id: id,
+            name: "Genetic Bot".into(),
+        }];
+        assert_eq!(bot_account_in(&bots, "Genetic:gen-42"), Some(id));
+        assert_eq!(bot_account_in(&bots, "Greedy"), None);
+    }
+
+    fn seat(seat: usize, slot_type: PlayerSlotType, account_id: Option<Uuid>) -> SeatRecord {
+        SeatRecord {
+            seat,
+            name: format!("P{seat}"),
+            slot_type,
+            was_human: false,
+            user_id: None,
+            token_hash: None,
+            account_id,
+        }
+    }
+
+    fn config() -> GameRoomConfig {
+        GameRoomConfig {
+            seed: 1,
+            rules_name: "Standard".into(),
+            num_players: 2,
+            creator: 0,
+            player_names: vec!["P0".into(), "P1".into()],
+            turn_timer_secs: Some(30),
+            disconnect_bot_timeout_secs: None,
+            banned_ips: vec![],
+            genetic_genome: None,
+            genetic_games_trained: 0,
+            genetic_generation: 0,
+        }
+    }
+
+    #[test]
+    fn open_requires_every_seat_to_have_an_account() {
+        let bot = PlayerSlotType::Bot {
+            strategy: "Greedy".into(),
+        };
+        let partial = [
+            seat(0, PlayerSlotType::Human, Some(Uuid::new_v4())),
+            seat(1, bot.clone(), None),
+        ];
+        assert!(build_open(Uuid::new_v4(), "ABC123", &partial, &config()).is_none());
+
+        let full = [
+            seat(0, PlayerSlotType::Human, Some(Uuid::new_v4())),
+            seat(1, bot, Some(Uuid::new_v4())),
+        ];
+        let open = build_open(Uuid::new_v4(), "ABC123", &full, &config()).unwrap();
+        assert_eq!(open.pool, ROOM_POOL);
+        assert_eq!(open.source, MatchSource::Room);
+        assert!(!open.rated);
+        assert!(!open.seats[0].bot && open.seats[1].bot);
+        assert_eq!(open.time_control, TimeControl::Realtime { turn_secs: 30 });
+    }
+}

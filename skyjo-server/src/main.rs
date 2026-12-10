@@ -85,6 +85,19 @@ async fn main() {
         .expect("Failed to connect to PostgreSQL database");
     tracing::info!("Connected to PostgreSQL database");
 
+    // Shared accounts (design §8) — entirely inert unless ACCOUNTS_INTERNAL_URL is set.
+    match skyjo_server::accounts::AccountsConfig::from_env() {
+        Ok(None) => {}
+        Ok(Some(config)) => {
+            let accounts = skyjo_server::accounts::Accounts::connect(&config, &args.database_url)
+                .await
+                .expect("Failed to initialise shared accounts");
+            persistence.set_accounts(Arc::new(accounts));
+            tracing::info!(game = %config.game_id, "Shared accounts enabled");
+        }
+        Err(e) => panic!("Invalid shared accounts configuration: {e}"),
+    }
+
     // JWT secret — generate one if not provided or empty (warn about it)
     let jwt_secret = args
         .jwt_secret
@@ -175,6 +188,21 @@ async fn main() {
         }
     }
 
+    // Reconcile the accounts ledger: resumed games keep their open matches,
+    // every other unfinished match is abandoned as unrecoverable.
+    if let Some(accounts) = persistence.accounts() {
+        let mut resumed_ids = Vec::new();
+        for (_, room) in &resumed_rooms {
+            let mut room = room.lock().await;
+            if let Some(id) = room.game_id {
+                room.ledger_open = accounts.has_match(id).await;
+                resumed_ids.push(id);
+            }
+        }
+        accounts.recover(&resumed_ids).await;
+        accounts.start();
+    }
+
     // Restart timers, bot turns and disconnect checks for resumed games.
     for (_, room) in resumed_rooms {
         skyjo_server::resume::restart_room_tasks(&app_state, room).await;
@@ -209,6 +237,9 @@ async fn main() {
                     .await
                 {
                     tracing::error!(game_id = %game_id, "Failed to mark game log abandoned: {e}");
+                }
+                if let Some(accounts) = cleanup_persistence.accounts() {
+                    accounts.abandon(game_id).await;
                 }
             }
 
@@ -258,6 +289,11 @@ async fn main() {
             patch(admin_update_permission),
         )
         .route("/admin/users/{id}", delete(admin_delete_user))
+        // Legacy user management retires with shared accounts (§14).
+        .layer(axum::middleware::from_fn_with_state(
+            app_state.clone(),
+            skyjo_server::legacy_accounts_gone_middleware,
+        ))
         .route("/admin/settings", get(admin_get_settings))
         .route("/admin/settings", patch(admin_update_settings))
         .layer(axum::middleware::from_fn_with_state(
@@ -272,6 +308,10 @@ async fn main() {
         .layer(axum::middleware::from_fn_with_state(
             app_state.clone(),
             skyjo_server::require_auth_middleware,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            app_state.clone(),
+            skyjo_server::legacy_accounts_gone_middleware,
         ));
 
     // Auth routes (public)
@@ -288,7 +328,11 @@ async fn main() {
                 app_state.clone(),
                 skyjo_server::require_auth_middleware,
             )),
-        );
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            app_state.clone(),
+            skyjo_server::legacy_accounts_gone_middleware,
+        ));
 
     // API routes
     let api_routes = Router::new()
@@ -301,6 +345,7 @@ async fn main() {
             get(skyjo_server::validate_session),
         )
         .route("/rooms/{code}/ws", get(ws_upgrade))
+        .route("/me/rooms", get(skyjo_server::my_rooms))
         .route("/games", get(skyjo_server::leaderboard::list_games))
         .route(
             "/games/{id}",
@@ -461,6 +506,10 @@ async fn main() {
         {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        // Mark the clean stop so the next boot credits the downtime (§8.4).
+        if let Some(accounts) = shutdown_persistence.accounts() {
+            accounts.record_shutdown().await;
+        }
         tracing::info!(
             open_sockets = shutdown_lobby.lobby.shutdown.receiver_count(),
             "Shutdown complete."
@@ -480,7 +529,10 @@ async fn main() {
 
 #[derive(Deserialize)]
 struct WsQuery {
-    token: String,
+    /// Room session token. Optional only when accounts are enabled: account
+    /// seats authenticate with a first-frame `Hello` instead.
+    #[serde(default)]
+    token: Option<String>,
     /// Wire format preference: "json" (default) or "msgpack"
     #[serde(default)]
     format: Option<String>,
@@ -514,10 +566,13 @@ async fn ws_upgrade(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ServerError> {
+    let Some(token) = query.token.as_deref() else {
+        return ws_upgrade_hello(state, code, query, addr, ws).await;
+    };
     // Authenticate session token
     let (room_code, player_index) = state
         .lobby
-        .get_session(&query.token)
+        .get_session(token)
         .ok_or(ServerError::Unauthorized)?;
 
     if room_code != code {
@@ -539,10 +594,7 @@ async fn ws_upgrade(
     }
 
     let client_ip = addr.ip().to_string();
-    let initial_format = match query.format.as_deref() {
-        Some("msgpack" | "messagepack") => skyjo_server::messages::WireFormat::MessagePack,
-        _ => skyjo_server::messages::WireFormat::Json,
-    };
+    let initial_format = wire_format(&query);
 
     // Optionally extract authenticated user_id from JWT access token
     let user_id = query
@@ -561,6 +613,87 @@ async fn ws_upgrade(
             client_ip,
             initial_format,
             user_id,
+            None,
+        )
+        .await;
+    }))
+}
+
+fn wire_format(query: &WsQuery) -> skyjo_server::messages::WireFormat {
+    match query.format.as_deref() {
+        Some("msgpack" | "messagepack") => skyjo_server::messages::WireFormat::MessagePack,
+        _ => skyjo_server::messages::WireFormat::Json,
+    }
+}
+
+/// Accounts WebSocket admission (design §8.2): upgrade without a room token,
+/// then require `{"type":"Hello","token":...}` as the first frame within 5 s.
+async fn ws_upgrade_hello(
+    state: AppState,
+    code: String,
+    query: WsQuery,
+    addr: SocketAddr,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ServerError> {
+    let Some(accounts) = state.persistence.accounts().cloned() else {
+        // Accounts disabled: same rejection as a missing required query field.
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            "Failed to deserialize query string: missing field `token`",
+        )
+            .into_response());
+    };
+    let room = state
+        .lobby
+        .get_room(&code)
+        .ok_or(ServerError::RoomNotFound)?;
+    let client_ip = addr.ip().to_string();
+    if room.lock().await.is_ip_banned(&client_ip) {
+        return Err(ServerError::Banned);
+    }
+    let initial_format = wire_format(&query);
+
+    Ok(ws.on_upgrade(move |mut socket| async move {
+        use axum::extract::ws::{CloseFrame, Message};
+        let first_frame = async {
+            loop {
+                match socket.recv().await {
+                    Some(Ok(Message::Text(text))) => return Some(text.to_string()),
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                    _ => return None,
+                }
+            }
+        };
+        let admitted = skyjo_server::accounts::admit_hello(&accounts, &room, first_frame).await;
+        let (seat, player) = match admitted {
+            Ok(admitted) => admitted,
+            Err(e) => {
+                tracing::info!(room = %code, "Accounts Hello rejected: {e}");
+                let _ = socket
+                    .send(Message::Close(Some(CloseFrame {
+                        code: game_accounts::auth::REVOKED_CLOSE_CODE,
+                        reason: "Unauthorized".into(),
+                    })))
+                    .await;
+                return;
+            }
+        };
+        let welcome = skyjo_server::messages::ServerMessage::Welcome { seat };
+        if let Ok(text) = serde_json::to_string(&welcome)
+            && socket.send(Message::Text(text.into())).await.is_err()
+        {
+            return;
+        }
+        ws::handle_ws(
+            socket,
+            state,
+            room,
+            code,
+            seat,
+            client_ip,
+            initial_format,
+            None,
+            Some(player),
         )
         .await;
     }))

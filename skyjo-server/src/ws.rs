@@ -64,8 +64,13 @@ pub async fn handle_ws(
     client_ip: String,
     initial_format: WireFormat,
     user_id: Option<uuid::Uuid>,
+    account: Option<game_accounts::Player>,
 ) {
     let (mut ws_tx, mut ws_rx) = ws.split();
+    let accounts = account
+        .as_ref()
+        .and_then(|_| state.persistence.accounts().cloned());
+    let mut account_events = accounts.as_ref().map(|a| a.client().events());
 
     // Parse IP for rate limiting
     let client_ip_addr: std::net::IpAddr = client_ip
@@ -163,6 +168,40 @@ pub async fn handle_ws(
                     })))
                     .await;
                 break;
+            }
+            // Account revoked, suspended or its signing key removed: close 4401.
+            event = async {
+                match account_events.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let (Some(accounts), Some(player)) = (accounts.as_ref(), account.as_ref()) else {
+                    continue;
+                };
+                let close = match event {
+                    Ok(envelope) => crate::accounts::should_close(
+                        accounts.client().verifier(),
+                        player,
+                        Some(&envelope),
+                    ),
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        crate::accounts::should_close(accounts.client().verifier(), player, None)
+                    }
+                    Err(broadcast::error::RecvError::Closed) => {
+                        account_events = None;
+                        false
+                    }
+                };
+                if close {
+                    let _ = ws_tx
+                        .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                            code: game_accounts::auth::REVOKED_CLOSE_CODE,
+                            reason: "Account session revoked".into(),
+                        })))
+                        .await;
+                    break;
+                }
             }
             // Incoming WebSocket message from client
             msg = ws_rx.next() => {
@@ -529,6 +568,16 @@ async fn handle_parsed_message(
                     let rules_name = room_guard.rules_name.clone();
                     let room_code_owned = room_code.to_string();
                     let players = extract_player_data(&room_guard);
+                    let seat_accounts: Vec<(usize, uuid::Uuid)> = room_guard
+                        .game_record
+                        .as_ref()
+                        .map(|(seats, _)| {
+                            seats
+                                .iter()
+                                .filter_map(|s| s.account_id.map(|a| (s.seat, a)))
+                                .collect()
+                        })
+                        .unwrap_or_default();
 
                     // Schedule bot turns if the first player is a bot
                     if room_guard.is_current_player_bot() {
@@ -560,6 +609,13 @@ async fn handle_parsed_message(
                                 &players,
                             )
                             .await;
+                            if !seat_accounts.is_empty()
+                                && let Err(e) = persistence
+                                    .set_game_player_accounts(gid, &seat_accounts)
+                                    .await
+                            {
+                                tracing::error!(game_id = %gid, "Failed to bind player accounts: {e}");
+                            }
                         });
                     }
 
@@ -1043,10 +1099,30 @@ pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Resul
         None
     };
 
-    match persistence
-        .commit_game_actions(local_ref, &pending, bundle.as_deref())
-        .await
-    {
+    let result = match (&bundle, room.ledger_open) {
+        (Some(bytes), true) => {
+            let final_scores = match room.game.as_ref().map(|g| g.get_action_needed()) {
+                Some(skyjo_core::ActionNeeded::GameOver { final_scores, .. }) => final_scores,
+                _ => Vec::new(),
+            };
+            persistence
+                .commit_game_actions_with_result(
+                    local_ref,
+                    &pending,
+                    bytes,
+                    &final_scores,
+                    room.action_log.len() as u64,
+                )
+                .await
+        }
+        _ => {
+            persistence
+                .commit_game_actions(local_ref, &pending, bundle.as_deref())
+                .await
+        }
+    };
+
+    match result {
         Ok(()) => {
             room.mark_committed();
             Ok(())
@@ -1069,17 +1145,59 @@ pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Resul
 }
 
 /// Register a freshly started game's durable record. On failure the start is undone.
-async fn register_game_start(
+pub async fn register_game_start(
     room: &mut Room,
     persistence: &Persistence,
 ) -> Result<(), ServerError> {
-    let (Some(local_ref), Some((seats, config))) = (room.game_id, room.game_record.as_ref()) else {
+    let (Some(local_ref), Some(_)) = (room.game_id, room.game_record.as_ref()) else {
         return Ok(());
     };
-    if let Err(e) = persistence
-        .create_game_room(local_ref, &room.code, seats, config)
-        .await
-    {
+    let mut open = None;
+    if let Some(accounts) = persistence.accounts() {
+        // Bots play under their profiled bot accounts (design §8.2).
+        let bot_strategies: Vec<(usize, String)> = room
+            .game_record
+            .as_ref()
+            .map(|(seats, _)| {
+                seats
+                    .iter()
+                    .filter_map(|s| match &s.slot_type {
+                        PlayerSlotType::Bot { strategy } if s.account_id.is_none() => {
+                            Some((s.seat, strategy.clone()))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (seat, strategy) in bot_strategies {
+            let account = accounts.bot_account(&strategy).await;
+            if let Some((seats, _)) = room.game_record.as_mut() {
+                seats[seat].account_id = account;
+            }
+        }
+        if let Some((seats, config)) = room.game_record.as_ref() {
+            open = crate::accounts::build_open(local_ref, &room.code, seats, config);
+        }
+    }
+    let (seats, config) = room
+        .game_record
+        .as_ref()
+        .expect("checked above that the game record exists");
+    let opened = open.is_some();
+    let result = match open {
+        Some(open) => {
+            persistence
+                .create_game_room_with_ledger(local_ref, &room.code, seats, config, open)
+                .await
+        }
+        None => {
+            persistence
+                .create_game_room(local_ref, &room.code, seats, config)
+                .await
+        }
+    };
+    if let Err(e) = result {
         tracing::error!(%local_ref, "failed to register game start: {e}");
         room.abort_start();
         return Err(persist_error(
@@ -1087,6 +1205,7 @@ async fn register_game_start(
             "Could not start the game; please try again",
         ));
     }
+    room.ledger_open = opened;
     Ok(())
 }
 
