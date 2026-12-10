@@ -74,6 +74,9 @@ pub struct GameRoomConfig {
     pub genetic_games_trained: usize,
     #[serde(default)]
     pub genetic_generation: usize,
+    /// Matchmade rooms (design §10.2): the accounts request that created them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<crate::matchmaking::QueueInfo>,
 }
 
 /// One committed action.

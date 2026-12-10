@@ -65,6 +65,9 @@ pub enum ServerError {
 
     /// Legacy local accounts are retired once shared accounts are enabled.
     Gone,
+
+    /// Matchmade rooms (design §10.2) are reserved and cannot be reconfigured.
+    MatchmadeRoom,
 }
 
 impl ServerError {
@@ -124,6 +127,7 @@ impl ServerError {
             Self::Paused(_) => "Server is updating; your move will be retried".into(),
             Self::Updating => "Server is updating, please try again shortly".into(),
             Self::Gone => "Skyjo accounts moved to the shared account service".into(),
+            Self::MatchmadeRoom => "This room was created by matchmaking and is reserved".into(),
         }
     }
 }

@@ -200,6 +200,8 @@ async fn main() {
             }
         }
         accounts.recover(&resumed_ids).await;
+        // Subscribe before the event stream starts so no room request is missed.
+        skyjo_server::matchmaking::spawn_listener(app_state.clone());
         accounts.start();
     }
 
@@ -346,6 +348,10 @@ async fn main() {
         )
         .route("/rooms/{code}/ws", get(ws_upgrade))
         .route("/me/rooms", get(skyjo_server::my_rooms))
+        .route(
+            "/matchmaking/config",
+            get(skyjo_server::matchmaking::config_handler),
+        )
         .route("/games", get(skyjo_server::leaderboard::list_games))
         .route(
             "/games/{id}",

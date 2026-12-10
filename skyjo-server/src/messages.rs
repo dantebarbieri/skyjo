@@ -178,6 +178,9 @@ pub struct RoomLobbyState {
     pub genetic_games_trained: usize,
     /// Current generation of the genetic bot model.
     pub genetic_generation: usize,
+    /// Present while a matchmade room waits for its players (design §10.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matchmaking: Option<crate::matchmaking::MatchmakingStatus>,
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -612,6 +615,7 @@ mod tests {
             last_winners: vec![],
             genetic_games_trained: 0,
             genetic_generation: 0,
+            matchmaking: None,
         };
         let msg = ServerMessage::RoomState { state };
         let val: serde_json::Value = serde_json::to_value(&msg).unwrap();
