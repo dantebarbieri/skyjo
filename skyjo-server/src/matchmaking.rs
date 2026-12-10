@@ -368,7 +368,7 @@ async fn handle_event(state: &Arc<AppStateInner>, accounts: &Arc<Accounts>, even
                 .get(&request_id)
                 .map(|c| c.clone())
             {
-                expire_room(state, &code, request_id, "The match was cancelled").await;
+                expire_room(state, &code, request_id, "The match was canceled").await;
             }
         }
         _ => {}

@@ -1,0 +1,20 @@
+name: Spelling
+
+# Keeps the codebase in American English (see scripts/check-american-spelling.sh).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: spelling-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  american-english:
+    name: American English
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/check-american-spelling.sh

@@ -22,7 +22,7 @@ export function useGameDetail(gameId: string) {
   }, [accessToken]);
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
 
     async function fetchGame() {
       setLoading(true);
@@ -40,11 +40,11 @@ export function useGameDetail(gameId: string) {
 
         const data = await res.json();
         const parsed = GameDetailSchema.parse(data);
-        if (!cancelled) {
+        if (!canceled) {
           setGame(parsed);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!canceled) {
           if (err instanceof ZodError) {
             setError('Failed to load game: unexpected data format from server');
           } else {
@@ -52,7 +52,7 @@ export function useGameDetail(gameId: string) {
           }
         }
       } finally {
-        if (!cancelled) {
+        if (!canceled) {
           setLoading(false);
         }
       }
@@ -60,7 +60,7 @@ export function useGameDetail(gameId: string) {
 
     fetchGame();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [gameId, authHeaders]);
 

@@ -12,7 +12,7 @@ use crate::history::{
 use crate::rules::Rules;
 use crate::strategy::{DeckDrawAction, DrawChoice, Strategy, StrategyView};
 
-/// Revision of the interactive engine's observable behaviour. Bump whenever a
+/// Revision of the interactive engine's observable behavior. Bump whenever a
 /// change would make an old action log replay to a different state, so stored
 /// in-progress games recorded under an older revision are not resumed.
 ///

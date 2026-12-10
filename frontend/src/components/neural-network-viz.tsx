@@ -300,7 +300,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
   // Training progress calculations (all timing from server)
   const isTraining = status?.is_training ?? false;
   const [hasSeenTraining, setHasSeenTraining] = useState(false);
-  const [wasCancelled, setWasCancelled] = useState(false);
+  const [wasCanceled, setWasCanceled] = useState(false);
   const wasTrainingRef = useRef(false);
   // Snapshot last training stats so we can display them after completion
   const lastTrainingStatsRef = useRef<{
@@ -317,17 +317,17 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
   useEffect(() => {
     if (isTraining) {
       setHasSeenTraining(true);
-      setWasCancelled(false);
+      setWasCanceled(false);
       wasTrainingRef.current = true;
     } else if (wasTrainingRef.current) {
-      // Training just stopped — determine if cancelled or completed
+      // Training just stopped — determine if canceled or completed
       wasTrainingRef.current = false;
       if (status) {
         const reachedGenTarget = status.generation >= status.training_target_generation;
         const reachedFitnessTarget = status.training_mode === 'until_fitness'
           && status.best_fitness >= status.training_target_fitness;
         if (!reachedGenTarget && !reachedFitnessTarget) {
-          setWasCancelled(true);
+          setWasCanceled(true);
         }
       }
     }
@@ -634,9 +634,9 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
             ) : (
               <>
                 <div className="flex items-center justify-between text-sm">
-                  {wasCancelled ? (
+                  {wasCanceled ? (
                     <span className="font-medium text-amber-600 dark:text-amber-400">
-                      Training cancelled — Gen {status.generation}
+                      Training canceled — Gen {status.generation}
                     </span>
                   ) : (
                     <span className="font-medium text-green-600 dark:text-green-400">
@@ -648,8 +648,8 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
                   </span>
                 </div>
                 <div className="h-2 bg-muted rounded-full overflow-hidden">
-                  <div className={`h-full rounded-full ${wasCancelled ? 'bg-amber-500' : 'bg-green-500'}`}
-                    style={{ width: wasCancelled && completedStats
+                  <div className={`h-full rounded-full ${wasCanceled ? 'bg-amber-500' : 'bg-green-500'}`}
+                    style={{ width: wasCanceled && completedStats
                       ? `${Math.min(100, completedStats.gensDone / Math.max(1, completedStats.targetGen - (status.generation - completedStats.gensDone)) * 100)}%`
                       : '100%' }}
                   />

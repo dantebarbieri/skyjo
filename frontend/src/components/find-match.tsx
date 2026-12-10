@@ -60,12 +60,12 @@ export function FindMatch() {
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     fetch('/api/matchmaking/config')
       .then(res => (res.ok ? res.json() : null))
-      .then(json => { if (!cancelled) setConfig(json as MatchmakingConfig | null); })
+      .then(json => { if (!canceled) setConfig(json as MatchmakingConfig | null); })
       .catch(() => {});
-    return () => { cancelled = true; };
+    return () => { canceled = true; };
   }, []);
 
   const state = (matchmaking ?? { state: 'none' }) as MatchmakingState;

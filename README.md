@@ -177,7 +177,7 @@ calibration still match bots by strategy id. The accounts owner creates or updat
 with `accounts-admin bots sync --manifest bots.json`. Bot seats resolve to the
 profile whose strategy matches exactly, then by base strategy, so saved genetic
 generations (`Genetic:<name>`) use the Genetic account. Bump a bot's `version`
-whenever its behaviour changes; a test keeps the list in sync with
+whenever its behavior changes; a test keeps the list in sync with
 `available_strategies()`.
 
 **Calibration.** [`calibration/skyjo-ffa.json`](calibration/skyjo-ffa.json)

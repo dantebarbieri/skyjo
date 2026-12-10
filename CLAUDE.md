@@ -208,6 +208,7 @@ cd skyjo-core && cargo clippy -- -D warnings
 cd skyjo-wasm && cargo clippy -- -D warnings
 cd skyjo-server && cargo clippy -- -D warnings
 cd frontend && pnpm lint                    # tsc --noEmit
+bash scripts/check-american-spelling.sh     # American English only (CI enforced)
 
 # Test
 cargo test --manifest-path skyjo-core/Cargo.toml

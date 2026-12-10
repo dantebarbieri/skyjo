@@ -11,7 +11,7 @@ const BOT_A: usize = 1;
 const BOT_B: usize = 2;
 
 /// Seat driver that only depends on the game state and action index, the way
-/// the server's seats behave (humans are modelled as a seeded random player).
+/// the server's seats behave (humans are modeled as a seeded random player).
 fn next_action(game: &mut InteractiveGame, takeover_at: Option<u64>) -> PlayerAction {
     let seat = game.current_player_index();
     let is_bot = match seat {
