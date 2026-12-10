@@ -352,6 +352,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('Error'), code: z.string(), message: z.string() }),
   z.object({ type: z.literal('Pong') }),
   z.object({ type: z.literal('ServerShutdown') }),
+  z.object({ type: z.literal('Paused'), retry_after_ms: z.number() }),
 ]);
 
 // ─── Strategy Description Schemas ───────────────────────────────────

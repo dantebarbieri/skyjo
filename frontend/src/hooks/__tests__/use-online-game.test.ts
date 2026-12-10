@@ -282,6 +282,43 @@ describe('useOnlineGame', () => {
     };
   }
 
+  describe('deploy pause and restart', () => {
+    it('shows updating and resends the last move after Paused', async () => {
+      const { hook, ws } = await connectWs();
+      const action = { type: 'DrawFromDeck' };
+
+      act(() => { hook.result.current.applyAction(action as never); });
+      expect(ws.send).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        ws.onmessage?.({ data: JSON.stringify({ type: 'Paused', retry_after_ms: 500 }) });
+      });
+      expect(hook.result.current.updating).toBe(true);
+
+      await act(async () => { vi.advanceTimersByTime(600); });
+      expect(ws.send).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(ws.send.mock.calls[1][0])).toEqual({ type: 'Action', action });
+
+      act(() => {
+        ws.onmessage?.({ data: JSON.stringify({
+          type: 'ActionApplied', player: 0, action, state: makeGameState(0),
+        }) });
+      });
+      expect(hook.result.current.updating).toBe(false);
+    });
+
+    it('reconnects promptly on close 1012 without spending a retry', async () => {
+      fetchResponses.push({ ok: true, status: 200 });
+      const { hook, ws } = await connectWs();
+
+      act(() => { ws.onclose?.({ code: 1012, reason: 'Server restarting' }); });
+      await act(async () => { vi.advanceTimersByTime(1100); });
+
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+      expect(hook.result.current.reconnectAttempt).toBe(0);
+    });
+  });
+
   describe('deadlineKey increments on new deadlines (#26)', () => {
     it('deadlineKey starts at 0', async () => {
       const { hook } = await connectWs();

@@ -123,6 +123,9 @@ pub enum ServerMessage {
     },
     /// Server is shutting down. Clients should reconnect after a brief delay.
     ServerShutdown,
+    /// The server is quiesced for an update; the client's last action was not
+    /// applied and should be resent after `retry_after_ms`.
+    Paused { retry_after_ms: u64 },
 }
 
 impl ServerMessage {
@@ -902,6 +905,24 @@ mod tests {
         let bytes = rmp_serde::to_vec_named(&msg).unwrap();
         let decoded: ServerMessage = rmp_serde::from_slice(&bytes).unwrap();
         assert!(matches!(decoded, ServerMessage::ServerShutdown));
+    }
+
+    #[test]
+    fn paused_message_round_trips() {
+        let msg = ServerMessage::Paused {
+            retry_after_ms: 750,
+        };
+        let val: serde_json::Value = serde_json::to_value(&msg).unwrap();
+        assert_eq!(val["type"], "Paused");
+        assert_eq!(val["retry_after_ms"], 750);
+        let bytes = rmp_serde::to_vec_named(&msg).unwrap();
+        let decoded: ServerMessage = rmp_serde::from_slice(&bytes).unwrap();
+        assert!(matches!(
+            decoded,
+            ServerMessage::Paused {
+                retry_after_ms: 750
+            }
+        ));
     }
 
     // --- Round-end / Game-over serialization tests ---

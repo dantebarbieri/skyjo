@@ -5,6 +5,7 @@ pub mod leaderboard;
 pub mod lobby;
 pub mod messages;
 pub mod persistence;
+pub mod quiesce;
 pub mod rate_limit;
 pub mod resume;
 pub mod room;
@@ -136,6 +137,9 @@ pub async fn create_room(
     State(state): State<AppState>,
     Json(req): Json<CreateRoomRequest>,
 ) -> Result<Json<CreateRoomResponse>, ServerError> {
+    if state.persistence.gate().is_paused() {
+        return Err(ServerError::Updating);
+    }
     let (genetic_games, genetic_gen) = {
         let g = state.genetic.lock().await;
         (g.total_games_trained, g.generation)

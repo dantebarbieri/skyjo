@@ -2,6 +2,7 @@
 name = "skyjo-server"
 version = "0.1.0"
 edition = "2024"
+default-run = "skyjo-server"
 
 [dependencies]
 skyjo-core = { path = "../skyjo-core" }

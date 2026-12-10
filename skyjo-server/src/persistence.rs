@@ -15,11 +15,14 @@ pub enum PersistenceError {
     Io(std::io::Error),
     Json(serde_json::Error),
     NotFound(String),
+    /// The store is quiesced for a deploy; retry after the given delay.
+    Paused(crate::quiesce::Paused),
 }
 
 impl std::fmt::Display for PersistenceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Paused(p) => write!(f, "paused, retry after {} ms", p.retry_after_ms),
             Self::Sqlx(e) => write!(f, "database error: {e}"),
             Self::Io(e) => write!(f, "IO error: {e}"),
             Self::Json(e) => write!(f, "JSON error: {e}"),
@@ -50,6 +53,13 @@ impl From<serde_json::Error> for PersistenceError {
 #[derive(Clone)]
 pub struct Persistence {
     pool: PgPool,
+    gate: std::sync::Arc<crate::quiesce::StoreGate>,
+}
+
+impl From<crate::quiesce::Paused> for PersistenceError {
+    fn from(p: crate::quiesce::Paused) -> Self {
+        Self::Paused(p)
+    }
 }
 
 impl Persistence {
@@ -60,7 +70,10 @@ impl Persistence {
             .connect(database_url)
             .await?;
 
-        let persistence = Self { pool };
+        let persistence = Self {
+            pool,
+            gate: std::sync::Arc::new(crate::quiesce::StoreGate::new()),
+        };
         persistence.migrate().await?;
         Ok(persistence)
     }
@@ -68,6 +81,11 @@ impl Persistence {
     /// Get a reference to the connection pool.
     pub fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// The quiesce barrier in front of the durable game store.
+    pub fn gate(&self) -> &crate::quiesce::StoreGate {
+        &self.gate
     }
 
     /// Run schema migrations.
@@ -1536,6 +1554,7 @@ impl Persistence {
         seats: &[crate::resume::SeatRecord],
         config: &crate::resume::GameRoomConfig,
     ) -> Result<(), PersistenceError> {
+        let _permit = self.gate.enter()?;
         sqlx::query(
             "INSERT INTO game_rooms (local_ref, room_code, seats, config, rules_rev, engine_build)
              VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6)",
@@ -1560,6 +1579,7 @@ impl Persistence {
         actions: &[crate::resume::LoggedAction],
         finished_bundle: Option<&[u8]>,
     ) -> Result<(), PersistenceError> {
+        let _permit = self.gate.enter()?;
         let mut tx = self.pool.begin().await?;
         for a in actions {
             sqlx::query(

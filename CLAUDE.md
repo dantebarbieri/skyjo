@@ -131,7 +131,9 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 
 **Genetic training:** Population of 50, 10 games per individual, 3-way tournament selection, 5% mutation rate (σ=0.3), 0.5% reset rate, parallel evaluation via `rayon`, persistent save/load with lineage tracking, max 10,000 generations per session (100,000 in `until_fitness` mode).
 
-**CLI args:** `--port` (default 8080), `--static-dir` (default `./static`), `--genetic-model-path` (default `./genetic_model.json`).
+**CLI args:** `--port` (default 8080), `--static-dir` (default `./static`), `--genetic-model-path` (default `./genetic_model.json`), `--admin-addr` / `SKYJO_ADMIN_ADDR` (default `127.0.0.1:9090`).
+
+**Deploy barrier and restart:** A container-local admin listener (`quiesce.rs`, loopback only) serves `POST /admin/quiesce {ttl_secs}`, `POST /admin/release` and `GET /admin/status`; drive it with the `game-admin` CLI inside the container: `docker exec <ctr> game-admin quiesce --ttl 120`, then `game-admin release` (set `GAME_ADMIN_ADDR` to override the address). Quiesce takes the store write lock after in-flight commits finish and auto-releases after its TTL (max 120 s). While held, room creation returns 503 `Updating`, action commits return `Paused`, and turn timers, disconnect grace and bot turns pause; on release the paused time is credited back like downtime. On SIGTERM the server snapshots, closes every WebSocket with code 1012 (Service Restart) and waits up to 5 s; clients reconnect after ~1 s without spending a retry.
 
 **Dependencies:** axum (HTTP + WebSocket), tokio (async runtime), tower-http (static files, gzip compression), dashmap (concurrent state), rayon (parallel genetic eval), clap (CLI), tracing (structured logging).
 

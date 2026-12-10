@@ -49,6 +49,11 @@ struct Args {
     /// JWT signing secret
     #[arg(long, env = "SKYJO_JWT_SECRET")]
     jwt_secret: Option<String>,
+
+    /// Container-local admin listener (quiesce/release for gated deploys).
+    /// Never publish this port; `game-admin` reaches it via `docker exec`.
+    #[arg(long, env = "SKYJO_ADMIN_ADDR", default_value = "127.0.0.1:9090")]
+    admin_addr: SocketAddr,
 }
 
 #[tokio::main]
@@ -182,6 +187,10 @@ async fn main() {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
             interval.tick().await;
+            // Reap clocks pause with the store; release credits the interval.
+            if cleanup_persistence.gate().is_paused() {
+                continue;
+            }
             let abandoned_game_ids = cleanup_state.lobby.cleanup_stale_rooms(
                 Duration::from_secs(300), // 5 min after game over
                 Duration::from_secs(600), // 10 min after all disconnect
@@ -350,6 +359,28 @@ async fn main() {
         .await
         .expect("Failed to bind");
 
+    match tokio::net::TcpListener::bind(args.admin_addr).await {
+        Ok(admin_listener) => {
+            if !args.admin_addr.ip().is_loopback() {
+                tracing::warn!(
+                    "Admin listener {} is not loopback-only; do not expose it",
+                    args.admin_addr
+                );
+            }
+            tracing::info!("Admin listener on {}", args.admin_addr);
+            let admin_app = skyjo_server::quiesce::admin_router(app_state.clone());
+            tokio::spawn(async move {
+                if let Err(e) = axum::serve(admin_listener, admin_app).await {
+                    tracing::error!("Admin listener failed: {e}");
+                }
+            });
+        }
+        Err(e) => tracing::warn!(
+            "Failed to bind admin listener on {}: {e}; quiesce is unavailable",
+            args.admin_addr
+        ),
+    }
+
     // Graceful shutdown: listen for SIGINT (and SIGTERM on Unix)
     let shutdown_lobby = app_state.clone();
     let shutdown_persistence = persistence.clone();
@@ -418,7 +449,22 @@ async fn main() {
                 }
             }
         }
-        tracing::info!("Snapshotted {snapshot_count} room(s). Shutdown complete.");
+        tracing::info!("Snapshotted {snapshot_count} room(s).");
+
+        // Close every socket with 1012 (Service Restart), then give the
+        // socket tasks a short grace period to flush their close frames.
+        // Upgraded websockets aren't tracked by axum's graceful shutdown.
+        shutdown_lobby.lobby.shutdown.send_replace(true);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while shutdown_lobby.lobby.shutdown.receiver_count() > 0
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tracing::info!(
+            open_sockets = shutdown_lobby.lobby.shutdown.receiver_count(),
+            "Shutdown complete."
+        );
     };
 
     axum::serve(

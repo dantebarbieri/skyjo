@@ -56,6 +56,13 @@ Batch simulations and older saved histories use `RngMode::Legacy`, one shared
 stream, and replay exactly as before. Online games commit every action to
 Postgres before broadcasting it and resume after a server restart.
 
+For zero-loss deploys, pause writes first with
+`docker exec <container> game-admin quiesce --ttl 120` and resume them with
+`docker exec <container> game-admin release` (the pause auto-releases after its
+TTL). Players see "Updating…" and their move goes through after release, with
+paused time credited back to turn timers. On shutdown the server closes sockets
+with code 1012 so clients reconnect straight away.
+
 ## Getting Started
 
 ### Docker (recommended)

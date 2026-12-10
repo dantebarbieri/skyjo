@@ -200,6 +200,12 @@ export default function PlayOnlineRoute() {
         onLeave={handleLeave}
       />
 
+      {game.updating && (
+        <div className="bg-muted text-muted-foreground px-4 py-2 rounded-md text-sm" role="status">
+          Updating… your move will go through in a moment.
+        </div>
+      )}
+
       {game.lastError && (
         <div className="bg-destructive/15 text-destructive px-4 py-2 rounded-md text-sm">
           {game.lastError}

@@ -992,6 +992,11 @@ describe('New ServerMessage variants', () => {
     expect(ServerMessageSchema.parse(msg)).toEqual(msg);
   });
 
+  it('parses Paused', () => {
+    const msg = { type: 'Paused', retry_after_ms: 250 };
+    expect(ServerMessageSchema.parse(msg)).toEqual(msg);
+  });
+
   it('parses PlayerConvertedToBot', () => {
     const msg = { type: 'PlayerConvertedToBot', slot: 0, name: 'Player 1' };
     expect(ServerMessageSchema.parse(msg)).toEqual(msg);

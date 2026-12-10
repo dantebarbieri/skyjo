@@ -21,6 +21,8 @@ pub struct Lobby {
     pub resumed_sessions: DashMap<String, (String, usize)>,
     /// Maximum concurrent rooms.
     pub max_rooms: usize,
+    /// Set to `true` on SIGTERM: every socket closes with 1012 (Service Restart).
+    pub shutdown: tokio::sync::watch::Sender<bool>,
 }
 
 impl Lobby {
@@ -30,6 +32,7 @@ impl Lobby {
             sessions: DashMap::new(),
             resumed_sessions: DashMap::new(),
             max_rooms,
+            shutdown: tokio::sync::watch::Sender::new(false),
         }
     }
 

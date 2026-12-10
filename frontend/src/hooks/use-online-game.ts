@@ -21,6 +21,13 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected';
  */
 const WS_CLOSE_SESSION_EXPIRED = 4001;
 
+/** RFC 6455 "Service Restart": the server is redeploying; reconnect promptly. */
+const WS_CLOSE_SERVICE_RESTART = 1012;
+const SERVICE_RESTART_RECONNECT_MS = 1000;
+
+/** Messages the server may answer with `Paused` during a deploy; resent once it clears. */
+const RESENDABLE_TYPES = new Set(['Action', 'StartGame', 'ContinueRound', 'ReadyForNextRound']);
+
 const COLUMN_CLEAR_DELAY_MS = 2500;
 const MAX_RECONNECT_ATTEMPTS = 10;
 
@@ -59,6 +66,8 @@ interface UseOnlineGameReturn {
   wasTimeout: boolean;
   playerIndex: number | null;
   lastError: string | null;
+  /** True while the server is paused for an update; the last move is being resent. */
+  updating: boolean;
   kicked: boolean;
   sessionExpired: boolean;
   pendingClearColumns: PendingColumnClear[] | null;
@@ -100,6 +109,9 @@ export function useOnlineGame(
   const [pendingClearColumns, setPendingClearColumns] = useState<PendingColumnClear[] | null>(null);
   const [roundReady, setRoundReady] = useState<boolean[] | null>(null);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [updating, setUpdating] = useState(false);
+  const lastResendableRef = useRef<{ type: string; [key: string]: unknown } | null>(null);
+  const resendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const reconnectAttemptRef = useRef(0);
@@ -107,11 +119,21 @@ export function useOnlineGame(
   const connectAbortRef = useRef<AbortController | null>(null);
   const { accessToken } = useAuth();
 
-  const send = useCallback((msg: object) => {
+  const send = useCallback((msg: { type: string; [key: string]: unknown }) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
+      if (RESENDABLE_TYPES.has(msg.type)) lastResendableRef.current = msg;
       ws.send(JSON.stringify(msg));
     }
+  }, []);
+
+  const clearPaused = useCallback(() => {
+    if (resendTimeoutRef.current) {
+      clearTimeout(resendTimeoutRef.current);
+      resendTimeoutRef.current = null;
+    }
+    lastResendableRef.current = null;
+    setUpdating(false);
   }, []);
 
   const connect = useCallback(() => {
@@ -194,6 +216,25 @@ export function useOnlineGame(
           }
 
           const msg: ServerMessage = parsedMessage.data;
+
+          if (msg.type === 'Paused') {
+            setUpdating(true);
+            if (resendTimeoutRef.current) clearTimeout(resendTimeoutRef.current);
+            resendTimeoutRef.current = setTimeout(() => {
+              resendTimeoutRef.current = null;
+              const pending = lastResendableRef.current;
+              if (pending && wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify(pending));
+              }
+            }, msg.retry_after_ms);
+            return;
+          }
+          if (
+            msg.type === 'RoomState' || msg.type === 'GameState' || msg.type === 'ActionApplied' ||
+            msg.type === 'BotAction' || msg.type === 'TimeoutAction' || msg.type === 'Error'
+          ) {
+            clearPaused();
+          }
 
           if ('state' in msg && msg.state && 'action_needed' in msg.state) {
             const an = msg.state.action_needed;
@@ -354,12 +395,19 @@ export function useOnlineGame(
         ws.onclose = (event) => {
           setConnectionStatus('disconnected');
           wsRef.current = null;
+          clearPaused();
 
           // Session expired close code — stop reconnecting immediately
           if (event.code === WS_CLOSE_SESSION_EXPIRED) {
             setSessionExpired(true);
             reconnectAttemptRef.current = 999;
             setReconnectAttempt(999);
+            return;
+          }
+
+          // Planned restart: reconnect promptly without spending a retry.
+          if (event.code === WS_CLOSE_SERVICE_RESTART && reconnectAttemptRef.current < MAX_RECONNECT_ATTEMPTS) {
+            reconnectTimeoutRef.current = setTimeout(connect, SERVICE_RESTART_RECONNECT_MS);
             return;
           }
 
@@ -396,7 +444,7 @@ export function useOnlineGame(
           }, delay);
         }
       });
-  }, [roomCode, sessionToken, accessToken]);
+  }, [roomCode, sessionToken, accessToken, clearPaused]);
 
   // Connect when we have room code and token
   useEffect(() => {
@@ -411,6 +459,10 @@ export function useOnlineGame(
       if (pendingClearTimeoutRef.current) {
         clearTimeout(pendingClearTimeoutRef.current);
         pendingClearTimeoutRef.current = null;
+      }
+      if (resendTimeoutRef.current) {
+        clearTimeout(resendTimeoutRef.current);
+        resendTimeoutRef.current = null;
       }
       if (wsRef.current) {
         wsRef.current.close();
@@ -510,7 +562,8 @@ export function useOnlineGame(
     setSessionExpired(false);
     setPendingClearColumns(null);
     setRoundReady(null);
-  }, []);
+    clearPaused();
+  }, [clearPaused]);
 
   const retryConnect = useCallback(() => {
     reconnectAttemptRef.current = 0;
@@ -527,6 +580,7 @@ export function useOnlineGame(
     wasTimeout,
     playerIndex,
     lastError,
+    updating,
     kicked,
     sessionExpired,
     pendingClearColumns,
