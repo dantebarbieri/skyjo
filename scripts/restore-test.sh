@@ -14,9 +14,10 @@
 # --source-container NAME take the dump now from this running Postgres
 #                         container instead (pg_dump -Fc), and compare row
 #                         counts against it.
-# --image IMAGE           also run `game-admin check-compat` and start
-#                         skyjo-server from IMAGE against the restored copy,
-#                         and require its health check to pass.
+# --image IMAGE           also run `game-admin check-compat` (on the copy as
+#                         restored, then again after skyjo-server from IMAGE
+#                         has booted and migrated it), and require the
+#                         server's health check to pass.
 # --pg-image IMAGE        scratch Postgres image (default postgres:17-alpine,
 #                         matching docker-compose.yml).
 # --db/--user NAME        database and role (default skyjo/skyjo).
@@ -180,15 +181,21 @@ fi
 
 if [ -n "$IMAGE" ]; then
     URL="postgres://$DB_USER:restore-test@127.0.0.1:5432/$DB"
-    log "check-compat with $IMAGE"
-    if docker run --rm --network "container:$SCRATCH" -e DATABASE_URL="$URL" \
-        "$IMAGE" game-admin check-compat; then
-        pass "check-compat"
-    else
-        fail "check-compat (active games this image can't resume)"
-    fi
+    check_compat() {
+        log "check-compat with $IMAGE ($1)"
+        if docker run --rm --network "container:$SCRATCH" -e DATABASE_URL="$URL" \
+            "$IMAGE" game-admin check-compat; then
+            pass "check-compat ($1)"
+        else
+            fail "check-compat ($1): active games this image can't resume"
+        fi
+    }
 
-    log "starting skyjo-server from $IMAGE against the restored copy"
+    # As restored, i.e. the live schema the deploy gate will see (it may
+    # predate the image's migrations; check-compat never migrates).
+    check_compat "as restored"
+
+    log "starting skyjo-server from $IMAGE against the restored copy (runs migrations)"
     docker run -d --name "$SERVER" --network "container:$SCRATCH" \
         -e DATABASE_URL="$URL" -e SKYJO_JWT_SECRET=restore-test \
         "$IMAGE" >/dev/null
@@ -205,6 +212,9 @@ if [ -n "$IMAGE" ]; then
     done
     if [ "$HEALTHY" = 1 ]; then
         pass "skyjo-server healthy on the restored database"
+        # Again on the migrated copy, so the image's migrations are
+        # exercised against real data.
+        check_compat "after migration boot"
     else
         fail "skyjo-server not healthy within 60 s"
         docker logs --tail 40 "$SERVER" 2>&1 | sed 's/^/    /'
