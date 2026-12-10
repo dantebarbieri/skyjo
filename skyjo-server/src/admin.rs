@@ -21,6 +21,9 @@ pub struct Incompatible {
 pub struct CompatReport {
     pub rules_rev: u32,
     pub engine_build: &'static str,
+    /// False when the store predates migration 006 (no durable game log):
+    /// it then has no resumable games, and the new build migrates it on boot.
+    pub durable_log: bool,
     pub active: usize,
     pub incompatible: Vec<Incompatible>,
 }
@@ -41,7 +44,12 @@ pub fn check_room(room: &ActiveGameRoom) -> Option<String> {
 
 /// Check every `active` room against this build.
 pub async fn check_compat(store: &Persistence) -> Result<CompatReport, PersistenceError> {
-    let rooms = store.load_active_game_rooms().await?;
+    let durable_log = store.has_durable_log().await?;
+    let rooms = if durable_log {
+        store.load_active_game_rooms().await?
+    } else {
+        Vec::new()
+    };
     let active = rooms.len();
     let incompatible = rooms
         .into_iter()
@@ -61,6 +69,7 @@ pub async fn check_compat(store: &Persistence) -> Result<CompatReport, Persisten
     Ok(CompatReport {
         rules_rev: skyjo_core::RULES_REV,
         engine_build: resume::ENGINE_BUILD,
+        durable_log,
         active,
         incompatible,
     })
@@ -92,6 +101,10 @@ pub async fn export_replays(
     std::fs::create_dir_all(dir)?;
     let mut exported = Vec::new();
     let mut failed = Vec::new();
+    if !store.has_durable_log().await? {
+        std::fs::write(dir.join("index.json"), b"[]")?;
+        return Ok(ExportReport { exported, failed });
+    }
 
     for local_ref in store.list_replay_bundles().await? {
         if let Some(json) = store.load_stored_bundle(local_ref).await? {
