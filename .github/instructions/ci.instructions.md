@@ -11,6 +11,7 @@ applyTo: ".github/workflows/**/*.yml"
 - **`frontend.yml`** — Frontend: WASM build, `pnpm install --frozen-lockfile`, type check (`tsc --noEmit`), tests (`pnpm test`), production build (`pnpm build`)
 - **`release.yml`** — Release pipeline
 - **`docker.yml`** — Docker image build
+- **`spelling.yml`** — Fails on common British spellings (`scripts/check-american-spelling.sh`); the project uses American English
 
 ## Review Checklist for Workflow Changes
 

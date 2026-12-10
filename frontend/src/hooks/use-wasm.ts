@@ -21,28 +21,28 @@ export function useWasm(): WasmState {
   });
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
 
     async function load() {
       try {
         const mod = await import('../../pkg/skyjo_wasm.js');
         await mod.default();
         wasmModule = mod;
-        if (cancelled) return;
+        if (canceled) return;
 
         const strategies: string[] = z.array(z.string()).parse(JSON.parse(mod.get_available_strategies()));
         const rules: string[] = z.array(z.string()).parse(JSON.parse(mod.get_available_rules()));
 
         setState({ ready: true, strategies, rules, error: null });
       } catch (err) {
-        if (!cancelled) {
+        if (!canceled) {
           setState((s) => ({ ...s, error: String(err) }));
         }
       }
     }
 
     load();
-    return () => { cancelled = true; };
+    return () => { canceled = true; };
   }, []);
 
   return state;

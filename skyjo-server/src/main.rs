@@ -91,7 +91,7 @@ async fn main() {
         Ok(Some(config)) => {
             let accounts = skyjo_server::accounts::Accounts::connect(&config, &args.database_url)
                 .await
-                .expect("Failed to initialise shared accounts");
+                .expect("Failed to initialize shared accounts");
             persistence.set_accounts(Arc::new(accounts));
             tracing::info!(game = %config.game_id, "Shared accounts enabled");
         }

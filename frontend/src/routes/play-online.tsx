@@ -120,7 +120,7 @@ export default function PlayOnlineRoute() {
   const sharedName = shared.account?.name ?? null;
   useEffect(() => {
     if (urlRoomCode && !sessionToken) {
-      let cancelled = false;
+      let canceled = false;
       const joinMatched = async () => {
         if (!sharedName) {
           setFormError('This is a matched game. Sign in with the account that was matched to join.');
@@ -128,32 +128,32 @@ export default function PlayOnlineRoute() {
         }
         try {
           const result = await joinRoom(urlRoomCode, sharedName, await accountBearer());
-          if (cancelled) return;
+          if (canceled) return;
           sessionStorage.setItem('skyjo-online-name', sharedName);
           setRoomCode(urlRoomCode);
           setSessionToken(result.session_token ?? ACCOUNT_SESSION);
           setPlayerIndex(result.player_index);
         } catch (e) {
-          if (!cancelled) setFormError(e instanceof Error ? e.message : 'Failed to join room');
+          if (!canceled) setFormError(e instanceof Error ? e.message : 'Failed to join room');
         }
       };
       fetch(`/api/rooms/${urlRoomCode}`)
         .then(async res => {
-          if (cancelled) return;
+          if (canceled) return;
           if (!res.ok) {
             setFormError(`Room "${urlRoomCode}" does not exist.`);
             navigate('/play/online', { replace: true });
             return;
           }
           const info = await res.json().catch(() => ({})) as { matchmade?: boolean };
-          if (!cancelled && info.matchmade) await joinMatched();
+          if (!canceled && info.matchmade) await joinMatched();
         })
         .catch(() => {
-          if (cancelled) return;
+          if (canceled) return;
           setFormError('Could not reach the server. Are you online?');
           navigate('/play/online', { replace: true });
         });
-      return () => { cancelled = true; };
+      return () => { canceled = true; };
     }
   }, [urlRoomCode, sessionToken, navigate, sharedName, accountBearer]);
 
