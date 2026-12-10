@@ -305,7 +305,19 @@ pub struct DrainRequest {
 async fn post_drain(State(state): State<AppState>, Json(req): Json<DrainRequest>) -> Response {
     state.persistence.set_draining(req.on);
     tracing::warn!(draining = req.on, "Drain changed");
-    Json(serde_json::json!({ "draining": req.on })).into_response()
+    // Shared accounts: also stop/resume matchmaking new games account-side
+    // (best effort; the local drain flag is authoritative for this server).
+    let accepting_new = match state.persistence.accounts() {
+        None => serde_json::Value::Null,
+        Some(accounts) => match accounts.client().set_accepting_new(!req.on).await {
+            Ok(()) => serde_json::json!(!req.on),
+            Err(e) => {
+                tracing::warn!("set_accepting_new failed: {e}");
+                serde_json::json!({ "error": e.to_string() })
+            }
+        },
+    };
+    Json(serde_json::json!({ "draining": req.on, "accepting_new": accepting_new })).into_response()
 }
 
 /// Routes for the container-local admin listener (bind it to 127.0.0.1 only).
