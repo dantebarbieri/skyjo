@@ -10,6 +10,9 @@ COPY skyjo-wasm/ skyjo-wasm/
 # Stub skyjo-server to satisfy workspace
 COPY skyjo-server/Cargo.toml skyjo-server/Cargo.toml
 RUN mkdir -p skyjo-server/src && echo "fn main() {}" > skyjo-server/src/main.rs
+# Stub skyjo-calibrate to satisfy workspace
+COPY skyjo-calibrate/Cargo.toml skyjo-calibrate/Cargo.toml
+RUN mkdir -p skyjo-calibrate/src && echo "" > skyjo-calibrate/src/lib.rs && echo "fn main() {}" > skyjo-calibrate/src/main.rs
 
 RUN cd skyjo-wasm && wasm-pack build --release --target web --out-dir ../frontend/pkg
 
@@ -39,12 +42,13 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY skyjo-core/ skyjo-core/
 COPY skyjo-server/ skyjo-server/
+COPY skyjo-calibrate/ skyjo-calibrate/
 COPY migrations/ migrations/
 # Stub skyjo-wasm to satisfy workspace
 COPY skyjo-wasm/Cargo.toml skyjo-wasm/Cargo.toml
 RUN mkdir -p skyjo-wasm/src && echo "" > skyjo-wasm/src/lib.rs
 
-RUN cargo build --release --package skyjo-server
+RUN cargo build --release --package skyjo-server --package skyjo-calibrate
 
 # Stage 4: Final image — Rust server serves static files + WebSocket
 FROM debian:bookworm-slim
@@ -53,6 +57,8 @@ RUN apt-get update && apt-get install -y ca-certificates curl && rm -rf /var/lib
 
 COPY --from=server-build /app/target/release/skyjo-server /usr/local/bin/
 COPY --from=server-build /app/target/release/game-admin /usr/local/bin/
+COPY --from=server-build /app/target/release/skyjo-calibrate /usr/local/bin/
+COPY calibration/ /usr/share/skyjo/calibration/
 COPY --from=frontend-build /app/dist/ /var/www/static/
 
 EXPOSE 8080
