@@ -452,6 +452,7 @@ mod tests {
             genetic_genome: None,
             genetic_games_trained: 0,
             genetic_generation: 0,
+            queue: None,
         }
     }
 

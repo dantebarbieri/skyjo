@@ -89,6 +89,21 @@ When enabled:
 - the legacy `/api/auth/*`, `/api/users/me/*` and `/api/admin/users*` endpoints
   answer 410 Gone, while `password_hash` is kept for the rollback window.
 
+#### Matchmaking
+
+With accounts enabled, signed-in players get a **Find match** panel on
+`/play/online` that queues them through the accounts service for the
+`skyjo:ffa` (rated) or `skyjo:casual` pool. `GET /api/matchmaking/config`
+reports whether queueing is available and lists the pools.
+
+The server listens for the service's `CreateRoom` events and creates a
+*matchmade* room with a reserved seat per account. Match links have the form
+`/rooms/:code`, which redirects to `/play/online/:code` and joins the reserved
+seat automatically. Matchmade lobbies have no host: slot, rules and kick
+controls are rejected, the game starts as soon as every seat has joined, and the
+room is closed if seats are still empty at the join deadline. Disconnected
+players in a started game are replaced by bots, as in other rooms.
+
 The `@danteb/accounts-*` packages aren't on npm, so `frontend/vendor/` holds
 tarballs packed from a pinned game-accounts commit, installed through `file:`
 dependencies. CI and Docker need no access to that repo for the frontend. To

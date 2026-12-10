@@ -98,6 +98,17 @@ pub async fn handle_ws(
 
         room_guard.touch();
 
+        // A matchmade lobby shows the account's own name once it connects.
+        if room_guard.matchmaking.is_some()
+            && room_guard.phase == crate::room::RoomPhase::Lobby
+            && let Some(name) = account
+                .as_ref()
+                .and_then(|a| crate::room::validate_player_name(&a.name).ok())
+        {
+            room_guard.players[player_index].name = name;
+            room_guard.broadcast_lobby_state();
+        }
+
         // Send initial state
         let msg = match room_guard.phase {
             crate::room::RoomPhase::Lobby | crate::room::RoomPhase::GameOver => {
@@ -149,6 +160,13 @@ pub async fn handle_ws(
 
     let mut broadcast_rx = broadcast_rx;
     let mut shutdown_rx = state.lobby.shutdown.subscribe();
+
+    // A matchmade room starts once its last human seat connects.
+    if accounts.is_some() {
+        let state = state.clone();
+        let room = room.clone();
+        tokio::spawn(async move { crate::matchmaking::maybe_start(&state, &room).await });
+    }
 
     // Main message loop: handle both incoming WS messages and broadcast messages
     loop {
@@ -409,6 +427,23 @@ async fn handle_parsed_message(
     room_code: &str,
     player_index: usize,
 ) -> Option<ServerMessage> {
+    let host_or_config = matches!(
+        msg,
+        ClientMessage::ConfigureSlot { .. }
+            | ClientMessage::SetRules { .. }
+            | ClientMessage::SetNumPlayers { .. }
+            | ClientMessage::KickPlayer { .. }
+            | ClientMessage::BanPlayer { .. }
+            | ClientMessage::StartGame
+            | ClientMessage::PlayAgain
+            | ClientMessage::ReturnToLobby
+            | ClientMessage::SetTurnTimer { .. }
+            | ClientMessage::SetDisconnectTimeout { .. }
+            | ClientMessage::PromoteHost { .. }
+    );
+    if host_or_config && room.lock().await.matchmaking.is_some() {
+        return Some(error_msg(ServerError::MatchmadeRoom));
+    }
     match msg {
         ClientMessage::Ping => Some(ServerMessage::Pong),
 
@@ -525,100 +560,14 @@ async fn handle_parsed_message(
                 return Some(error_msg(e));
             }
 
-            // Snapshot the genetic genome if any player uses a Genetic strategy
-            let has_genetic = room_guard.players.iter().any(|p| {
-                matches!(&p.slot_type, crate::messages::PlayerSlotType::Bot { strategy } if strategy.starts_with("Genetic"))
-            });
-            if has_genetic {
-                let genetic = state.genetic.lock().await;
-                // For "Genetic" (latest), use best genome
-                // For "Genetic:name" (saved), resolve from saved generations
-                // We store the latest genome by default; saved generation lookups
-                // happen in apply_bot_action via the strategy name prefix
-                room_guard.genetic_genome = Some(genetic.best_genome.clone());
-                room_guard.genetic_games_trained = genetic.total_games_trained;
-                room_guard.genetic_generation = genetic.generation;
-
-                // If any player uses a saved generation, resolve its genome
-                let saved_name: Option<String> = room_guard.players.iter().find_map(|p| {
-                    if let crate::messages::PlayerSlotType::Bot { strategy } = &p.slot_type {
-                        strategy.strip_prefix("Genetic:").map(|s| s.to_string())
-                    } else {
-                        None
-                    }
-                });
-                if let Some(name) = saved_name
-                    && let Some((genome, games)) = genetic.get_saved_genome(&name)
-                {
-                    room_guard.genetic_genome = Some(genome);
-                    room_guard.genetic_games_trained = games;
-                }
-            }
+            snapshot_genetic(&mut room_guard, state).await;
 
             match room_guard.start_game() {
                 Ok(()) => {
                     if let Err(e) = register_game_start(&mut room_guard, &state.persistence).await {
                         return Some(error_msg(e));
                     }
-                    room_guard.broadcast_game_state();
-
-                    // Persist game start
-                    let game_id = room_guard.game_id;
-                    let game_seed = room_guard.game_seed;
-                    let rules_name = room_guard.rules_name.clone();
-                    let room_code_owned = room_code.to_string();
-                    let players = extract_player_data(&room_guard);
-                    let seat_accounts: Vec<(usize, uuid::Uuid)> = room_guard
-                        .game_record
-                        .as_ref()
-                        .map(|(seats, _)| {
-                            seats
-                                .iter()
-                                .filter_map(|s| s.account_id.map(|a| (s.seat, a)))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-
-                    // Schedule bot turns if the first player is a bot
-                    if room_guard.is_current_player_bot() {
-                        drop(room_guard);
-                        let room_clone = room.clone();
-                        let persistence_clone = state.persistence.clone();
-                        tokio::spawn(async move {
-                            run_bot_turns_with_persistence(room_clone, Some(persistence_clone))
-                                .await;
-                        });
-                    } else {
-                        drop(room_guard);
-                        schedule_turn_timeout_with_persistence(
-                            room.clone(),
-                            Some(state.persistence.clone()),
-                        );
-                    }
-
-                    // Persist in background (don't block game flow)
-                    if let (Some(gid), Some(seed)) = (game_id, game_seed) {
-                        let persistence = state.persistence.clone();
-                        tokio::spawn(async move {
-                            persist_game_start(
-                                &persistence,
-                                gid,
-                                &room_code_owned,
-                                &rules_name,
-                                seed,
-                                &players,
-                            )
-                            .await;
-                            if !seat_accounts.is_empty()
-                                && let Err(e) = persistence
-                                    .set_game_player_accounts(gid, &seat_accounts)
-                                    .await
-                            {
-                                tracing::error!(game_id = %gid, "Failed to bind player accounts: {e}");
-                            }
-                        });
-                    }
-
+                    after_game_start(room_guard, state, room, room_code).await;
                     None
                 }
                 Err(e) => Some(error_msg(e)),
@@ -850,6 +799,12 @@ pub fn schedule_disconnect_check(
                 }
             }
             _ => {
+                // A matchmade lobby keeps its reserved seats until its deadline.
+                if room_guard.phase == crate::room::RoomPhase::Lobby
+                    && room_guard.matchmaking.is_some()
+                {
+                    return;
+                }
                 // In Lobby or GameOver, kick as before
                 let kicked = room_guard.auto_kick_disconnected(timeout);
                 for (_, token) in &kicked {
@@ -1141,6 +1096,96 @@ pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Resul
                 "Could not save the action; please try again",
             ))
         }
+    }
+}
+
+/// Snapshot the genetic genome into the room if any bot uses a Genetic strategy.
+pub async fn snapshot_genetic(room_guard: &mut Room, state: &Arc<AppStateInner>) {
+    let has_genetic = room_guard.players.iter().any(|p| {
+        matches!(&p.slot_type, PlayerSlotType::Bot { strategy } if strategy.starts_with("Genetic"))
+    });
+    if !has_genetic {
+        return;
+    }
+    let genetic = state.genetic.lock().await;
+    // "Genetic" (latest) uses the best genome; "Genetic:<name>" a saved one.
+    room_guard.genetic_genome = Some(genetic.best_genome.clone());
+    room_guard.genetic_games_trained = genetic.total_games_trained;
+    room_guard.genetic_generation = genetic.generation;
+
+    let saved_name: Option<String> = room_guard.players.iter().find_map(|p| {
+        if let PlayerSlotType::Bot { strategy } = &p.slot_type {
+            strategy.strip_prefix("Genetic:").map(|s| s.to_string())
+        } else {
+            None
+        }
+    });
+    if let Some(name) = saved_name
+        && let Some((genome, games)) = genetic.get_saved_genome(&name)
+    {
+        room_guard.genetic_genome = Some(genome);
+        room_guard.genetic_games_trained = games;
+    }
+}
+
+/// After a registered start: broadcast, kick off the first turn and persist
+/// the game's stats record in the background.
+pub async fn after_game_start(
+    room_guard: tokio::sync::MutexGuard<'_, Room>,
+    state: &Arc<AppStateInner>,
+    room: &SharedRoom,
+    room_code: &str,
+) {
+    room_guard.broadcast_game_state();
+
+    let game_id = room_guard.game_id;
+    let game_seed = room_guard.game_seed;
+    let rules_name = room_guard.rules_name.clone();
+    let room_code_owned = room_code.to_string();
+    let players = extract_player_data(&room_guard);
+    let seat_accounts: Vec<(usize, uuid::Uuid)> = room_guard
+        .game_record
+        .as_ref()
+        .map(|(seats, _)| {
+            seats
+                .iter()
+                .filter_map(|s| s.account_id.map(|a| (s.seat, a)))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if room_guard.is_current_player_bot() {
+        drop(room_guard);
+        let room_clone = room.clone();
+        let persistence_clone = state.persistence.clone();
+        tokio::spawn(async move {
+            run_bot_turns_with_persistence(room_clone, Some(persistence_clone)).await;
+        });
+    } else {
+        drop(room_guard);
+        schedule_turn_timeout_with_persistence(room.clone(), Some(state.persistence.clone()));
+    }
+
+    if let (Some(gid), Some(seed)) = (game_id, game_seed) {
+        let persistence = state.persistence.clone();
+        tokio::spawn(async move {
+            persist_game_start(
+                &persistence,
+                gid,
+                &room_code_owned,
+                &rules_name,
+                seed,
+                &players,
+            )
+            .await;
+            if !seat_accounts.is_empty()
+                && let Err(e) = persistence
+                    .set_game_player_accounts(gid, &seat_accounts)
+                    .await
+            {
+                tracing::error!(game_id = %gid, "Failed to bind player accounts: {e}");
+            }
+        });
     }
 }
 

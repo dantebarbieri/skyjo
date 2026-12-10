@@ -4,6 +4,7 @@ pub mod error;
 pub mod genetic;
 pub mod leaderboard;
 pub mod lobby;
+pub mod matchmaking;
 pub mod messages;
 pub mod persistence;
 pub mod quiesce;
@@ -205,6 +206,7 @@ pub async fn room_info(
         rules: room.rules_name.clone(),
         players_joined,
         phase: phase.to_string(),
+        matchmade: room.matchmaking.is_some(),
     }))
 }
 

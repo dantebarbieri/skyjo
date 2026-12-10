@@ -127,6 +127,9 @@ pub struct Room {
     /// Whether the current game has an open shared-accounts ledger match, so
     /// its final commit must report the result in the same transaction.
     pub ledger_open: bool,
+    /// Set for rooms created by the accounts matchmaker (design §10.2). Such
+    /// rooms are reserved for their seated accounts and cannot be reconfigured.
+    pub matchmaking: Option<crate::matchmaking::Matchmade>,
 }
 
 /// Validate and sanitize a player name.
@@ -225,6 +228,7 @@ impl Room {
             committed_actions: 0,
             game_record: None,
             ledger_open: false,
+            matchmaking: None,
         }
     }
 
@@ -598,6 +602,12 @@ impl Room {
 
     /// Start the game. Returns error if not all slots are filled or not all players are ready.
     pub fn start_game(&mut self) -> Result<(), ServerError> {
+        self.start_game_with_id(uuid::Uuid::new_v4())
+    }
+
+    /// [`Self::start_game`] with a preset game id (a matchmade room opens its
+    /// ledger match under that id before the game starts).
+    pub fn start_game_with_id(&mut self, game_id: uuid::Uuid) -> Result<(), ServerError> {
         if self.phase != RoomPhase::Lobby {
             return Err(ServerError::GameAlreadyStarted);
         }
@@ -644,10 +654,11 @@ impl Room {
             genetic_genome: self.genetic_genome.clone(),
             genetic_games_trained: self.genetic_games_trained,
             genetic_generation: self.genetic_generation,
+            queue: self.matchmaking.as_ref().map(|m| m.info.clone()),
         };
 
         self.game = Some(game);
-        self.game_id = Some(uuid::Uuid::new_v4());
+        self.game_id = Some(game_id);
         self.game_seed = Some(seed);
         self.game_record = Some((seats, config));
         self.ledger_open = false;
@@ -911,6 +922,10 @@ impl Room {
             committed_actions: record.actions.len(),
             game_record: Some((record.seats.clone(), config.clone())),
             ledger_open: false,
+            matchmaking: config
+                .queue
+                .as_ref()
+                .map(crate::matchmaking::Matchmade::resumed),
         };
         if matches!(
             room.game.as_ref().map(|g| g.get_action_needed()),
@@ -1291,6 +1306,11 @@ impl Room {
             last_winners: self.last_winners.clone(),
             genetic_games_trained: self.genetic_games_trained,
             genetic_generation: self.genetic_generation,
+            matchmaking: self
+                .matchmaking
+                .as_ref()
+                .filter(|_| self.phase == RoomPhase::Lobby)
+                .map(|m| m.status()),
         }
     }
 
@@ -1380,6 +1400,7 @@ impl Room {
             committed_actions: 0,
             game_record: None,
             ledger_open: false,
+            matchmaking: None,
         }
     }
 

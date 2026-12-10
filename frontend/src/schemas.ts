@@ -317,6 +317,13 @@ export const RoomLobbyStateSchema = z.object({
   last_winners: z.array(z.number()),
   genetic_games_trained: z.number(),
   genetic_generation: z.number(),
+  /** Present when the room was created by queue matchmaking. */
+  matchmaking: z.object({
+    pool: z.string(),
+    rated: z.boolean(),
+    starting: z.boolean(),
+    join_secs_remaining: z.number(),
+  }).optional(),
 });
 
 export const SlotUpdateSchema = z.union([

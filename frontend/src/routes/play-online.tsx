@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils';
 import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
-import { ACCOUNT_SESSION, useSharedAccount } from '@/lib/shared-accounts';
+import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
+import { FindMatch } from '@/components/find-match';
 import {
   useOnlineGame,
   type RoomLobbyState,
@@ -54,6 +55,21 @@ async function joinRoom(code: string, playerName: string, bearer: string | null 
 }
 
 // --- Main Route ---
+
+/**
+ * `/rooms/:roomCode`: the room link the accounts service hands out for a
+ * matched game. A stored session for a different room is dropped so the
+ * link joins this one.
+ */
+export function RoomLinkRoute() {
+  const { roomCode } = useParams<{ roomCode: string }>();
+  if (roomCode && sessionStorage.getItem('skyjo-online-room') !== roomCode) {
+    sessionStorage.removeItem('skyjo-online-token');
+    sessionStorage.removeItem('skyjo-online-room');
+    sessionStorage.removeItem('skyjo-online-player');
+  }
+  return <Navigate to={roomCode ? `/play/online/${roomCode}` : '/play/online'} replace />;
+}
 
 export default function PlayOnlineRoute() {
   const { roomCode: urlRoomCode } = useParams<{ roomCode?: string }>();
@@ -99,22 +115,47 @@ export default function PlayOnlineRoute() {
 
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Validate room exists when landing on a URL with a room code but no session
+  // Validate room exists when landing on a URL with a room code but no session.
+  // A matchmade room is joined automatically with the signed-in account.
+  const sharedName = shared.account?.name ?? null;
   useEffect(() => {
     if (urlRoomCode && !sessionToken) {
+      let cancelled = false;
+      const joinMatched = async () => {
+        if (!sharedName) {
+          setFormError('This is a matched game. Sign in with the account that was matched to join.');
+          return;
+        }
+        try {
+          const result = await joinRoom(urlRoomCode, sharedName, await accountBearer());
+          if (cancelled) return;
+          sessionStorage.setItem('skyjo-online-name', sharedName);
+          setRoomCode(urlRoomCode);
+          setSessionToken(result.session_token ?? ACCOUNT_SESSION);
+          setPlayerIndex(result.player_index);
+        } catch (e) {
+          if (!cancelled) setFormError(e instanceof Error ? e.message : 'Failed to join room');
+        }
+      };
       fetch(`/api/rooms/${urlRoomCode}`)
-        .then(res => {
+        .then(async res => {
+          if (cancelled) return;
           if (!res.ok) {
             setFormError(`Room "${urlRoomCode}" does not exist.`);
             navigate('/play/online', { replace: true });
+            return;
           }
+          const info = await res.json().catch(() => ({})) as { matchmade?: boolean };
+          if (!cancelled && info.matchmade) await joinMatched();
         })
         .catch(() => {
+          if (cancelled) return;
           setFormError('Could not reach the server. Are you online?');
           navigate('/play/online', { replace: true });
         });
+      return () => { cancelled = true; };
     }
-  }, [urlRoomCode, sessionToken, navigate]);
+  }, [urlRoomCode, sessionToken, navigate, sharedName, accountBearer]);
 
   const handleCreate = useCallback(async (playerName: string, numPlayers: number, rules: string) => {
     setFormError(null);
@@ -319,6 +360,8 @@ function JoinOrCreate({
           )}
         </div>
       )}
+
+      {mode === 'choose' && accountsClient && shared.account && <FindMatch />}
 
       {mode === 'choose' && (
         <div className="space-y-3">
@@ -638,7 +681,9 @@ function Lobby({
   onSetReady: (ready: boolean) => void;
   onLeave: () => void;
 }) {
-  const isCreator = playerIndex === state.creator;
+  const matchmade = state.matchmaking != null;
+  // A matchmade room has no host: it starts on its own once everyone connects.
+  const isCreator = !matchmade && playerIndex === state.creator;
   const hasEmptySlots = state.players.some(p => p.player_type.kind === 'Empty');
   const hasDisconnectedHuman = state.players.some(
     p => p.player_type.kind === 'Human' && !p.connected
@@ -655,7 +700,15 @@ function Lobby({
           <p className="text-sm text-muted-foreground">
             {state.rules} rules
           </p>
-          {state.idle_timeout_secs != null && (
+          {state.matchmaking && (
+            <p className="text-sm">
+              {state.matchmaking.rated ? 'Rated' : 'Casual'} match ·{' '}
+              {state.matchmaking.starting
+                ? 'starting…'
+                : `starts when everyone has joined (${state.matchmaking.join_secs_remaining}s left)`}
+            </p>
+          )}
+          {!matchmade && state.idle_timeout_secs != null && (
             <RoomTimer initialSecs={state.idle_timeout_secs} />
           )}
         </div>
@@ -753,7 +806,7 @@ function Lobby({
                       <span className="text-yellow-500" title="Winner of last game">👑</span>
                     )}
                     <span className="truncate">{player.name}</span>
-                    {i === state.creator && (
+                    {!matchmade && i === state.creator && (
                       <Badge className="bg-amber-500 text-white text-[10px] py-0 px-1">host</Badge>
                     )}
                     {i === playerIndex && (
@@ -834,7 +887,7 @@ function Lobby({
         </div>
 
         {/* Ready toggle for non-host human players */}
-        {!isCreator && state.players[playerIndex]?.player_type.kind === 'Human' && (
+        {!matchmade && !isCreator && state.players[playerIndex]?.player_type.kind === 'Human' && (
           <div className="flex justify-center">
             <Button
               variant={state.players[playerIndex].ready ? 'default' : 'outline'}
@@ -871,7 +924,7 @@ function Lobby({
           )}
           {!isCreator && (
             <p className="flex-1 text-center text-sm text-muted-foreground self-center">
-              Waiting for host to start...
+              {matchmade ? 'Waiting for matched players to connect...' : 'Waiting for host to start...'}
             </p>
           )}
         </div>

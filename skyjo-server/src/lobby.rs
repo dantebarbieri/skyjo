@@ -23,6 +23,8 @@ pub struct Lobby {
     pub max_rooms: usize,
     /// Set to `true` on SIGTERM: every socket closes with 1012 (Service Restart).
     pub shutdown: tokio::sync::watch::Sender<bool>,
+    /// Matchmade rooms by accounts request id (redelivery returns the same room).
+    pub queue_requests: DashMap<uuid::Uuid, String>,
 }
 
 impl Lobby {
@@ -33,6 +35,7 @@ impl Lobby {
             resumed_sessions: DashMap::new(),
             max_rooms,
             shutdown: tokio::sync::watch::Sender::new(false),
+            queue_requests: DashMap::new(),
         }
     }
 
@@ -118,6 +121,26 @@ impl Lobby {
         Ok((code, token, player_index))
     }
 
+    /// Create the reserved room for a matchmaking request. Idempotent per
+    /// request id.
+    pub fn create_matchmade_room(
+        &self,
+        plan: &crate::matchmaking::RoomPlan,
+    ) -> Result<String, ServerError> {
+        let request_id = plan.info.request_id;
+        if let Some(code) = self.queue_requests.get(&request_id) {
+            return Ok(code.clone());
+        }
+        if self.rooms.len() >= self.max_rooms {
+            return Err(ServerError::MaxRoomsReached);
+        }
+        let code = self.generate_code();
+        let room = crate::matchmaking::build_room(code.clone(), plan);
+        self.rooms.insert(code.clone(), Arc::new(Mutex::new(room)));
+        self.queue_requests.insert(request_id, code.clone());
+        Ok(code)
+    }
+
     /// Join an existing room. Returns (session_token, player_index).
     pub async fn join_room(
         &self,
@@ -147,6 +170,19 @@ impl Lobby {
             .clone();
 
         let mut room = room_ref.lock().await;
+
+        if room.matchmaking.is_some() {
+            // Reserved for the matched accounts; joining picks up the name.
+            let seat = account_id
+                .and_then(|id| room.account_seat(id))
+                .ok_or(ServerError::MatchmadeRoom)?;
+            if room.phase == crate::room::RoomPhase::Lobby {
+                room.players[seat].name = player_name;
+                room.touch();
+                room.broadcast_lobby_state();
+            }
+            return Ok((None, seat));
+        }
 
         if let Some(id) = account_id
             && let Some(seat) = room.account_seat(id)
@@ -282,6 +318,7 @@ impl Lobby {
             self.rooms.remove(&code);
             self.sessions.retain(|_, (c, _)| *c != code);
             self.resumed_sessions.retain(|_, (c, _)| *c != code);
+            self.queue_requests.retain(|_, c| *c != code);
             tracing::info!("Cleaned up stale room: {code}");
         }
 
@@ -332,6 +369,9 @@ pub struct RoomInfoResponse {
     pub rules: String,
     pub players_joined: usize,
     pub phase: String,
+    /// Reserved for matchmaking; only the matched accounts may join.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub matchmade: bool,
 }
 
 /// One of the caller's active rooms (`GET /api/me/rooms`).
@@ -362,6 +402,47 @@ mod tests {
         lobby
             .create_room("Alice".into(), 2, None, 0, 0)
             .expect("create_room should succeed")
+    }
+
+    #[tokio::test]
+    async fn matchmade_room_is_idempotent_and_reserved() {
+        use crate::matchmaking::{QueueInfo, RoomPlan, SeatPlan};
+        let lobby = make_lobby(5);
+        let a = uuid::Uuid::new_v4();
+        let b = uuid::Uuid::new_v4();
+        let plan = RoomPlan {
+            info: QueueInfo {
+                request_id: uuid::Uuid::new_v4(),
+                pool: "skyjo:casual".into(),
+                rated: false,
+                variant: String::new(),
+                turn_secs: 60,
+            },
+            rules_name: "Standard".into(),
+            seats: vec![
+                SeatPlan::Human { account_id: a },
+                SeatPlan::Human { account_id: b },
+            ],
+            join_secs: 60,
+        };
+        let code = lobby.create_matchmade_room(&plan).unwrap();
+        assert_eq!(lobby.create_matchmade_room(&plan).unwrap(), code);
+        assert_eq!(lobby.rooms.len(), 1);
+
+        let anon = lobby.join_room(&code, "Eve".into()).await;
+        assert!(matches!(anon, Err(ServerError::MatchmadeRoom)));
+        let stranger = lobby
+            .join_room_as(&code, "Eve".into(), Some(uuid::Uuid::new_v4()))
+            .await;
+        assert!(matches!(stranger, Err(ServerError::MatchmadeRoom)));
+        let (token, seat) = lobby
+            .join_room_as(&code, "Bob".into(), Some(b))
+            .await
+            .unwrap();
+        assert!(token.is_none());
+        assert_eq!(seat, 1);
+        let room = lobby.get_room(&code).unwrap();
+        assert_eq!(room.lock().await.players[1].name, "Bob");
     }
 
     #[test]

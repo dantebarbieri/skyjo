@@ -181,6 +181,7 @@ fn all_server_messages_json_round_trip() {
                 last_winners: vec![],
                 genetic_games_trained: 0,
                 genetic_generation: 0,
+                matchmaking: None,
             },
         },
     ];
@@ -243,6 +244,7 @@ fn all_server_messages_msgpack_round_trip() {
                 last_winners: vec![],
                 genetic_games_trained: 0,
                 genetic_generation: 0,
+                matchmaking: None,
             },
         },
     ];
