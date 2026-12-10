@@ -200,6 +200,10 @@ pub fn plan_room(
     if !seats.iter().any(|s| matches!(s, SeatPlan::Human { .. })) {
         return Err("a matchmade room needs at least one human seat".into());
     }
+    // Games with a bot seat are always casual; bots are rated only for comparison.
+    if req.rated && seats.iter().any(|s| matches!(s, SeatPlan::Bot { .. })) {
+        return Err("bot_present: rated games cannot include bots".into());
+    }
     let join_secs = req
         .join_deadline
         .map(|d| u64::try_from(d.saturating_sub(now_unix)).unwrap_or(0))
@@ -582,12 +586,16 @@ mod tests {
     }
 
     #[test]
-    fn plans_rated_room_with_bot_seat() {
+    fn plans_casual_room_with_bot_seat_and_refuses_rated() {
         let greedy = bot("Greedy");
         let human = Uuid::new_v4();
         let seats = [seat(1, greedy.account_id), seat(0, human)];
-        let plan = plan_room(&request(&seats, RATED_POOL, true), &[greedy.clone()], 1_000)
+        let err = plan_room(&request(&seats, RATED_POOL, true), &[greedy.clone()], 1_000)
+            .expect_err("bots are never rated");
+        assert!(err.starts_with("bot_present"), "{err}");
+        let plan = plan_room(&request(&seats, ROOM_POOL, false), &[greedy.clone()], 1_000)
             .expect("valid request");
+        assert!(!plan.info.rated);
         assert_eq!(plan.rules_name, "Standard");
         assert_eq!(plan.join_secs, 90);
         assert_eq!(plan.info.turn_secs, 60);
@@ -659,7 +667,7 @@ mod tests {
         let greedy = bot("Greedy");
         let human = Uuid::new_v4();
         let seats = [seat(0, greedy.account_id), seat(1, human)];
-        let plan = plan_room(&request(&seats, RATED_POOL, true), &[greedy.clone()], 1_000).unwrap();
+        let plan = plan_room(&request(&seats, ROOM_POOL, false), &[greedy.clone()], 1_000).unwrap();
         let room = build_room("ABCDEF".into(), &plan);
         assert_eq!(room.creator, 1);
         assert_eq!(room.turn_timer_secs, Some(60));
@@ -669,8 +677,8 @@ mod tests {
         let open = queue_open(local_ref, &room).unwrap();
         assert_eq!(open.source, MatchSource::Queue);
         assert_eq!(open.request_id, Some(plan.info.request_id));
-        assert!(open.rated);
-        assert_eq!(open.pool, RATED_POOL);
+        assert!(!open.rated);
+        assert_eq!(open.pool, ROOM_POOL);
         assert!(open.seats[0].bot);
         assert_eq!(open.seats[1].account_id, human);
     }

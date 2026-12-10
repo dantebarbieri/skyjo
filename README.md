@@ -143,6 +143,12 @@ seat automatically. Matchmade lobbies have no host: slot, rules and kick
 controls are rejected, the game starts as soon as every seat has joined, and the
 room is closed if seats are still empty at the join deadline.
 
+Games against bots never earn or lose rating points. Queue fill seats bots only
+in casual games, and the server refuses a rated `CreateRoom` request that
+includes a bot seat with `bot_present`. A bot that takes over a forfeited rated
+seat (below) is never a rated participant. Bot ratings stay on bot profiles and
+seat badges for comparison.
+
 Disconnects in **rated** (`skyjo:ffa`) games follow design §9.3: a player keeps
 their seat for 120 s while it's their turn and 300 s otherwise. After that the
 server records a forfeit in the accounts ledger and the default bot (Greedy)
