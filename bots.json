@@ -1,0 +1,16 @@
+{
+  "game": "skyjo",
+  "bots": [
+    { "strategy": "Random", "version": "1", "name": "RandomBot", "description": "Makes every decision by pure chance; a control for the others." },
+    { "strategy": "Greedy", "version": "1", "name": "GreedyBot", "default": true, "description": "Takes known-good cards and only keeps draws that strictly improve its board." },
+    { "strategy": "Gambler", "version": "1", "name": "GamblerBot", "description": "Always draws from the deck, replaces hidden cards and chases long-shot column clears." },
+    { "strategy": "Rusher", "version": "1", "name": "RusherBot", "description": "Reveals everything as fast as possible to end the round early." },
+    { "strategy": "Defensive", "version": "1", "name": "DefensiveBot", "description": "Improves its board while denying the next player useful discards." },
+    { "strategy": "Clearer", "version": "1", "name": "ClearerBot", "description": "Builds matching columns to clear them, even keeping high cards to do it." },
+    { "strategy": "Mimic", "version": "1", "name": "MimicBot", "description": "Copies the board patterns of whoever is leading." },
+    { "strategy": "Saboteur", "version": "1", "name": "SaboteurBot", "description": "Controls the discard pile so the next player never finds a useful card." },
+    { "strategy": "Survivor", "version": "1", "name": "SurvivorBot", "description": "Adjusts its risk to its cumulative score: bold when safe, cautious near 100." },
+    { "strategy": "Statistician", "version": "1", "name": "StatisticianBot", "description": "Counts cards and decides every move by expected value." },
+    { "strategy": "Genetic", "version": "1", "name": "GeneticBot", "description": "A neural network whose weights were evolved by a genetic algorithm." }
+  ]
+}
