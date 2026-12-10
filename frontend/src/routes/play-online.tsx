@@ -352,11 +352,7 @@ function JoinOrCreate({
           {shared.account ? (
             <>Playing as <span className="font-medium text-foreground">{shared.account.name}</span></>
           ) : (
-            <>
-              Playing as a guest.{' '}
-              <button type="button" className="underline" onClick={shared.signIn}>Sign in</button>
-              {' '}to keep your games and stats.
-            </>
+            <>Playing as a guest. Save your account at the top of the page to keep your games and stats.</>
           )}
         </div>
       )}

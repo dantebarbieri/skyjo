@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REV = process.argv[2] ?? "5f7fc296a6e68623dd903b05ce1fc00abdc0505a";
+const REV = process.argv[2] ?? "046033f3fc8c4b7a8640135770fc732cda00c2ff";
 const REPO = "https://github.com/dantebarbieri/game-accounts";
 const PACKAGES = ["client", "react"];
 
