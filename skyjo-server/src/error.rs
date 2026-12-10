@@ -58,11 +58,16 @@ pub enum ServerError {
 
     // Internal
     InternalError(String),
+
+    // Deploy quiesce (§8.5): retry after the given number of milliseconds.
+    Paused(u64),
+    Updating,
 }
 
 impl ServerError {
     pub fn status_code(&self) -> StatusCode {
         match self {
+            Self::Paused(_) | Self::Updating => StatusCode::SERVICE_UNAVAILABLE,
             Self::RoomNotFound => StatusCode::NOT_FOUND,
             Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::GameNotFound => StatusCode::NOT_FOUND,
@@ -112,6 +117,8 @@ impl ServerError {
             Self::InvalidStrategy(s) => format!("Unknown strategy: {s}"),
             Self::InvalidRules(r) => format!("Unknown rules: {r}"),
             Self::InternalError(msg) => format!("Internal error: {msg}"),
+            Self::Paused(_) => "Server is updating; your move will be retried".into(),
+            Self::Updating => "Server is updating, please try again shortly".into(),
         }
     }
 }
@@ -127,12 +134,19 @@ impl std::error::Error for ServerError {}
 impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
         let status = self.status_code();
-        let body = serde_json::json!({
+        let code = match &self {
+            Self::Paused(_) => "Paused".to_string(),
+            other => format!("{other:?}"),
+        };
+        let mut body = serde_json::json!({
             "error": {
-                "code": format!("{:?}", self),
+                "code": code,
                 "message": self.message(),
             }
         });
+        if let Self::Paused(ms) = self {
+            body["error"]["retry_after_ms"] = ms.into();
+        }
         (status, axum::Json(body)).into_response()
     }
 }

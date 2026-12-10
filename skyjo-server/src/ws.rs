@@ -13,6 +13,9 @@ use crate::messages::{ClientMessage, PlayerSlotType, ServerMessage, WireFormat};
 use crate::persistence::Persistence;
 use crate::room::{Room, SharedRoom};
 
+/// RFC 6455 close code "Service Restart": sent to every socket on SIGTERM.
+pub const WS_CLOSE_SERVICE_RESTART: u16 = 1012;
+
 /// Stable machine-readable error code from variant name (strips data payloads).
 fn error_code(err: &ServerError) -> String {
     let debug = format!("{:?}", err);
@@ -22,11 +25,31 @@ fn error_code(err: &ServerError) -> String {
         .collect()
 }
 
-/// Convert a ServerError into a ServerMessage::Error.
+/// Convert a ServerError into a ServerMessage::Error (or `Paused`, which the
+/// client answers by resending).
 fn error_msg(err: ServerError) -> ServerMessage {
+    if let ServerError::Paused(retry_after_ms) = err {
+        return ServerMessage::Paused { retry_after_ms };
+    }
     ServerMessage::Error {
         code: error_code(&err),
         message: err.message(),
+    }
+}
+
+/// `Paused` if the store is quiesced, so the caller rejects before mutating.
+fn paused_check(persistence: &Persistence) -> Result<(), ServerError> {
+    if persistence.gate().is_paused() {
+        let status = persistence.gate().status();
+        return Err(ServerError::Paused(status.remaining_ms.clamp(100, 1000)));
+    }
+    Ok(())
+}
+
+fn persist_error(e: crate::persistence::PersistenceError, fallback: &str) -> ServerError {
+    match e {
+        crate::persistence::PersistenceError::Paused(p) => ServerError::Paused(p.retry_after_ms),
+        _ => ServerError::InternalError(fallback.to_string()),
     }
 }
 
@@ -120,10 +143,27 @@ pub async fn handle_ws(
     };
 
     let mut broadcast_rx = broadcast_rx;
+    let mut shutdown_rx = state.lobby.shutdown.subscribe();
 
     // Main message loop: handle both incoming WS messages and broadcast messages
     loop {
         tokio::select! {
+            // Server is restarting: flush queued messages, then close with 1012
+            // so the client reconnects promptly to the new instance.
+            true = async { shutdown_rx.wait_for(|s| *s).await.is_ok() } => {
+                while let Ok((target_player, server_msg)) = broadcast_rx.try_recv() {
+                    if target_player == player_index {
+                        send_msg(&mut ws_tx, &server_msg, wire_format).await;
+                    }
+                }
+                let _ = ws_tx
+                    .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                        code: WS_CLOSE_SERVICE_RESTART,
+                        reason: "Server restarting".into(),
+                    })))
+                    .await;
+                break;
+            }
             // Incoming WebSocket message from client
             msg = ws_rx.next() => {
                 match msg {
@@ -442,6 +482,9 @@ async fn handle_parsed_message(
             if player_index != room_guard.creator {
                 return Some(error_msg(ServerError::NotHost));
             }
+            if let Err(e) = paused_check(&state.persistence) {
+                return Some(error_msg(e));
+            }
 
             // Snapshot the genetic genome if any player uses a Genetic strategy
             let has_genetic = room_guard.players.iter().any(|p| {
@@ -527,6 +570,9 @@ async fn handle_parsed_message(
         }
 
         ClientMessage::Action { action } => {
+            if let Err(e) = paused_check(&state.persistence) {
+                return Some(error_msg(e));
+            }
             let mut room_guard = room.lock().await;
 
             // Capture timing before applying
@@ -700,16 +746,21 @@ async fn handle_parsed_message(
     }
 }
 
-/// After `timeout`, convert still-disconnected players to bots (in game) or
-/// kick them (lobby / game over).
+/// After `delay`, convert players disconnected for longer than the room's
+/// disconnect timeout to bots (in game) or kick them (lobby / game over).
+/// Skipped while the store is quiesced; release reschedules it.
 pub fn schedule_disconnect_check(
     room_clone: SharedRoom,
     state_ref: Arc<AppStateInner>,
-    timeout: Duration,
+    delay: Duration,
 ) {
     tokio::spawn(async move {
-        tokio::time::sleep(timeout).await;
+        tokio::time::sleep(delay).await;
+        if state_ref.persistence.gate().is_paused() {
+            return;
+        }
         let mut room_guard = room_clone.lock().await;
+        let timeout = room_guard.effective_disconnect_bot_timeout();
         match room_guard.phase {
             crate::room::RoomPhase::InGame => {
                 // Convert disconnected players to bots instead of kicking
@@ -765,6 +816,9 @@ async fn handle_round_ready(
     state: &Arc<AppStateInner>,
     room: &SharedRoom,
 ) -> Option<ServerMessage> {
+    if let Err(e) = paused_check(&state.persistence) {
+        return Some(error_msg(e));
+    }
     let mut room_guard = room.lock().await;
 
     match room_guard.set_round_ready(player_index) {
@@ -808,19 +862,26 @@ async fn handle_round_ready(
 }
 
 /// Schedule a turn timeout check, with optional persistence for game-over handling.
+///
+/// Sleeps for the current turn's remaining time, so a rescheduled check (after
+/// a quiesce release) fires when the credited deadline passes. While the store
+/// is quiesced the check does nothing; release reschedules it.
 pub fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Option<Persistence>) {
     tokio::spawn(async move {
-        // Read the timer duration
-        let timer_secs = {
+        let remaining_secs = {
             let room_guard = room.lock().await;
-            match room_guard.turn_timer_secs {
+            match room_guard.turn_deadline_secs() {
                 Some(s) => s,
                 None => return,
             }
         };
 
-        // Sleep for the full timer duration + 1s buffer for timing jitter
-        tokio::time::sleep(Duration::from_secs(timer_secs + 1)).await;
+        // Sleep for the remaining time + 1s buffer for timing jitter
+        tokio::time::sleep(Duration::from_secs(remaining_secs + 1)).await;
+
+        if persistence.as_ref().is_some_and(|p| p.gate().is_paused()) {
+            return;
+        }
 
         let mut room_guard = room.lock().await;
 
@@ -828,8 +889,12 @@ pub fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Opt
         match room_guard.check_turn_timeout() {
             Ok(Some((player, action, delta))) => {
                 if let Some(p) = &persistence
-                    && commit_pending(&mut room_guard, p).await.is_err()
+                    && let Err(e) = commit_pending(&mut room_guard, p).await
                 {
+                    if matches!(e, ServerError::Paused(_)) {
+                        // Quiesced mid-check; release reschedules the timeout.
+                        return;
+                    }
                     // Rolled back; try the timeout again shortly.
                     drop(room_guard);
                     schedule_turn_timeout_with_persistence(room.clone(), persistence.clone());
@@ -888,6 +953,9 @@ pub async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Optio
     loop {
         // Delay for natural pacing
         tokio::time::sleep(Duration::from_millis(500)).await;
+        if let Some(p) = &persistence {
+            p.gate().wait_unpaused().await;
+        }
 
         let mut room_guard = room.lock().await;
 
@@ -901,11 +969,14 @@ pub async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Optio
         match room_guard.apply_bot_action() {
             Ok((bot_player, action, delta)) => {
                 if let Some(p) = &persistence
-                    && commit_pending(&mut room_guard, p).await.is_err()
+                    && let Err(e) = commit_pending(&mut room_guard, p).await
                 {
-                    // Rolled back; the next loop iteration retries the turn.
+                    // Rolled back; the next loop iteration retries the turn
+                    // (after the quiesce lifts, if that was the cause).
                     drop(room_guard);
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    if !matches!(e, ServerError::Paused(_)) {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                    }
                     continue;
                 }
                 room_guard.broadcast_action(bot_player, &action, true, &delta);
@@ -981,12 +1052,17 @@ pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Resul
             Ok(())
         }
         Err(e) => {
-            tracing::error!(%local_ref, "failed to commit game actions: {e}");
+            if matches!(e, crate::persistence::PersistenceError::Paused(_)) {
+                tracing::info!(%local_ref, "store quiesced; action rolled back for retry");
+            } else {
+                tracing::error!(%local_ref, "failed to commit game actions: {e}");
+            }
             if let Err(re) = room.rollback_uncommitted() {
                 tracing::error!(%local_ref, "rollback after failed commit failed: {re}");
             }
-            Err(ServerError::InternalError(
-                "Could not save the action; please try again".to_string(),
+            Err(persist_error(
+                e,
+                "Could not save the action; please try again",
             ))
         }
     }
@@ -1006,8 +1082,9 @@ async fn register_game_start(
     {
         tracing::error!(%local_ref, "failed to register game start: {e}");
         room.abort_start();
-        return Err(ServerError::InternalError(
-            "Could not start the game; please try again".to_string(),
+        return Err(persist_error(
+            e,
+            "Could not start the game; please try again",
         ));
     }
     Ok(())

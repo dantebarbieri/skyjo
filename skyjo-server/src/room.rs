@@ -1142,6 +1142,33 @@ impl Room {
         Duration::from_secs(self.disconnect_bot_timeout_secs.unwrap_or(60) as u64)
     }
 
+    /// Credit a store quiesce like downtime: shift the turn clock, disconnect
+    /// grace and reap clocks forward by `paused` so no one loses time to it.
+    pub fn credit_pause(&mut self, paused: Duration) {
+        if let Some(t) = self.turn_start.as_mut() {
+            *t += paused;
+        }
+        for p in &mut self.players {
+            if let Some(t) = p.disconnected_at.as_mut() {
+                *t += paused;
+            }
+        }
+        self.last_activity += paused;
+    }
+
+    /// Remaining grace for each disconnected human, for rescheduling the
+    /// disconnect check after a pause.
+    pub fn disconnect_check_delays(&self) -> Vec<Duration> {
+        let timeout = self.effective_disconnect_bot_timeout();
+        self.players
+            .iter()
+            .take(self.num_players)
+            .filter(|p| matches!(p.slot_type, PlayerSlotType::Human))
+            .filter_map(|p| p.disconnected_at)
+            .map(|t| timeout.saturating_sub(t.elapsed()))
+            .collect()
+    }
+
     /// Get the per-player game state for a specific player.
     pub fn get_player_state(
         &self,

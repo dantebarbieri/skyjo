@@ -48,6 +48,7 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y ca-certificates curl && rm -rf /var/lib/apt/lists/*
 
 COPY --from=server-build /app/target/release/skyjo-server /usr/local/bin/
+COPY --from=server-build /app/target/release/game-admin /usr/local/bin/
 COPY --from=frontend-build /app/dist/ /var/www/static/
 
 EXPOSE 8080
