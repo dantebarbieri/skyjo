@@ -161,7 +161,9 @@ update them, change the rev in both `skyjo-server/Cargo.toml` and
 
 **Bot accounts.** [`bots.json`](bots.json) lists the 11 room strategies with a
 version, bot-account name, description and the `default` bot (Greedy, the
-calibration anchor). The accounts owner creates or updates the 🤖 accounts
+calibration anchor). Bot account names are unique across every game on the
+accounts service, so Skyjo's carry a `-SJ` suffix (`Greedy-SJ`); profiles and
+calibration still match bots by strategy id. The accounts owner creates or updates the 🤖 accounts
 with `accounts-admin bots sync --manifest bots.json`. Bot seats resolve to the
 profile whose strategy matches exactly, then by base strategy, so saved genetic
 generations (`Genetic:<name>`) use the Genetic account. Bump a bot's `version`
