@@ -101,8 +101,16 @@ The server listens for the service's `CreateRoom` events and creates a
 `/rooms/:code`, which redirects to `/play/online/:code` and joins the reserved
 seat automatically. Matchmade lobbies have no host: slot, rules and kick
 controls are rejected, the game starts as soon as every seat has joined, and the
-room is closed if seats are still empty at the join deadline. Disconnected
-players in a started game are replaced by bots, as in other rooms.
+room is closed if seats are still empty at the join deadline.
+
+Disconnects in **rated** (`skyjo:ffa`) games follow design §9.3: a player keeps
+their seat for 120 s while it's their turn and 300 s otherwise. After that the
+server records a forfeit in the accounts ledger and the default bot (Greedy)
+plays the seat out so the others can finish. The leaver stays the rated
+participant and ranks below every non-leaver, earliest leaver last, even if
+they reconnect. While the accounts service is unhealthy (penalties not
+allowed), nothing is forfeited and the grace restarts in full. Casual games keep
+the room's disconnect-to-bot timeout and record no forfeits.
 
 The `@danteb/accounts-*` packages aren't on npm, so `frontend/vendor/` holds
 tarballs packed from a pinned game-accounts commit, installed through `file:`

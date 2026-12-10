@@ -291,21 +291,61 @@ pub fn build_open(
     })
 }
 
-/// Placements from final cumulative scores: lowest is first, ties share a place.
-pub fn placements(final_scores: &[i32]) -> Vec<Placement> {
-    final_scores
+/// Forfeited seats with when they forfeited, from a ledger entry's recorded
+/// seat outcomes.
+pub fn forfeits(entry: &game_accounts::LedgerEntry) -> Vec<(u16, i64)> {
+    entry
+        .outcomes
         .iter()
-        .enumerate()
-        .map(|(seat, score)| Placement {
-            seat: seat as u16,
-            place: 1 + final_scores.iter().filter(|s| *s < score).count() as u16,
+        .filter(|o| o.item.kind != game_accounts::OutcomeKind::Finished)
+        .map(|o| (o.item.seat, o.item.at))
+        .collect()
+}
+
+/// Placements (§9.3): non-leavers by final cumulative score (lowest first,
+/// ties share a place), then leavers below them, earliest leaver last.
+pub fn placements(final_scores: &[i32], forfeits: &[(u16, i64)]) -> Vec<Placement> {
+    let forfeit_at = |seat: usize| {
+        forfeits
+            .iter()
+            .find(|(s, _)| *s as usize == seat)
+            .map(|(_, at)| *at)
+    };
+    let stayers: Vec<usize> = (0..final_scores.len())
+        .filter(|&s| forfeit_at(s).is_none())
+        .collect();
+    (0..final_scores.len())
+        .map(|seat| {
+            let place = match forfeit_at(seat) {
+                None => {
+                    1 + stayers
+                        .iter()
+                        .filter(|&&o| final_scores[o] < final_scores[seat])
+                        .count()
+                }
+                Some(at) => {
+                    1 + stayers.len()
+                        + (0..final_scores.len())
+                            .filter(|&o| forfeit_at(o).is_some_and(|o_at| o_at > at))
+                            .count()
+                }
+            };
+            Placement {
+                seat: seat as u16,
+                place: place as u16,
+            }
         })
         .collect()
 }
 
-pub fn match_result(final_scores: &[i32], moves: u64, duration_secs: u64) -> MatchResult {
+pub fn match_result(
+    final_scores: &[i32],
+    forfeits: &[(u16, i64)],
+    moves: u64,
+    duration_secs: u64,
+) -> MatchResult {
     MatchResult {
-        placements: placements(final_scores),
+        placements: placements(final_scores, forfeits),
         ended_at: game_accounts::client::unix_now(),
         duration_secs,
         moves,
@@ -409,9 +449,21 @@ mod tests {
 
     #[test]
     fn placements_share_ties() {
-        let p = placements(&[40, 12, 40, 99]);
+        let p = placements(&[40, 12, 40, 99], &[]);
         let places: Vec<u16> = p.iter().map(|p| p.place).collect();
         assert_eq!(places, vec![2, 1, 2, 4]);
+    }
+
+    #[test]
+    fn leavers_rank_last_earliest_leaver_last() {
+        // Seat 1 has the best total but left first; seat 3 left later.
+        let p = placements(&[40, 5, 30, 10], &[(1, 100), (3, 200)]);
+        let places: Vec<u16> = p.iter().map(|p| p.place).collect();
+        assert_eq!(places, vec![2, 4, 1, 3]);
+        // Leavers at the same instant share a place.
+        let p = placements(&[1, 2, 3], &[(0, 7), (1, 7)]);
+        let places: Vec<u16> = p.iter().map(|p| p.place).collect();
+        assert_eq!(places, vec![2, 2, 1]);
     }
 
     #[test]

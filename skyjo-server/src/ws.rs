@@ -393,8 +393,9 @@ pub async fn handle_ws(
         }
 
         // Schedule auto-kick or bot-conversion check for this player
-        let timeout = room_guard.effective_disconnect_bot_timeout();
-        schedule_disconnect_check(room.clone(), state.clone(), timeout);
+        for delay in room_guard.disconnect_check_schedule() {
+            schedule_disconnect_check(room.clone(), state.clone(), delay);
+        }
     }
 
     tracing::info!("Player {player_index} disconnected from room {room_code}");
@@ -751,6 +752,48 @@ async fn handle_parsed_message(
     }
 }
 
+/// Rated games (§9.3): a seat whose grace has run out forfeits through the
+/// ledger, then the default bot plays it out so the others can finish. The
+/// player stays the rated participant and is ranked below every non-leaver.
+/// While penalties aren't allowed (accounts unhealthy) nothing is forfeited
+/// and the grace restarts in full.
+async fn rated_takeovers(
+    room: &mut crate::room::Room,
+    shared: &SharedRoom,
+    state: &Arc<AppStateInner>,
+) -> Vec<usize> {
+    let due = room.disconnected_past_grace();
+    if due.is_empty() {
+        return due;
+    }
+    let accounts = state.persistence.accounts().cloned();
+    let (Some(accounts), Some(local_ref)) = (accounts, room.game_id) else {
+        return Vec::new();
+    };
+    if !accounts.client().penalties_allowed() {
+        for &slot in &due {
+            room.restart_disconnect_grace(slot);
+            schedule_disconnect_check(shared.clone(), state.clone(), room.disconnect_grace(slot));
+        }
+        return Vec::new();
+    }
+    let now = game_accounts::client::unix_now();
+    let mut converted = Vec::new();
+    for slot in due {
+        match state.persistence.record_forfeit(local_ref, slot, now).await {
+            Ok(()) => {
+                room.convert_seat_to_bot(slot, crate::room::RATED_TAKEOVER_STRATEGY);
+                converted.push(slot);
+            }
+            Err(e) => {
+                tracing::warn!(%local_ref, slot, "rated forfeit not recorded, retrying: {e}");
+                schedule_disconnect_check(shared.clone(), state.clone(), Duration::from_secs(10));
+            }
+        }
+    }
+    converted
+}
+
 /// After `delay`, convert players disconnected for longer than the room's
 /// disconnect timeout to bots (in game) or kick them (lobby / game over).
 /// Skipped while the store is quiesced; release reschedules it.
@@ -769,7 +812,11 @@ pub fn schedule_disconnect_check(
         match room_guard.phase {
             crate::room::RoomPhase::InGame => {
                 // Convert disconnected players to bots instead of kicking
-                let converted = room_guard.convert_disconnected_to_bots(timeout);
+                let converted = if room_guard.is_rated() {
+                    rated_takeovers(&mut room_guard, &room_clone, &state_ref).await
+                } else {
+                    room_guard.convert_disconnected_to_bots(timeout)
+                };
                 for &slot in &converted {
                     let name = room_guard.players[slot].name.clone();
                     // Broadcast conversion notification to all connected players

@@ -206,6 +206,47 @@ async fn account_game_opens_ledger_and_reports_result_atomically() {
 }
 
 #[tokio::test]
+async fn forfeited_seat_ranks_last_in_the_result() {
+    let Some((persistence, accounts, _fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let room = started_room(&lobby, &persistence, Some(Uuid::new_v4())).await;
+    let mut guard = room.lock().await;
+    let game_id = guard.game_id.unwrap();
+
+    // Seat 0 forfeits; a second record (e.g. after a reconnect and another
+    // drop) keeps the first.
+    let at = unix_now();
+    persistence.record_forfeit(game_id, 0, at).await.unwrap();
+    persistence
+        .record_forfeit(game_id, 0, at + 60)
+        .await
+        .unwrap();
+    guard.convert_seat_to_bot(0, skyjo_server::room::RATED_TAKEOVER_STRATEGY);
+
+    while step(&mut guard) {
+        commit_pending(&mut guard, &persistence).await.unwrap();
+    }
+    commit_pending(&mut guard, &persistence).await.unwrap();
+
+    let entry = accounts
+        .client()
+        .store()
+        .ledger(game_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(entry.outcomes.len(), 1);
+    assert_eq!(entry.outcomes[0].item.at, at);
+    let Some(Terminal::Result(result)) = entry.terminal.map(|t| t.item) else {
+        panic!("final commit must stage the ledger result");
+    };
+    let seat0 = result.placements.iter().find(|p| p.seat == 0).unwrap();
+    assert_eq!(seat0.place, 3, "the forfeiter ranks below both non-leavers");
+}
+
+#[tokio::test]
 async fn anonymous_game_is_not_reported() {
     let Some((persistence, accounts, _fake)) = postgres().await else {
         return;

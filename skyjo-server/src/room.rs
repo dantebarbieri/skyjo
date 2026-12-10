@@ -19,6 +19,13 @@ use crate::messages::{
 use crate::resume::{GameRoomConfig, LoggedAction, ResumeError, SeatRecord};
 use crate::session::SessionToken;
 
+/// Rated disconnect grace while it's the player's turn (§9.3).
+pub const RATED_TURN_GRACE: Duration = Duration::from_secs(120);
+/// Rated disconnect grace otherwise (§9.3).
+pub const RATED_IDLE_GRACE: Duration = Duration::from_secs(300);
+/// Strategy that takes over a forfeited rated seat (the default bot).
+pub const RATED_TAKEOVER_STRATEGY: &str = "Greedy";
+
 /// Room lifecycle state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RoomPhase {
@@ -1039,24 +1046,76 @@ impl Room {
                 && let Some(dc_at) = self.players[i].disconnected_at
                 && dc_at.elapsed() >= timeout
             {
-                self.players[i].slot_type = PlayerSlotType::Bot {
-                    strategy: "Random".to_string(),
-                };
-                if !self.players[i].name.ends_with(" (Bot)") {
-                    self.players[i].name.push_str(" (Bot)");
-                }
-                self.players[i].was_human = true;
-                // Bots are auto-ready for round continuation
-                if i < self.round_ready.len() {
-                    self.round_ready[i] = true;
-                }
+                self.convert_seat_to_bot(i, "Random");
                 converted.push(i);
             }
         }
-        if !converted.is_empty() {
-            self.touch();
-        }
         converted
+    }
+
+    /// Hand a human seat to a bot until the player reconnects.
+    pub fn convert_seat_to_bot(&mut self, i: usize, strategy: &str) {
+        self.players[i].slot_type = PlayerSlotType::Bot {
+            strategy: strategy.to_string(),
+        };
+        if !self.players[i].name.ends_with(" (Bot)") {
+            self.players[i].name.push_str(" (Bot)");
+        }
+        self.players[i].was_human = true;
+        // Bots are auto-ready for round continuation
+        if i < self.round_ready.len() {
+            self.round_ready[i] = true;
+        }
+        self.touch();
+    }
+
+    /// Whether this is a rated queue game (§9.3 forfeit rules apply).
+    pub fn is_rated(&self) -> bool {
+        self.matchmaking.as_ref().is_some_and(|m| m.info.rated)
+    }
+
+    /// How long a disconnected human keeps their seat. Rated games use the
+    /// §9.3 grace: 120 s while it's their turn, 300 s otherwise.
+    pub fn disconnect_grace(&self, slot: usize) -> Duration {
+        if !self.is_rated() {
+            return self.effective_disconnect_bot_timeout();
+        }
+        let their_turn = self.game.as_ref().and_then(|g| g.current_player_index()) == Some(slot);
+        if their_turn {
+            RATED_TURN_GRACE
+        } else {
+            RATED_IDLE_GRACE
+        }
+    }
+
+    /// When to run the disconnect check after a player drops: once per grace
+    /// that could apply to them.
+    pub fn disconnect_check_schedule(&self) -> Vec<Duration> {
+        if self.is_rated() {
+            vec![RATED_TURN_GRACE, RATED_IDLE_GRACE]
+        } else {
+            vec![self.effective_disconnect_bot_timeout()]
+        }
+    }
+
+    /// Disconnected humans whose grace has run out.
+    pub fn disconnected_past_grace(&self) -> Vec<usize> {
+        (0..self.num_players)
+            .filter(|&i| matches!(self.players[i].slot_type, PlayerSlotType::Human))
+            .filter(|&i| {
+                self.players[i]
+                    .disconnected_at
+                    .is_some_and(|t| t.elapsed() >= self.disconnect_grace(i))
+            })
+            .collect()
+    }
+
+    /// Restart a disconnected player's grace in full (rated games while
+    /// penalties aren't allowed).
+    pub fn restart_disconnect_grace(&mut self, slot: usize) {
+        if let Some(t) = self.players[slot].disconnected_at.as_mut() {
+            *t = Instant::now();
+        }
     }
 
     /// Reconvert a bot-converted player back to human on reconnection.
@@ -1202,13 +1261,12 @@ impl Room {
     /// Remaining grace for each disconnected human, for rescheduling the
     /// disconnect check after a pause.
     pub fn disconnect_check_delays(&self) -> Vec<Duration> {
-        let timeout = self.effective_disconnect_bot_timeout();
-        self.players
-            .iter()
-            .take(self.num_players)
-            .filter(|p| matches!(p.slot_type, PlayerSlotType::Human))
-            .filter_map(|p| p.disconnected_at)
-            .map(|t| timeout.saturating_sub(t.elapsed()))
+        (0..self.num_players)
+            .filter(|&i| matches!(self.players[i].slot_type, PlayerSlotType::Human))
+            .filter_map(|i| {
+                let t = self.players[i].disconnected_at?;
+                Some(self.disconnect_grace(i).saturating_sub(t.elapsed()))
+            })
             .collect()
     }
 
@@ -2706,6 +2764,45 @@ mod tests {
         );
         assert!(room.players[0].name.ends_with(" (Bot)"));
         assert!(room.players[0].was_human);
+    }
+
+    #[test]
+    fn rated_rooms_use_turn_aware_grace() {
+        let mut room = ingame_room();
+        room.matchmaking = Some(crate::matchmaking::Matchmade::resumed(
+            &crate::matchmaking::QueueInfo {
+                request_id: uuid::Uuid::new_v4(),
+                pool: "skyjo:ffa".into(),
+                rated: true,
+                variant: String::new(),
+                turn_secs: 60,
+            },
+        ));
+        let current = room.game.as_ref().unwrap().current_player_index().unwrap();
+        let other = (current + 1) % room.num_players;
+        assert_eq!(room.disconnect_grace(current), RATED_TURN_GRACE);
+        assert_eq!(room.disconnect_grace(other), RATED_IDLE_GRACE);
+        assert_eq!(
+            room.disconnect_check_schedule(),
+            vec![RATED_TURN_GRACE, RATED_IDLE_GRACE]
+        );
+
+        // 150 s away: past the turn grace, not the idle grace.
+        for slot in [current, other] {
+            room.players[slot].connected = false;
+            room.players[slot].disconnected_at = Some(Instant::now() - Duration::from_secs(150));
+        }
+        assert_eq!(room.disconnected_past_grace(), vec![current]);
+
+        room.restart_disconnect_grace(current);
+        assert!(room.disconnected_past_grace().is_empty());
+
+        // Casual rooms keep the configured timeout.
+        room.matchmaking.as_mut().unwrap().info.rated = false;
+        assert_eq!(
+            room.disconnect_grace(current),
+            room.effective_disconnect_bot_timeout()
+        );
     }
 
     #[test]

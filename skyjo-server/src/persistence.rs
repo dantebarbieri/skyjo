@@ -1737,6 +1737,13 @@ impl Persistence {
             .accounts()
             .ok_or_else(|| PersistenceError::Accounts("accounts are not enabled".into()))?;
         let _permit = self.gate.enter()?;
+        let forfeits = accounts
+            .client()
+            .store()
+            .ledger(local_ref)
+            .await?
+            .map(|entry| crate::accounts::forfeits(&entry))
+            .unwrap_or_default();
         let mut tx = accounts.client().store().begin().await?;
         let id = local_ref.to_string();
         for a in actions {
@@ -1772,11 +1779,54 @@ impl Persistence {
         .bind(&id)
         .fetch_optional(&mut *tx.connection())
         .await?;
-        let result =
-            crate::accounts::match_result(final_scores, moves, duration.unwrap_or(0).max(0) as u64);
+        let result = crate::accounts::match_result(
+            final_scores,
+            &forfeits,
+            moves,
+            duration.unwrap_or(0).max(0) as u64,
+        );
         let _staged = accounts
             .client()
             .report_result(&mut tx, local_ref, result)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Record a rated seat's disconnect forfeit in the ledger (§9.3).
+    /// Idempotent per seat: a forfeit, once recorded, stands.
+    pub async fn record_forfeit(
+        &self,
+        local_ref: Uuid,
+        seat: usize,
+        at: i64,
+    ) -> Result<(), PersistenceError> {
+        let accounts = self
+            .accounts()
+            .ok_or_else(|| PersistenceError::Accounts("accounts are not enabled".into()))?;
+        let _permit = self.gate.enter()?;
+        let seat = u16::try_from(seat)
+            .map_err(|_| PersistenceError::Accounts("seat out of range".into()))?;
+        let entry = accounts.client().store().ledger(local_ref).await?;
+        if entry
+            .as_ref()
+            .is_some_and(|e| e.outcomes.iter().any(|o| o.item.seat == seat))
+        {
+            return Ok(());
+        }
+        let mut tx = accounts.client().store().begin().await?;
+        let _staged = accounts
+            .client()
+            .seat_outcome(
+                &mut tx,
+                local_ref,
+                game_accounts::SeatOutcome {
+                    seat,
+                    kind: game_accounts::OutcomeKind::Disconnect,
+                    place: None,
+                    at,
+                },
+            )
             .await?;
         tx.commit().await?;
         Ok(())
