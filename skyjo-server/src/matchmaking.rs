@@ -387,6 +387,11 @@ async fn create_room(
             reason: "server is shutting down".into(),
         };
     }
+    if state.persistence.is_draining() {
+        return RoomRequestState::Failed {
+            reason: "game is draining for an update".into(),
+        };
+    }
     let now = game_accounts::client::unix_now();
     let mut bots = accounts.client().bots().await.unwrap_or_default();
     let mut plan = plan_room(req, &bots, now);

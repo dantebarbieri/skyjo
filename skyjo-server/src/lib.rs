@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod admin;
 pub mod auth;
 pub mod error;
 pub mod genetic;
@@ -152,6 +153,9 @@ pub async fn create_room(
 ) -> Result<Json<CreateRoomResponse>, ServerError> {
     if state.persistence.gate().is_paused() {
         return Err(ServerError::Updating);
+    }
+    if state.persistence.is_draining() {
+        return Err(ServerError::Draining);
     }
     let account = request_account(&state, &headers)?;
     let (genetic_games, genetic_gen) = {
