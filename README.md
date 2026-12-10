@@ -161,8 +161,8 @@ the room's disconnect-to-bot timeout and record no forfeits.
 The `@danteb/accounts-*` packages aren't on npm, so `frontend/vendor/` holds
 tarballs packed from a pinned game-accounts commit, installed through `file:`
 dependencies. CI and Docker need no access to that repo for the frontend. To
-update them, change the rev in both `skyjo-server/Cargo.toml` and
-`scripts/vendor-accounts-packages.mjs`, then run
+update them, change the rev in `skyjo-server/Cargo.toml`, `skyjo-calibrate/Cargo.toml`
+and `scripts/vendor-accounts-packages.mjs`, then run
 `node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
 
 **Bot accounts.** [`bots.json`](bots.json) lists the 11 room strategies with a
