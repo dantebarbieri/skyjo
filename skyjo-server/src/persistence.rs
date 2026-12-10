@@ -1913,6 +1913,19 @@ impl Persistence {
         self.load_game_rooms("finished", true).await
     }
 
+    /// Whether the durable game log tables (migration 006) exist. A store
+    /// opened read-only is not migrated, so a pre-006 production store has
+    /// none of them.
+    pub async fn has_durable_log(&self) -> Result<bool, PersistenceError> {
+        Ok(sqlx::query_scalar(
+            "SELECT to_regclass('game_rooms') IS NOT NULL
+                AND to_regclass('game_actions') IS NOT NULL
+                AND to_regclass('game_replays') IS NOT NULL",
+        )
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     /// `local_ref`s of every stored replay bundle, oldest first.
     pub async fn list_replay_bundles(&self) -> Result<Vec<Uuid>, PersistenceError> {
         Ok(

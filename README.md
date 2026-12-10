@@ -75,6 +75,9 @@ Deploy-gate commands (design §8.5):
   the live store read-only and replays every active game with the candidate
   build. It prints a JSON report and exits 1 if any game has a different
   `rules_rev` or doesn't reproduce its stored `state_hash`es (2 on errors).
+  It never migrates: a store from before migration 006 has no game log, so
+  it reports `"durable_log": false` with no active games and exits 0 (as does
+  `export-replays`, with an empty export).
 - `game-admin export-replays <dir>` (same setup) writes every stored replay
   bundle plus one built now for each finished game missing one, and an
   `index.json`. It exits 1 if any bundle couldn't be built.
@@ -214,8 +217,10 @@ The app is served on port **8080** by default. Override with `PORT=3000 docker c
 is present, every `users` row still has its argon2 `password_hash` (the
 account claim depends on it), `game_players` references are intact and, with
 `--source-container`, row counts match the live database. With `--image` it
-also runs `game-admin check-compat` and boots `skyjo-server` from that image
-against the restored copy. Only Docker is needed. It must pass before the
+also runs `game-admin check-compat` on the copy as restored, boots
+`skyjo-server` from that image against it (which applies any newer
+migrations to the real data), and runs `check-compat` again on the migrated
+copy. Only Docker is needed. It must pass before the
 shared-accounts migration (design §13.4, §14).
 
 ```bash

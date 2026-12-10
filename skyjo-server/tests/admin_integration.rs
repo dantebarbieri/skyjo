@@ -230,3 +230,86 @@ async fn drain_stops_new_games_but_not_games_in_progress() {
         .await
         .unwrap();
 }
+
+/// A production store that predates migration 006 has no durable log. The
+/// read-only check must report zero active games (not fail), and the store
+/// must then migrate to the current schema on boot.
+#[tokio::test]
+async fn check_compat_on_pre_006_store() {
+    let Ok(url) = std::env::var("DATABASE_URL") else {
+        eprintln!("Skipping test: DATABASE_URL not set");
+        return;
+    };
+    let admin_pool = sqlx::PgPool::connect(&url).await.unwrap();
+    sqlx::raw_sql("DROP SCHEMA IF EXISTS pre006_compat CASCADE; CREATE SCHEMA pre006_compat")
+        .execute(&admin_pool)
+        .await
+        .unwrap();
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let scoped = format!("{url}{sep}options=-c%20search_path%3Dpre006_compat");
+
+    // Build the schema exactly as production has it: 001..005 applied.
+    let pool = sqlx::PgPool::connect(&scoped).await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (name, sql) in [
+        (
+            "001_initial",
+            include_str!("../../migrations/001_initial.sql"),
+        ),
+        (
+            "002_users_auth",
+            include_str!("../../migrations/002_users_auth.sql"),
+        ),
+        (
+            "003_leaderboard",
+            include_str!("../../migrations/003_leaderboard.sql"),
+        ),
+        (
+            "004_snapshot_normalization",
+            include_str!("../../migrations/004_snapshot_normalization.sql"),
+        ),
+        (
+            "005_fix_num_rounds",
+            include_str!("../../migrations/005_fix_num_rounds.sql"),
+        ),
+    ] {
+        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO _migrations (name) VALUES ($1)")
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    pool.close().await;
+
+    let store = Persistence::connect_read_only(&scoped).await.unwrap();
+    assert!(!store.has_durable_log().await.unwrap());
+    let report = admin::check_compat(&store).await.unwrap();
+    assert!(report.is_compatible());
+    assert!(!report.durable_log);
+    assert_eq!(report.active, 0);
+    let dir = std::env::temp_dir().join(format!("skyjo_pre006_export_{}", std::process::id()));
+    let export = admin::export_replays(&store, &dir).await.unwrap();
+    assert!(export.exported.is_empty() && export.failed.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+    store.pool().close().await;
+
+    // The server's boot migrates it (006, 007); the check then sees the log.
+    let migrated = Persistence::connect(&scoped).await.unwrap();
+    migrated.pool().close().await;
+    let store = Persistence::connect_read_only(&scoped).await.unwrap();
+    let report = admin::check_compat(&store).await.unwrap();
+    assert!(report.durable_log);
+    assert!(report.is_compatible());
+    store.pool().close().await;
+
+    sqlx::raw_sql("DROP SCHEMA pre006_compat CASCADE")
+        .execute(&admin_pool)
+        .await
+        .unwrap();
+}
