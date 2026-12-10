@@ -1,0 +1,437 @@
+{
+  "format_version": 1,
+  "algo_version": "skillratings-0.29.3/adapter-1",
+  "pool": "skyjo:ffa",
+  "engine_build": "34f3e51db2c76921ac76ad808ee046e4e0bb3cb9",
+  "rules_version": "2",
+  "fitting_games": 50000,
+  "held_out_games": 2000,
+  "seeds": [
+    1592590337,
+    1592590338,
+    1592590339,
+    1592590340,
+    1592590341
+  ],
+  "held_out_seed": 1592590576,
+  "spec": {
+    "model": "weng_lin",
+    "parameters": [
+      {
+        "id": "Greedy",
+        "kind": "bot"
+      },
+      {
+        "id": "Gambler",
+        "kind": "bot"
+      },
+      {
+        "id": "Rusher",
+        "kind": "bot"
+      },
+      {
+        "id": "Defensive",
+        "kind": "bot"
+      },
+      {
+        "id": "Clearer",
+        "kind": "bot"
+      },
+      {
+        "id": "Mimic",
+        "kind": "bot"
+      },
+      {
+        "id": "Saboteur",
+        "kind": "bot"
+      },
+      {
+        "id": "Survivor",
+        "kind": "bot"
+      },
+      {
+        "id": "Statistician",
+        "kind": "bot"
+      }
+    ],
+    "anchor": 0
+  },
+  "fit": {
+    "estimates": [
+      {
+        "id": "Greedy",
+        "kind": "bot",
+        "latent": 25.0,
+        "standard_error": 0.0,
+        "interval_95": [
+          25.0,
+          25.0
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Gambler",
+        "kind": "bot",
+        "latent": 14.263587588771063,
+        "standard_error": 0.04085981949391514,
+        "interval_95": [
+          14.18350234256299,
+          14.343672834979136
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Rusher",
+        "kind": "bot",
+        "latent": 15.074427119020534,
+        "standard_error": 0.03967858026605213,
+        "interval_95": [
+          14.996657101699071,
+          15.152197136341996
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Defensive",
+        "kind": "bot",
+        "latent": 25.039040662349386,
+        "standard_error": 0.03446244381460516,
+        "interval_95": [
+          24.97149427247276,
+          25.10658705222601
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Clearer",
+        "kind": "bot",
+        "latent": 22.560026595369465,
+        "standard_error": 0.03455481620352441,
+        "interval_95": [
+          22.492299155610556,
+          22.627754035128373
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Mimic",
+        "kind": "bot",
+        "latent": 25.383061296788977,
+        "standard_error": 0.034489452593539936,
+        "interval_95": [
+          25.315461969705638,
+          25.450660623872317
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Saboteur",
+        "kind": "bot",
+        "latent": 25.711798218653435,
+        "standard_error": 0.034470151964657934,
+        "interval_95": [
+          25.644236720802706,
+          25.779359716504164
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Survivor",
+        "kind": "bot",
+        "latent": 25.085862072623144,
+        "standard_error": 0.0344595341577,
+        "interval_95": [
+          25.018321385674053,
+          25.153402759572234
+        ],
+        "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Statistician",
+        "kind": "bot",
+        "latent": 28.17244733200044,
+        "standard_error": 0.0353056147024301,
+        "interval_95": [
+          28.103248327183678,
+          28.241646336817205
+        ],
+        "fixed_uncertainty": 0.5
+      }
+    ],
+    "iterations": 6,
+    "penalized_log_likelihood": -610992.1674234365
+  },
+  "excluded_strategies": [
+    "Random"
+  ],
+  "win_rates": [
+    {
+      "parameter_id": "Greedy",
+      "games": 4999,
+      "wins": 1231.6666666666667
+    },
+    {
+      "parameter_id": "Random",
+      "games": 5099,
+      "wins": 40.5
+    },
+    {
+      "parameter_id": "Gambler",
+      "games": 5022,
+      "wins": 285.0
+    },
+    {
+      "parameter_id": "Rusher",
+      "games": 5049,
+      "wins": 479.16666666666663
+    },
+    {
+      "parameter_id": "Defensive",
+      "games": 4965,
+      "wins": 1212.666666666667
+    },
+    {
+      "parameter_id": "Clearer",
+      "games": 4972,
+      "wins": 827.0
+    },
+    {
+      "parameter_id": "Mimic",
+      "games": 5008,
+      "wins": 1196.0
+    },
+    {
+      "parameter_id": "Saboteur",
+      "games": 5023,
+      "wins": 1410.6666666666667
+    },
+    {
+      "parameter_id": "Survivor",
+      "games": 5039,
+      "wins": 1262.0
+    },
+    {
+      "parameter_id": "Statistician",
+      "games": 5010,
+      "wins": 2055.333333333333
+    }
+  ],
+  "acceptance": {
+    "held_out_cells": [
+      {
+        "id": "Greedy",
+        "games": 908,
+        "observed": 0.573478876086517,
+        "predicted": 0.5823657255634012
+      },
+      {
+        "id": "Gambler",
+        "games": 848,
+        "observed": 0.17264526956156911,
+        "predicted": 0.17825460559615197
+      },
+      {
+        "id": "Rusher",
+        "games": 898,
+        "observed": 0.20233029381965553,
+        "predicted": 0.20019247030269308
+      },
+      {
+        "id": "Defensive",
+        "games": 832,
+        "observed": 0.6054696012203095,
+        "predicted": 0.5849788101521181
+      },
+      {
+        "id": "Clearer",
+        "games": 851,
+        "observed": 0.4677055566946894,
+        "predicted": 0.4773204266055219
+      },
+      {
+        "id": "Mimic",
+        "games": 851,
+        "observed": 0.5857853742968412,
+        "predicted": 0.5992000789665043
+      },
+      {
+        "id": "Saboteur",
+        "games": 858,
+        "observed": 0.6120707382274316,
+        "predicted": 0.609405099520589
+      },
+      {
+        "id": "Survivor",
+        "games": 805,
+        "observed": 0.5791592128801432,
+        "predicted": 0.5783998773700072
+      },
+      {
+        "id": "Statistician",
+        "games": 871,
+        "observed": 0.7198820556023589,
+        "predicted": 0.7075281621574366
+      }
+    ],
+    "held_out_log_loss": 0.5662174591713923,
+    "equal_strength_log_loss": 0.6931471805599453,
+    "probe": {
+      "parameter_id": "Statistician",
+      "games": 400,
+      "final_display": 1606.6932818050511,
+      "fitted_display": 1626.8978932800176,
+      "final_rd": 30.924617533948005
+    },
+    "synthetic_recovery": [
+      {
+        "parameter_id": "Greedy",
+        "truth": 25.0,
+        "fitted": 25.0,
+        "standard_error": 0.0
+      },
+      {
+        "parameter_id": "Gambler",
+        "truth": 14.263587588771063,
+        "fitted": 14.404305786745008,
+        "standard_error": 0.12945761844453932
+      },
+      {
+        "parameter_id": "Rusher",
+        "truth": 15.074427119020534,
+        "fitted": 15.135772775295175,
+        "standard_error": 0.12551597925455638
+      },
+      {
+        "parameter_id": "Defensive",
+        "truth": 25.039040662349386,
+        "fitted": 25.019964597444524,
+        "standard_error": 0.10859731577829303
+      },
+      {
+        "parameter_id": "Clearer",
+        "truth": 22.560026595369465,
+        "fitted": 22.604142219502894,
+        "standard_error": 0.10853982564608101
+      },
+      {
+        "parameter_id": "Mimic",
+        "truth": 25.383061296788977,
+        "fitted": 25.525908057269962,
+        "standard_error": 0.1084105424770717
+      },
+      {
+        "parameter_id": "Saboteur",
+        "truth": 25.711798218653435,
+        "fitted": 25.874995431523203,
+        "standard_error": 0.10886872978202802
+      },
+      {
+        "parameter_id": "Survivor",
+        "truth": 25.085862072623144,
+        "fitted": 25.2562992795266,
+        "standard_error": 0.10851751685270919
+      },
+      {
+        "parameter_id": "Statistician",
+        "truth": 28.17244733200044,
+        "fitted": 28.283457183488768,
+        "standard_error": 0.1118794546766153
+      }
+    ],
+    "golden_games": 500,
+    "golden_sha256": "e8040005dbf90d6622e17966aa012643ef0e622847876e79493e6ad6c0f755ef",
+    "repeated_golden_sha256": "e8040005dbf90d6622e17966aa012643ef0e622847876e79493e6ad6c0f755ef",
+    "seed_spreads": [
+      {
+        "parameter_id": "Greedy",
+        "estimates": [
+          25.0,
+          25.0,
+          25.0,
+          25.0,
+          25.0
+        ]
+      },
+      {
+        "parameter_id": "Gambler",
+        "estimates": [
+          14.068353701290896,
+          14.172634086608104,
+          14.34822904324176,
+          14.338211815661419,
+          14.37955748594112
+        ]
+      },
+      {
+        "parameter_id": "Rusher",
+        "estimates": [
+          15.34401061972323,
+          15.135271754047071,
+          15.200193791231882,
+          14.824784494369384,
+          14.855593028996967
+        ]
+      },
+      {
+        "parameter_id": "Defensive",
+        "estimates": [
+          25.0691559019097,
+          25.113421827369447,
+          24.991834810359535,
+          25.147302662331057,
+          24.870760831217382
+        ]
+      },
+      {
+        "parameter_id": "Clearer",
+        "estimates": [
+          22.668767161536206,
+          22.381418739841077,
+          22.632448417916166,
+          22.639952920870225,
+          22.475154370054923
+        ]
+      },
+      {
+        "parameter_id": "Mimic",
+        "estimates": [
+          25.61165738956971,
+          25.265825844989315,
+          25.636289618050785,
+          25.219531673698473,
+          25.188349122498824
+        ]
+      },
+      {
+        "parameter_id": "Saboteur",
+        "estimates": [
+          25.704564964218303,
+          25.773006821484415,
+          25.84134673942247,
+          25.6739012030589,
+          25.567289810889537
+        ]
+      },
+      {
+        "parameter_id": "Survivor",
+        "estimates": [
+          25.268492110309726,
+          25.185322812576644,
+          25.111067769264825,
+          24.843307036112535,
+          25.019821914344572
+        ]
+      },
+      {
+        "parameter_id": "Statistician",
+        "estimates": [
+          28.120136332610862,
+          28.06375334209275,
+          28.443759632930032,
+          28.25915512717435,
+          27.985069666096813
+        ]
+      }
+    ]
+  }
+}

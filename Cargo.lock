@@ -1043,6 +1043,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-ratings"
+version = "0.1.0"
+source = "git+https://github.com/dantebarbieri/game-accounts?rev=6194a7ba1f4d4a6a951710d1d68f4920ecfd5de4#6194a7ba1f4d4a6a951710d1d68f4920ecfd5de4"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "skillratings",
+ "thiserror",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2644,6 +2656,25 @@ dependencies = [
  "num-traits",
  "thiserror",
  "time",
+]
+
+[[package]]
+name = "skillratings"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c75de08172202434c042e1054be14b05e57687f0a9ab8753f392d6501734f12a"
+
+[[package]]
+name = "skyjo-calibrate"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "game-ratings",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skyjo-core",
 ]
 
 [[package]]
