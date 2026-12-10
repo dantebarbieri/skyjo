@@ -49,6 +49,7 @@ fn paused_check(persistence: &Persistence) -> Result<(), ServerError> {
 fn persist_error(e: crate::persistence::PersistenceError, fallback: &str) -> ServerError {
     match e {
         crate::persistence::PersistenceError::Paused(p) => ServerError::Paused(p.retry_after_ms),
+        crate::persistence::PersistenceError::Draining => ServerError::Draining,
         _ => ServerError::InternalError(fallback.to_string()),
     }
 }

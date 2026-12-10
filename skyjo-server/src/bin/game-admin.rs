@@ -1,16 +1,24 @@
-//! `game-admin quiesce [--ttl SECS] | release | status`
+//! `game-admin quiesce [--ttl SECS] | release | status | drain on|off`
 //!
 //! Talks to the server's container-local admin listener (default
 //! 127.0.0.1:9090, override with `GAME_ADMIN_ADDR`). Run it inside the
 //! container, e.g. `docker exec skyjo game-admin quiesce --ttl 60`.
 //! Exits non-zero when the server doesn't answer 2xx.
+//!
+//! `check-compat` and `export-replays <dir>` (design §8.5) run offline in a
+//! candidate image against the live store, opened read-only via
+//! `DATABASE_URL`. `check-compat` prints a JSON report and exits 1 if any
+//! active game can't be resumed by this build; `export-replays` writes every
+//! stored replay bundle (plus one built now for each finished game missing
+//! one) and exits 1 if any bundle couldn't be built. Both exit 2 on errors.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str = "usage: game-admin quiesce [--ttl SECS] | release | status";
+const USAGE: &str = "usage: game-admin quiesce [--ttl SECS] | release | status | drain on|off
+       game-admin check-compat | export-replays <dir>   (offline; need DATABASE_URL)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,6 +42,15 @@ fn main() -> ExitCode {
         }
         Some("release") => ("POST", "/admin/release", String::new()),
         Some("status") => ("GET", "/admin/status", String::new()),
+        Some("drain") => match args.get(1).map(String::as_str) {
+            Some("on") => ("POST", "/admin/drain", "{\"on\":true}".to_string()),
+            Some("off") => ("POST", "/admin/drain", "{\"on\":false}".to_string()),
+            _ => {
+                eprintln!("drain needs on or off\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        },
+        Some(cmd @ ("check-compat" | "export-replays")) => return offline(cmd, &args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -56,6 +73,70 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn offline(cmd: &str, rest: &[String]) -> ExitCode {
+    let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        eprintln!("game-admin {cmd}: DATABASE_URL is not set");
+        return ExitCode::from(2);
+    };
+    let dir = match (cmd, rest.first()) {
+        ("export-replays", Some(dir)) => Some(std::path::PathBuf::from(dir)),
+        ("export-replays", None) => {
+            eprintln!("export-replays needs a directory\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        _ => None,
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("game-admin: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    runtime.block_on(async move {
+        use skyjo_server::admin;
+        let store =
+            match skyjo_server::persistence::Persistence::connect_read_only(&database_url).await {
+                Ok(store) => store,
+                Err(e) => {
+                    eprintln!("game-admin {cmd}: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+        let (json, ok) = match dir {
+            None => match admin::check_compat(&store).await {
+                Ok(report) => (
+                    serde_json::to_string_pretty(&report),
+                    report.is_compatible(),
+                ),
+                Err(e) => {
+                    eprintln!("game-admin {cmd}: {e}");
+                    return ExitCode::from(2);
+                }
+            },
+            Some(dir) => match admin::export_replays(&store, &dir).await {
+                Ok(report) => (
+                    serde_json::to_string_pretty(&report),
+                    report.failed.is_empty(),
+                ),
+                Err(e) => {
+                    eprintln!("game-admin {cmd}: {e}");
+                    return ExitCode::from(2);
+                }
+            },
+        };
+        println!("{}", json.unwrap_or_default());
+        if ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    })
 }
 
 fn request(addr: &str, method: &str, path: &str, body: &str) -> std::io::Result<(u16, String)> {

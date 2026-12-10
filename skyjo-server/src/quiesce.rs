@@ -286,8 +286,26 @@ async fn post_release(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
-async fn get_status(State(state): State<AppState>) -> Json<QuiesceStatus> {
-    Json(state.persistence.gate().status())
+async fn get_status(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let status = state.persistence.gate().status();
+    Json(serde_json::json!({
+        "quiesced": status.quiesced,
+        "remaining_ms": status.remaining_ms,
+        "draining": state.persistence.is_draining(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct DrainRequest {
+    pub on: bool,
+}
+
+/// `game-admin drain on|off` (design §8.5 step 7): stop or resume starting new
+/// games. Games in progress are unaffected.
+async fn post_drain(State(state): State<AppState>, Json(req): Json<DrainRequest>) -> Response {
+    state.persistence.set_draining(req.on);
+    tracing::warn!(draining = req.on, "Drain changed");
+    Json(serde_json::json!({ "draining": req.on })).into_response()
 }
 
 /// Routes for the container-local admin listener (bind it to 127.0.0.1 only).
@@ -295,6 +313,7 @@ pub fn admin_router(state: AppState) -> Router {
     Router::new()
         .route("/admin/quiesce", post(post_quiesce))
         .route("/admin/release", post(post_release))
+        .route("/admin/drain", post(post_drain))
         .route("/admin/status", get(get_status))
         .with_state(state)
 }
