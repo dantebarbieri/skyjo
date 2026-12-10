@@ -3,6 +3,27 @@ use serde::{Deserialize, Serialize};
 use crate::card::CardValue;
 use crate::strategy::DeckDrawAction;
 
+/// How bot decisions drew randomness when a game was played.
+///
+/// `Legacy` games (simulator runs and every history recorded before the RNG
+/// split) shared one RNG between dealing and strategies, so their bot moves can
+/// only be reproduced by re-running the exact same call sequence. `PerDecision`
+/// games derive a fresh strategy RNG for every decision, so the gameplay RNG
+/// (deals and reshuffles) depends only on the seed and the logged actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RngMode {
+    #[default]
+    Legacy,
+    PerDecision,
+}
+
+impl RngMode {
+    pub fn is_legacy(&self) -> bool {
+        matches!(self, RngMode::Legacy)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameHistory {
     pub seed: u64,
@@ -12,6 +33,9 @@ pub struct GameHistory {
     pub rounds: Vec<RoundHistory>,
     pub final_scores: Vec<i32>,
     pub winners: Vec<usize>,
+    /// Omitted for legacy histories so their serialized form is unchanged.
+    #[serde(default, skip_serializing_if = "RngMode::is_legacy")]
+    pub rng_mode: RngMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

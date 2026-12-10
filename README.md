@@ -49,6 +49,13 @@ and after an upgrade, and keep the golden-history tests passing. The rand 0.10
 migration was compared against 1,500 pre-upgrade games covering 2-8 players and all
 11 strategies, with byte-identical histories.
 
+Interactive games (local play and the server) draw each bot decision's randomness
+from a fresh RNG seeded by the game seed and action count (`RngMode::PerDecision`,
+`RULES_REV` 2), so a game rebuilt from its action log continues identically.
+Batch simulations and older saved histories use `RngMode::Legacy`, one shared
+stream, and replay exactly as before. Online games commit every action to
+Postgres before broadcasting it and resume after a server restart.
+
 ## Getting Started
 
 ### Docker (recommended)

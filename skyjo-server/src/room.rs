@@ -16,6 +16,7 @@ use crate::error::ServerError;
 use crate::messages::{
     LobbyPlayer, PlayerSlotType, RoomLobbyState, ServerMessage, StateDelta, compute_delta,
 };
+use crate::resume::{GameRoomConfig, LoggedAction, ResumeError, SeatRecord};
 use crate::session::SessionToken;
 
 /// Room lifecycle state.
@@ -113,6 +114,12 @@ pub struct Room {
     /// Per-player ready state for round continuation.
     /// Populated when the game enters `RoundOver` state; bots are auto-ready.
     pub round_ready: Vec<bool>,
+    /// Every action applied to the current game, in order (see [`crate::resume`]).
+    pub action_log: Vec<LoggedAction>,
+    /// How many `action_log` entries are committed to the database.
+    pub committed_actions: usize,
+    /// Seats and configuration captured at game start, stored with the log.
+    pub game_record: Option<(Vec<SeatRecord>, GameRoomConfig)>,
 }
 
 /// Validate and sanitize a player name.
@@ -205,6 +212,9 @@ impl Room {
             game_id: None,
             game_seed: None,
             round_ready: Vec::new(),
+            action_log: Vec::new(),
+            committed_actions: 0,
+            game_record: None,
         }
     }
 
@@ -437,6 +447,7 @@ impl Room {
             (current, action, delta)
         };
 
+        self.record_action(Some(current), action.clone());
         self.touch();
         self.check_game_over();
         self.reset_turn_start();
@@ -587,17 +598,63 @@ impl Room {
         let player_names: Vec<String> = self.players.iter().map(|p| p.name.clone()).collect();
         let seed: u64 = rand::rng().random::<u64>() & (i64::MAX as u64);
 
-        let game = InteractiveGame::new(rules, self.num_players, player_names, seed)
+        let game = InteractiveGame::new(rules, self.num_players, player_names.clone(), seed)
             .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
+
+        let seats = self
+            .players
+            .iter()
+            .enumerate()
+            .map(|(seat, p)| SeatRecord {
+                seat,
+                name: p.name.clone(),
+                slot_type: p.slot_type.clone(),
+                was_human: p.was_human,
+                user_id: p.user_id,
+                token_hash: p
+                    .session_token
+                    .as_ref()
+                    .map(|t| crate::resume::token_hash(t.as_str())),
+            })
+            .collect();
+        let config = GameRoomConfig {
+            seed,
+            rules_name: self.rules_name.clone(),
+            num_players: self.num_players,
+            creator: self.creator,
+            player_names,
+            turn_timer_secs: self.turn_timer_secs,
+            disconnect_bot_timeout_secs: self.disconnect_bot_timeout_secs,
+            banned_ips: self.banned_ips.clone(),
+            genetic_genome: self.genetic_genome.clone(),
+            genetic_games_trained: self.genetic_games_trained,
+            genetic_generation: self.genetic_generation,
+        };
 
         self.game = Some(game);
         self.game_id = Some(uuid::Uuid::new_v4());
         self.game_seed = Some(seed);
+        self.game_record = Some((seats, config));
+        self.action_log.clear();
+        self.committed_actions = 0;
         self.round_ready.clear();
         self.transition(RoomPhase::InGame)?;
         self.reset_turn_start();
 
         Ok(())
+    }
+
+    /// Undo `start_game` when the game could not be registered durably.
+    pub fn abort_start(&mut self) {
+        self.game = None;
+        self.game_id = None;
+        self.game_seed = None;
+        self.game_record = None;
+        self.action_log.clear();
+        self.committed_actions = 0;
+        self.round_ready.clear();
+        self.turn_start = None;
+        self.phase = RoomPhase::Lobby;
     }
 
     /// Apply a player action and return the computed delta.
@@ -621,13 +678,14 @@ impl Room {
 
             let before = game.get_player_state(player_index);
 
-            game.apply_action(action)
+            game.apply_action(action.clone())
                 .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
 
             let after = game.get_player_state(player_index);
             compute_delta(&before, &after)
         };
 
+        self.record_action(Some(player_index), action);
         self.touch();
         self.check_game_over();
         self.reset_turn_start();
@@ -669,6 +727,7 @@ impl Room {
             (current, action, delta)
         };
 
+        self.record_action(Some(current), action.clone());
         self.touch();
         self.check_game_over();
         self.reset_turn_start();
@@ -699,10 +758,142 @@ impl Room {
         let game = self.game.as_mut().ok_or(ServerError::NotInGame)?;
         game.apply_action(PlayerAction::ContinueToNextRound)
             .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
+        self.record_action(None, PlayerAction::ContinueToNextRound);
         self.round_ready.clear();
         self.touch();
         self.reset_turn_start();
         Ok(())
+    }
+
+    /// Append an applied action to the in-memory log with its state hash.
+    fn record_action(&mut self, actor_seat: Option<usize>, action: PlayerAction) {
+        if let Some(game) = &self.game {
+            let idx = self.action_log.len() as u64;
+            self.action_log.push(LoggedAction {
+                idx,
+                actor_seat,
+                action,
+                state_hash: crate::resume::state_hash(game),
+            });
+        }
+    }
+
+    /// Actions applied in memory but not yet committed to the database.
+    pub fn uncommitted_actions(&self) -> &[LoggedAction] {
+        &self.action_log[self.committed_actions.min(self.action_log.len())..]
+    }
+
+    /// Mark every logged action as committed.
+    pub fn mark_committed(&mut self) {
+        self.committed_actions = self.action_log.len();
+    }
+
+    /// Undo actions that failed to commit by rebuilding the game from the
+    /// committed prefix of the log. Nothing about them has been broadcast.
+    pub fn rollback_uncommitted(&mut self) -> Result<(), ResumeError> {
+        if self.committed_actions >= self.action_log.len() {
+            return Ok(());
+        }
+        let (_, config) = self
+            .game_record
+            .as_ref()
+            .ok_or_else(|| ResumeError::BadLog("no game record".into()))?;
+        self.action_log.truncate(self.committed_actions);
+        let game = crate::resume::rebuild_game(config, skyjo_core::RULES_REV, &self.action_log)?;
+        let round_over = matches!(
+            game.get_action_needed(),
+            skyjo_core::ActionNeeded::RoundOver { .. }
+        );
+        self.game = Some(game);
+        if self.phase == RoomPhase::GameOver {
+            self.phase = RoomPhase::InGame;
+            self.last_winners.clear();
+        }
+        if round_over {
+            if self.round_ready.len() != self.num_players {
+                self.init_round_ready();
+            }
+        } else {
+            self.round_ready.clear();
+        }
+        self.reset_turn_start();
+        Ok(())
+    }
+
+    /// Rebuild an in-progress room from its durable log after a restart.
+    ///
+    /// Every seat comes back disconnected. Human seats keep their slot so the
+    /// original session token (matched by hash) reconnects them.
+    pub fn from_active_game(record: &crate::resume::ActiveGameRoom) -> Result<Self, ResumeError> {
+        let game = crate::resume::rebuild_game(&record.config, record.rules_rev, &record.actions)?;
+        let config = &record.config;
+        if record.seats.len() != config.num_players {
+            return Err(ResumeError::BadLog(format!(
+                "{} seats for {} players",
+                record.seats.len(),
+                config.num_players
+            )));
+        }
+
+        let (broadcast_tx, _) = broadcast::channel(256);
+        let now = Instant::now();
+        let players = record
+            .seats
+            .iter()
+            .map(|s| {
+                let human = matches!(s.slot_type, PlayerSlotType::Human);
+                PlayerSlot {
+                    name: s.name.clone(),
+                    slot_type: s.slot_type.clone(),
+                    session_token: None,
+                    connected: false,
+                    ip: None,
+                    // Disconnect grace measures from the restart.
+                    disconnected_at: human.then_some(now),
+                    was_human: s.was_human,
+                    latency_ms: None,
+                    broadcast_lag_count: 0,
+                    user_id: s.user_id,
+                    ready: false,
+                }
+            })
+            .collect();
+
+        let mut room = Room {
+            code: record.room_code.clone(),
+            phase: RoomPhase::InGame,
+            num_players: config.num_players,
+            rules_name: config.rules_name.clone(),
+            creator: config.creator,
+            players,
+            game: Some(game),
+            last_activity: now,
+            broadcast_tx,
+            player_txs: vec![None; config.num_players],
+            banned_ips: config.banned_ips.clone(),
+            last_winners: Vec::new(),
+            turn_timer_secs: config.turn_timer_secs,
+            turn_start: None,
+            genetic_genome: config.genetic_genome.clone(),
+            genetic_games_trained: config.genetic_games_trained,
+            genetic_generation: config.genetic_generation,
+            disconnect_bot_timeout_secs: config.disconnect_bot_timeout_secs,
+            game_id: Some(record.local_ref),
+            game_seed: Some(config.seed),
+            round_ready: Vec::new(),
+            action_log: record.actions.clone(),
+            committed_actions: record.actions.len(),
+            game_record: Some((record.seats.clone(), config.clone())),
+        };
+        if matches!(
+            room.game.as_ref().map(|g| g.get_action_needed()),
+            Some(skyjo_core::ActionNeeded::RoundOver { .. })
+        ) {
+            room.init_round_ready();
+        }
+        // The realtime turn timer restarts in full for the current turn.
+        room.reset_turn_start();
+        Ok(room)
     }
 
     /// Reset for a new game (play again).
@@ -1128,6 +1319,9 @@ impl Room {
             game_id: None,
             game_seed: None,
             round_ready: Vec::new(),
+            action_log: Vec::new(),
+            committed_actions: 0,
+            game_record: None,
         }
     }
 
@@ -1358,7 +1552,7 @@ fn make_strategy(
     }
 }
 
-fn make_rules(name: &str) -> Result<Box<dyn Rules>, ServerError> {
+pub(crate) fn make_rules(name: &str) -> Result<Box<dyn Rules>, ServerError> {
     match name {
         "Standard" | "" => Ok(Box::new(StandardRules)),
         _ => Err(ServerError::InvalidRules(name.to_string())),

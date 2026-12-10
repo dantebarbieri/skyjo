@@ -109,19 +109,28 @@ async fn main() {
         jwt_secret,
     });
 
-    // Restore rooms from snapshots (best-effort crash recovery)
-    let mut restored_room_codes: Vec<String> = Vec::new();
+    // Resume in-progress games from their durable action logs first.
+    let resumed_rooms = skyjo_server::resume::resume_active_rooms(&app_state).await;
+    let mut restored_room_codes: Vec<String> =
+        resumed_rooms.iter().map(|(code, _)| code.clone()).collect();
+    if !resumed_rooms.is_empty() {
+        tracing::info!("Resumed {} in-progress game(s)", resumed_rooms.len());
+    }
+
+    // Restore remaining rooms (lobbies) from snapshots (best-effort crash recovery)
     {
         match persistence.load_all_room_snapshots().await {
             Ok(snapshots) => {
                 let count = snapshots.len();
                 for snapshot in snapshots {
                     let code = snapshot.code.clone();
-                    let room = skyjo_server::room::Room::from_snapshot(snapshot);
-                    let shared = Arc::new(tokio::sync::Mutex::new(room));
-                    app_state.lobby.rooms.insert(code.clone(), shared);
-                    tracing::info!(room = %code, "Restored room from snapshot");
-                    restored_room_codes.push(code.clone());
+                    if !restored_room_codes.contains(&code) {
+                        let room = skyjo_server::room::Room::from_snapshot(snapshot);
+                        let shared = Arc::new(tokio::sync::Mutex::new(room));
+                        app_state.lobby.rooms.insert(code.clone(), shared);
+                        tracing::info!(room = %code, "Restored room from snapshot");
+                        restored_room_codes.push(code.clone());
+                    }
                     // Clean up snapshot after restoration
                     if let Err(e) = persistence.delete_room_snapshot(&code).await {
                         tracing::warn!(room = %code, "Failed to delete snapshot: {e}");
@@ -161,6 +170,11 @@ async fn main() {
         }
     }
 
+    // Restart timers, bot turns and disconnect checks for resumed games.
+    for (_, room) in resumed_rooms {
+        skyjo_server::resume::restart_room_tasks(&app_state, room).await;
+    }
+
     // Spawn room cleanup + periodic snapshot task
     let cleanup_state = app_state.clone();
     let cleanup_persistence = persistence.clone();
@@ -180,6 +194,12 @@ async fn main() {
                     .await
                 {
                     tracing::error!(game_id = %game_id, "Failed to mark abandoned game: {e}");
+                }
+                if let Err(e) = cleanup_persistence
+                    .set_game_room_status(game_id, "abandoned")
+                    .await
+                {
+                    tracing::error!(game_id = %game_id, "Failed to mark game log abandoned: {e}");
                 }
             }
 
@@ -281,6 +301,7 @@ async fn main() {
             "/games/{id}/replay",
             get(skyjo_server::leaderboard::get_game_replay),
         )
+        .route("/replays/{local_ref}", get(skyjo_server::get_replay_bundle))
         .route("/genetic/model", get(genetic_model))
         .route("/genetic/status", get(skyjo_server::genetic_status))
         .route("/genetic/saved", get(genetic_saved_list))

@@ -6,6 +6,7 @@ pub mod lobby;
 pub mod messages;
 pub mod persistence;
 pub mod rate_limit;
+pub mod resume;
 pub mod room;
 pub mod session;
 pub mod ws;
@@ -225,6 +226,23 @@ pub async fn validate_session(
         .ok_or(ServerError::Unauthorized)?;
 
     Ok(Json(serde_json::json!({ "valid": true })))
+}
+
+/// Serve a finished game's replay bundle (JSON). Returns 404 while the game is
+/// still in progress: full histories are only available after a game ends.
+pub async fn get_replay_bundle(
+    State(state): State<AppState>,
+    Path(local_ref): Path<uuid::Uuid>,
+) -> Result<Response, ServerError> {
+    match state.persistence.load_replay_bundle(local_ref).await {
+        Ok(Some(json)) => Ok((
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            json,
+        )
+            .into_response()),
+        Ok(None) => Err(ServerError::GameNotFound),
+        Err(e) => Err(ServerError::InternalError(e.to_string())),
+    }
 }
 
 pub async fn genetic_status(State(state): State<AppState>) -> Json<genetic::TrainingStatus> {

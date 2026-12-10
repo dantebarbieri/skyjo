@@ -70,6 +70,7 @@ impl Game {
                 rounds: Vec::new(),
                 final_scores: Vec::new(),
                 winners: Vec::new(),
+                rng_mode: crate::history::RngMode::Legacy,
             },
             last_round_goer: None,
             max_turns_per_round: DEFAULT_MAX_TURNS_PER_ROUND,

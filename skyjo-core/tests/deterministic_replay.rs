@@ -52,11 +52,12 @@ fn seeded_histories_match_rand_09_baseline() {
         digest.update(b"\n");
 
         let players = 2 + case % 7;
-        let mut game = InteractiveGame::new(
+        let mut game = InteractiveGame::new_with_rng_mode(
             Box::new(StandardRules),
             players,
             (0..players).map(|p| format!("Player {p}")).collect(),
             seed,
+            RngMode::Legacy,
         )
         .unwrap();
         let mut steps = 0;

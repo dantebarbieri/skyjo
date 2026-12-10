@@ -16,6 +16,9 @@ pub struct Lobby {
     pub rooms: DashMap<String, SharedRoom>,
     /// Session token -> (room_code, player_index).
     pub sessions: DashMap<String, (String, usize)>,
+    /// Sessions of games resumed after a restart, keyed by the SHA-256 of the
+    /// token (raw tokens are never stored). Resolved lazily by `get_session`.
+    pub resumed_sessions: DashMap<String, (String, usize)>,
     /// Maximum concurrent rooms.
     pub max_rooms: usize,
 }
@@ -25,6 +28,7 @@ impl Lobby {
         Self {
             rooms: DashMap::new(),
             sessions: DashMap::new(),
+            resumed_sessions: DashMap::new(),
             max_rooms,
         }
     }
@@ -132,7 +136,20 @@ impl Lobby {
 
     /// Look up a session token to find the room and player index.
     pub fn get_session(&self, token: &str) -> Option<(String, usize)> {
-        self.sessions.get(token).map(|entry| entry.clone())
+        if let Some(entry) = self.sessions.get(token) {
+            return Some(entry.clone());
+        }
+        if self.resumed_sessions.is_empty() {
+            return None;
+        }
+        let hash = crate::resume::token_hash(token);
+        let found = self.resumed_sessions.get(&hash).map(|e| e.clone())?;
+        if !self.rooms.contains_key(&found.0) {
+            self.resumed_sessions.remove(&hash);
+            return None;
+        }
+        self.sessions.insert(token.to_string(), found.clone());
+        Some(found)
     }
 
     /// Get a room by code.
@@ -188,6 +205,8 @@ impl Lobby {
 
         for code in to_remove {
             self.rooms.remove(&code);
+            self.sessions.retain(|_, (c, _)| *c != code);
+            self.resumed_sessions.retain(|_, (c, _)| *c != code);
             tracing::info!("Cleaned up stale room: {code}");
         }
 

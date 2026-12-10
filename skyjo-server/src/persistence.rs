@@ -103,6 +103,10 @@ impl Persistence {
                 "005_fix_num_rounds",
                 include_str!("../../migrations/005_fix_num_rounds.sql"),
             ),
+            (
+                "006_resume",
+                include_str!("../../migrations/006_resume.sql"),
+            ),
         ];
 
         for &(name, sql) in migrations {
@@ -1447,6 +1451,7 @@ impl Persistence {
             rounds,
             final_scores,
             winners,
+            rng_mode: Default::default(),
         })
     }
 
@@ -1519,6 +1524,177 @@ impl Persistence {
             .into_iter()
             .map(|(game_id, score)| (game_id, score as i32))
             .collect())
+    }
+
+    // ── Durable action log (resume after restart) ──────────────────
+
+    /// Register a newly started game. Must commit before the start is broadcast.
+    pub async fn create_game_room(
+        &self,
+        local_ref: Uuid,
+        room_code: &str,
+        seats: &[crate::resume::SeatRecord],
+        config: &crate::resume::GameRoomConfig,
+    ) -> Result<(), PersistenceError> {
+        sqlx::query(
+            "INSERT INTO game_rooms (local_ref, room_code, seats, config, rules_rev, engine_build)
+             VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6)",
+        )
+        .bind(local_ref)
+        .bind(room_code)
+        .bind(serde_json::to_string(seats)?)
+        .bind(serde_json::to_string(config)?)
+        .bind(skyjo_core::RULES_REV as i32)
+        .bind(crate::resume::ENGINE_BUILD)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Append actions to a game's log in one transaction. When `finished_bundle`
+    /// is set, the same transaction stores the replay bundle and marks the game
+    /// finished.
+    pub async fn commit_game_actions(
+        &self,
+        local_ref: Uuid,
+        actions: &[crate::resume::LoggedAction],
+        finished_bundle: Option<&[u8]>,
+    ) -> Result<(), PersistenceError> {
+        let mut tx = self.pool.begin().await?;
+        for a in actions {
+            sqlx::query(
+                "INSERT INTO game_actions (local_ref, idx, actor_seat, action, state_hash)
+                 VALUES ($1, $2, $3, $4::jsonb, $5)",
+            )
+            .bind(local_ref)
+            .bind(a.idx as i32)
+            .bind(a.actor_seat.map(|s| s as i32))
+            .bind(serde_json::to_string(&a.action)?)
+            .bind(&a.state_hash)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if let Some(bundle) = finished_bundle {
+            sqlx::query(
+                "INSERT INTO game_replays (local_ref, replay_format, rules_rev, engine_build, bundle)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (local_ref) DO NOTHING",
+            )
+            .bind(local_ref)
+            .bind(crate::resume::REPLAY_FORMAT as i32)
+            .bind(skyjo_core::RULES_REV as i32)
+            .bind(crate::resume::ENGINE_BUILD)
+            .bind(bundle)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE game_rooms SET status = 'finished', updated_at = NOW() WHERE local_ref = $1",
+            )
+            .bind(local_ref)
+            .execute(&mut *tx)
+            .await?;
+        } else if !actions.is_empty() {
+            sqlx::query("UPDATE game_rooms SET updated_at = NOW() WHERE local_ref = $1")
+                .bind(local_ref)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Set a game room's status (`abandoned`, `unrecoverable`, ...). Only
+    /// `active` rooms change, so a finished game stays finished.
+    pub async fn set_game_room_status(
+        &self,
+        local_ref: Uuid,
+        status: &str,
+    ) -> Result<(), PersistenceError> {
+        sqlx::query(
+            "UPDATE game_rooms SET status = $2, updated_at = NOW()
+             WHERE local_ref = $1 AND status = 'active'",
+        )
+        .bind(local_ref)
+        .bind(status)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Load every `active` room with its full action log, oldest first.
+    ///
+    /// Rows that cannot be decoded are returned as errors keyed by `local_ref`
+    /// so the caller can mark them unrecoverable.
+    #[allow(clippy::type_complexity)]
+    pub async fn load_active_game_rooms(
+        &self,
+    ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
+        let rooms: Vec<(Uuid, String, String, String, i32, String)> = sqlx::query_as(
+            "SELECT local_ref, room_code, seats::text, config::text, rules_rev, engine_build
+             FROM game_rooms WHERE status = 'active' ORDER BY created_at",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut out = Vec::with_capacity(rooms.len());
+        for (local_ref, room_code, seats, config, rules_rev, engine_build) in rooms {
+            let rows: Vec<(i32, Option<i32>, String, Vec<u8>)> = sqlx::query_as(
+                "SELECT idx, actor_seat, action::text, state_hash FROM game_actions
+                 WHERE local_ref = $1 ORDER BY idx",
+            )
+            .bind(local_ref)
+            .fetch_all(&self.pool)
+            .await?;
+
+            let decoded = (|| -> Result<crate::resume::ActiveGameRoom, String> {
+                let seats = serde_json::from_str(&seats).map_err(|e| format!("seats: {e}"))?;
+                let config = serde_json::from_str(&config).map_err(|e| format!("config: {e}"))?;
+                let actions = rows
+                    .into_iter()
+                    .map(|(idx, actor_seat, action, state_hash)| {
+                        Ok(crate::resume::LoggedAction {
+                            idx: u64::try_from(idx).map_err(|_| format!("negative idx {idx}"))?,
+                            actor_seat: actor_seat.map(|s| s as usize),
+                            action: serde_json::from_str(&action)
+                                .map_err(|e| format!("action {idx}: {e}"))?,
+                            state_hash,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(crate::resume::ActiveGameRoom {
+                    local_ref,
+                    room_code,
+                    seats,
+                    config,
+                    rules_rev: rules_rev as u32,
+                    engine_build,
+                    actions,
+                })
+            })();
+            out.push(decoded.map_err(|e| (local_ref, e)));
+        }
+        Ok(out)
+    }
+
+    /// Load a finished game's replay bundle as JSON bytes. Returns `None` while
+    /// the game is still in progress (full histories are only served after a
+    /// game ends).
+    pub async fn load_replay_bundle(
+        &self,
+        local_ref: Uuid,
+    ) -> Result<Option<Vec<u8>>, PersistenceError> {
+        let row: Option<(Vec<u8>,)> = sqlx::query_as(
+            "SELECT r.bundle FROM game_replays r
+             JOIN game_rooms g ON g.local_ref = r.local_ref
+             WHERE r.local_ref = $1 AND g.status = 'finished'",
+        )
+        .bind(local_ref)
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some((bytes,)) => Ok(Some(crate::resume::decode_bundle_json(&bytes)?)),
+            None => Ok(None),
+        }
     }
 }
 
