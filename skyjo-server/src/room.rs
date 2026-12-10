@@ -2649,7 +2649,10 @@ mod tests {
                 "invalid bot name {name}"
             );
             // Bot account names are global across games on the accounts service.
-            assert!(name.ends_with("-SJ"), "bot name {name} lacks the -SJ suffix");
+            assert!(
+                name.ends_with("-SJ"),
+                "bot name {name} lacks the -SJ suffix"
+            );
             assert!(!bot["version"].as_str().unwrap().is_empty());
             assert!(!bot["description"].as_str().unwrap().is_empty());
             assert!(make_strategy(bot["strategy"].as_str().unwrap(), Some(&genome), 0).is_ok());
