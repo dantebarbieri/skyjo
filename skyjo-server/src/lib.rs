@@ -4,6 +4,7 @@ pub mod auth;
 pub mod error;
 pub mod genetic;
 pub mod leaderboard;
+pub mod legacy_sync;
 pub mod lobby;
 pub mod matchmaking;
 pub mod messages;

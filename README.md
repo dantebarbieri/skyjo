@@ -67,8 +67,10 @@ Deploy-gate commands (design §8.5):
 
 - `docker exec <old> game-admin drain on|off` stops (or resumes) new games on
   the running server; games in progress continue. Drain lives in memory, so a
-  new container starts with it off. It doesn't flip the accounts service's
-  `games.accepting_new`; set that accounts-side.
+  new container starts with it off. With shared accounts enabled it also sets
+  the accounts service's `games.accepting_new` (off while draining) and reports
+  the result as `accepting_new` in its JSON (an `error` object if that call
+  failed; `null` without accounts).
 - `docker run --rm -e DATABASE_URL=… <candidate> game-admin check-compat` opens
   the live store read-only and replays every active game with the candidate
   build. It prints a JSON report and exits 1 if any game has a different
@@ -102,6 +104,27 @@ When enabled:
   recorded in the accounts ledger as casual matches;
 - the legacy `/api/auth/*`, `/api/users/me/*` and `/api/admin/users*` endpoints
   answer 410 Gone, while `password_hash` is kept for the rollback window.
+
+#### Legacy account migration (§14)
+
+Existing Skyjo users move to shared accounts by claiming them with their old
+password on the accounts site. Skyjo's database is only ever written by Skyjo:
+
+1. Accounts side, after the scratch-restore gate (`scripts/restore-test.sh`)
+   passes: `accounts-admin legacy import-skyjo --database-url-env SKYJO_DATABASE_URL --restore-verified`
+   (a read-only `SELECT` of `users`).
+2. Skyjo side: `docker exec <container> game-admin legacy-sync`. It pages
+   `GET /internal/v1/legacy/skyjo/map` with the game credential and, in one
+   transaction, fills `legacy_account_map`, sets `game_players.account_id`
+   for those users' past seats, and copies moderator/admin levels into
+   `skyjo_roles`. It needs `DATABASE_URL` and the `ACCOUNTS_*` variables (both
+   already set in the server container), prints a JSON summary, and is
+   idempotent: rerun it after each import and periodically as users claim.
+   Mappings for users missing locally are skipped; a mapping that disagrees
+   with an existing row is reported as a conflict (exit 1), never overwritten.
+
+`users.password_hash` is never modified; it is dropped only after the 30-day
+rollback window.
 
 #### Matchmaking
 

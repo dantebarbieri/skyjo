@@ -11,6 +11,11 @@
 //! active game can't be resumed by this build; `export-replays` writes every
 //! stored replay bundle (plus one built now for each finished game missing
 //! one) and exits 1 if any bundle couldn't be built. Both exit 2 on errors.
+//!
+//! `legacy-sync` (design §14) pages the accounts service's legacy Skyjo
+//! map (needs `DATABASE_URL` plus the `ACCOUNTS_*` env) and fills
+//! `legacy_account_map`, `game_players.account_id` and `skyjo_roles`.
+//! Idempotent; prints a JSON summary. Exit 1 on conflicts, 2 on errors.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -18,7 +23,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 const USAGE: &str = "usage: game-admin quiesce [--ttl SECS] | release | status | drain on|off
-       game-admin check-compat | export-replays <dir>   (offline; need DATABASE_URL)";
+       game-admin check-compat | export-replays <dir>   (offline; need DATABASE_URL)
+       game-admin legacy-sync   (offline; needs DATABASE_URL and ACCOUNTS_*)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -51,6 +57,7 @@ fn main() -> ExitCode {
             }
         },
         Some(cmd @ ("check-compat" | "export-replays")) => return offline(cmd, &args[1..]),
+        Some("legacy-sync") => return legacy_sync(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -139,6 +146,81 @@ fn offline(cmd: &str, rest: &[String]) -> ExitCode {
     })
 }
 
+fn legacy_sync() -> ExitCode {
+    use game_accounts::client::{HttpTransport, Transport};
+    use skyjo_server::legacy_sync;
+    let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        eprintln!("game-admin legacy-sync: DATABASE_URL is not set");
+        return ExitCode::from(2);
+    };
+    let config = match skyjo_server::accounts::AccountsConfig::from_env() {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            eprintln!("game-admin legacy-sync: ACCOUNTS_INTERNAL_URL is not set");
+            return ExitCode::from(2);
+        }
+        Err(e) => {
+            eprintln!("game-admin legacy-sync: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("game-admin: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    runtime.block_on(async move {
+        let transport = match HttpTransport::new(&config.internal_url, config.credential.clone()) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("game-admin legacy-sync: accounts transport: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let mappings = match legacy_sync::fetch_all(|path| {
+            let transport = &transport;
+            async move { transport.request("GET", &path, None).await }
+        })
+        .await
+        {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("game-admin legacy-sync: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        // No migrations here: the running server owns the schema.
+        let pool = match sqlx::PgPool::connect(&database_url).await {
+            Ok(pool) => pool,
+            Err(e) => {
+                eprintln!("game-admin legacy-sync: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        match legacy_sync::apply(&pool, &mappings).await {
+            Ok(summary) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&summary).unwrap_or_default()
+                );
+                if summary.conflicts == 0 {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                }
+            }
+            Err(e) => {
+                eprintln!("game-admin legacy-sync: {e}");
+                ExitCode::from(2)
+            }
+        }
+    })
+}
 fn request(addr: &str, method: &str, path: &str, body: &str) -> std::io::Result<(u16, String)> {
     let mut stream = TcpStream::connect(addr)?;
     // Quiesce waits for in-flight commits, so allow more than a moment.
