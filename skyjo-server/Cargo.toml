@@ -27,7 +27,7 @@ argon2 = { version = "0.5", features = ["std"] }
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 sha2 = "0.11"
 # Shared accounts (inert unless ACCOUNTS_INTERNAL_URL is set). Pinned to the merge SHA.
-game-accounts = { git = "https://github.com/dantebarbieri/game-accounts", rev = "046033f3fc8c4b7a8640135770fc732cda00c2ff" }
+game-accounts = { git = "https://github.com/dantebarbieri/game-accounts", rev = "deec45230b7fbfb795e65ac9763e92f86c17e8ed" }
 # game-accounts' ledger transaction is a sqlx 0.8 `AnyConnection`; Skyjo's own
 # writes join that transaction through this alias so they commit atomically.
 sqlx08 = { package = "sqlx", version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "any", "postgres"] }
@@ -35,4 +35,4 @@ sqlx08 = { package = "sqlx", version = "0.8", default-features = false, features
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-game-accounts = { git = "https://github.com/dantebarbieri/game-accounts", rev = "046033f3fc8c4b7a8640135770fc732cda00c2ff", features = ["dev-fake"] }
+game-accounts = { git = "https://github.com/dantebarbieri/game-accounts", rev = "deec45230b7fbfb795e65ac9763e92f86c17e8ed", features = ["dev-fake"] }

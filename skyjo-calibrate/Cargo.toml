@@ -7,7 +7,7 @@ description = "Bot calibration harness for the skyjo:ffa rating pool (design §7
 [dependencies]
 skyjo-core = { path = "../skyjo-core" }
 # Same pin as skyjo-server's game-accounts, so both share one checkout.
-game-ratings = { git = "https://github.com/dantebarbieri/game-accounts", rev = "046033f3fc8c4b7a8640135770fc732cda00c2ff" }
+game-ratings = { git = "https://github.com/dantebarbieri/game-accounts", rev = "deec45230b7fbfb795e65ac9763e92f86c17e8ed" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

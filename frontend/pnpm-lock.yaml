@@ -613,7 +613,7 @@ packages:
     engines: {node: '>=18'}
 
   '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.1.0.tgz':
-    resolution: {integrity: sha512-NstL+UALtDCS8NvUF7BccTh01p6sxQrabG1OFGHFG2H7vaiQWRgWVvRNHOOsFo1M5IHOrXU5DSdOjRhrk4qVKQ==, tarball: file:vendor/danteb-accounts-client-0.1.0.tgz}
+    resolution: {integrity: sha512-9Daq0p3LCHfj3Q31AgQ4F2ZHw4OU7RA8T2TaX1Mr5UyvebM8z0OkOBD7ku6xF0/7qt4+rmbTNK9D+4onkwdz5g==, tarball: file:vendor/danteb-accounts-client-0.1.0.tgz}
     version: 0.1.0
 
   '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.1.0.tgz':
