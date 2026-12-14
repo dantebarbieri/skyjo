@@ -1022,8 +1022,8 @@ dependencies = [
 
 [[package]]
 name = "game-accounts"
-version = "0.1.0"
-source = "git+https://github.com/dantebarbieri/game-accounts?rev=deec45230b7fbfb795e65ac9763e92f86c17e8ed#deec45230b7fbfb795e65ac9763e92f86c17e8ed"
+version = "0.2.0"
+source = "git+https://github.com/dantebarbieri/game-accounts?rev=b476350b289518011e54afa4ba3f8cf28a8cd1a7#b476350b289518011e54afa4ba3f8cf28a8cd1a7"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1035,6 +1035,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx 0.8.6",
  "thiserror",
  "tokio",
@@ -1045,7 +1046,7 @@ dependencies = [
 [[package]]
 name = "game-ratings"
 version = "0.1.0"
-source = "git+https://github.com/dantebarbieri/game-accounts?rev=deec45230b7fbfb795e65ac9763e92f86c17e8ed#deec45230b7fbfb795e65ac9763e92f86c17e8ed"
+source = "git+https://github.com/dantebarbieri/game-accounts?rev=b476350b289518011e54afa4ba3f8cf28a8cd1a7#b476350b289518011e54afa4ba3f8cf28a8cd1a7"
 dependencies = [
  "serde",
  "serde_json",
@@ -2694,6 +2695,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "axum",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "dashmap",

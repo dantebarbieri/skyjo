@@ -19,6 +19,7 @@ import SettingsRoute from '@/routes/settings';
 import SetupRoute from '@/routes/setup';
 import LeaderboardRoute from '@/routes/leaderboard';
 import GameDetailRoute from '@/routes/game-detail';
+import ReplayRoute from '@/routes/replay';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
@@ -47,6 +48,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="settings" element={<SettingsRoute />} />
               <Route path="leaderboard" element={<LeaderboardRoute />} />
               <Route path="leaderboard/:gameId" element={<GameDetailRoute />} />
+              <Route path="replay/:id" element={<ReplayRoute />} />
             </Route>
           </Routes>
         </WasmProvider>

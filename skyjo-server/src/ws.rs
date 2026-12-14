@@ -1102,27 +1102,45 @@ pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Resul
         None
     };
 
-    let result = match (&bundle, room.ledger_open) {
-        (Some(bytes), true) => {
-            let final_scores = match room.game.as_ref().map(|g| g.get_action_needed()) {
-                Some(skyjo_core::ActionNeeded::GameOver { final_scores, .. }) => final_scores,
-                _ => Vec::new(),
-            };
-            persistence
-                .commit_game_actions_with_result(
-                    local_ref,
-                    &pending,
-                    bytes,
-                    &final_scores,
-                    room.action_log.len() as u64,
-                )
-                .await
+    let game_over = room.phase == crate::room::RoomPhase::GameOver;
+    let history = match (&room.game_record, persistence.accounts()) {
+        (Some((seats, _)), Some(_)) if game_over => {
+            crate::accounts::history_eligible(seats, room.action_log.iter().map(|a| a.actor_seat))
         }
-        _ => {
-            persistence
-                .commit_game_actions(local_ref, &pending, bundle.as_deref())
-                .await
-        }
+        _ => false,
+    };
+    let result = if (bundle.is_some() && room.ledger_open) || history {
+        let (final_scores, rounds) = match room.game.as_ref() {
+            Some(g) => match g.get_action_needed() {
+                skyjo_core::ActionNeeded::GameOver { final_scores, .. } => {
+                    (final_scores, g.build_history().rounds.len())
+                }
+                _ => (Vec::new(), 0),
+            },
+            None => (Vec::new(), 0),
+        };
+        persistence
+            .commit_game_actions_with_result(
+                local_ref,
+                &pending,
+                crate::persistence::FinalCommit {
+                    bundle: bundle.as_deref(),
+                    final_scores: &final_scores,
+                    rounds,
+                    moves: room.action_log.len() as u64,
+                    ledger: room.ledger_open,
+                    history: room
+                        .game_record
+                        .as_ref()
+                        .filter(|_| history)
+                        .map(|(s, c)| (s.as_slice(), c)),
+                },
+            )
+            .await
+    } else {
+        persistence
+            .commit_game_actions(local_ref, &pending, bundle.as_deref())
+            .await
     };
 
     match result {

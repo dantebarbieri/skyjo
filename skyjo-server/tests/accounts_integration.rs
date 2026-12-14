@@ -403,3 +403,381 @@ async fn revocation_closes_only_the_revoked_session() {
     };
     assert!(should_close(verifier, &player, Some(&suspended)));
 }
+
+// ── Game history (history.md) ──────────────────────────────────────
+
+use game_accounts::{HistoryEnd, HistorySeatKind, ScoreOrder, SeatEnd, SeatResult};
+
+fn guest_token(fake: &FakeAccounts, account: Uuid) -> String {
+    let now = unix_now();
+    fake.issuer.issue(&AccessClaims {
+        iss: fake.issuer.issuer.clone(),
+        sub: account,
+        sid: Uuid::new_v4(),
+        aud: GAME_ID.into(),
+        kind: AccountKind::Guest,
+        name: "Guest".into(),
+        flag: None,
+        iat: now,
+        exp: now + 600,
+        kv: 1,
+    })
+}
+
+/// A started 3-seat room: seat 0 `owner` (with `kind`), seat 1 an anonymous
+/// human, seat 2 a Greedy bot.
+async fn mixed_room(
+    lobby: &Lobby,
+    persistence: &Persistence,
+    owner: Option<(Uuid, AccountKind)>,
+) -> Arc<Mutex<Room>> {
+    let (code, _, _) = lobby
+        .create_room_as("Alice".into(), owner.as_ref().map(|o| o.0), 3, None, 0, 0)
+        .unwrap();
+    lobby.join_room_as(&code, "Bob".into(), None).await.unwrap();
+    let room = lobby.get_room(&code).unwrap();
+    {
+        let mut guard = room.lock().await;
+        if let Some((id, kind)) = owner {
+            guard.note_account_kind(id, kind);
+        }
+        guard.configure_slot(2, "Bot:Greedy").unwrap();
+        for p in guard.players.iter_mut() {
+            p.ready = true;
+        }
+        guard.start_game().unwrap();
+        register_game_start(&mut guard, persistence).await.unwrap();
+    }
+    room
+}
+
+async fn play_out(guard: &mut Room, persistence: &Persistence) {
+    while step(guard) {
+        commit_pending(guard, persistence).await.unwrap();
+    }
+    commit_pending(guard, persistence).await.unwrap();
+    assert_eq!(guard.phase, RoomPhase::GameOver);
+}
+
+async fn deliver(accounts: &Accounts) {
+    for _ in 0..8 {
+        accounts.client().deliver_once(unix_now()).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn finished_game_reports_history_with_every_seat_kind() {
+    let Some((persistence, accounts, fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let alice = Uuid::new_v4();
+    let room = mixed_room(&lobby, &persistence, Some((alice, AccountKind::Full))).await;
+    let mut guard = room.lock().await;
+    let game_id = guard.game_id.unwrap();
+    assert!(
+        !guard.ledger_open,
+        "an anonymous seat means no ledger match"
+    );
+    play_out(&mut guard, &persistence).await;
+    let ActionNeeded::GameOver { final_scores, .. } =
+        guard.game.as_ref().unwrap().get_action_needed()
+    else {
+        panic!("game over");
+    };
+    // Staged in the same transaction as the final commit.
+    assert!(
+        accounts
+            .client()
+            .store()
+            .history_report(game_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    deliver(&accounts).await;
+    let report = fake.history(game_id).expect("history delivered");
+    assert_eq!(report.end, HistoryEnd::Completed);
+    assert_eq!(report.score_order, Some(ScoreOrder::Asc));
+    assert!(!report.rated);
+    assert!(report.replay.available);
+    assert_eq!(report.rules_version, skyjo_core::RULES_REV.to_string());
+    assert_eq!(report.moves, guard.action_log.len() as u64);
+    let kinds: Vec<_> = report.seats.iter().map(|s| s.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            HistorySeatKind::Full,
+            HistorySeatKind::Anonymous,
+            HistorySeatKind::Bot
+        ]
+    );
+    assert_eq!(report.seats[0].account_id, Some(alice));
+    assert_eq!(report.seats[1].account_id, None);
+    assert_eq!(report.seats[2].bot.as_ref().unwrap().strategy, "Greedy");
+    assert!(report.seats[2].bot.as_ref().unwrap().difficulty.is_none());
+    let best = *final_scores.iter().min().unwrap();
+    let winners = final_scores.iter().filter(|&&s| s == best).count();
+    for seat in &report.seats {
+        let total = final_scores[seat.seat as usize];
+        assert_eq!(seat.score, Some(f64::from(total)));
+        assert_eq!(seat.scores["total"], f64::from(total));
+        let expected_place = 1 + final_scores.iter().filter(|&&s| s < total).count();
+        assert_eq!(seat.place, Some(expected_place as u16));
+        assert_eq!(seat.end, SeatEnd::Completed);
+        let expected = match (total == best, winners) {
+            (true, 1) => SeatResult::Win,
+            (true, _) => SeatResult::Draw,
+            _ => SeatResult::Loss,
+        };
+        assert_eq!(seat.result, expected);
+    }
+}
+
+#[tokio::test]
+async fn forfeit_is_reported_as_forfeit_and_opponent_forfeit() {
+    let Some((persistence, accounts, fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let room = started_room(&lobby, &persistence, Some(Uuid::new_v4())).await;
+    let mut guard = room.lock().await;
+    let game_id = guard.game_id.unwrap();
+    // A human action first, then seat 0 forfeits and the bot takes over.
+    while guard.game.as_ref().unwrap().current_player_index() != Some(0) {
+        step(&mut guard);
+    }
+    step(&mut guard);
+    commit_pending(&mut guard, &persistence).await.unwrap();
+    persistence
+        .record_forfeit(game_id, 0, unix_now())
+        .await
+        .unwrap();
+    guard.convert_seat_to_bot(0, skyjo_server::room::RATED_TAKEOVER_STRATEGY);
+    play_out(&mut guard, &persistence).await;
+    deliver(&accounts).await;
+    let report = fake.history(game_id).expect("history delivered");
+    assert_eq!(report.end, HistoryEnd::Completed);
+    assert_eq!(report.seats[0].end, SeatEnd::Forfeit);
+    assert_eq!(report.seats[0].result, SeatResult::Loss);
+    assert_eq!(report.seats[0].place, Some(3));
+    assert_eq!(report.seats[0].kind, HistorySeatKind::Full);
+    assert!(
+        report.seats[1..]
+            .iter()
+            .all(|s| s.end == SeatEnd::OpponentForfeit)
+    );
+}
+
+#[tokio::test]
+async fn abandoned_game_reports_no_result() {
+    let Some((persistence, accounts, fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let room = mixed_room(
+        &lobby,
+        &persistence,
+        Some((Uuid::new_v4(), AccountKind::Full)),
+    )
+    .await;
+    let game_id = {
+        let mut guard = room.lock().await;
+        for _ in 0..12 {
+            step(&mut guard);
+            commit_pending(&mut guard, &persistence).await.unwrap();
+        }
+        guard.game_id.unwrap()
+    };
+    persistence
+        .set_game_room_status(game_id, "abandoned")
+        .await
+        .unwrap();
+    persistence.report_abandoned_history(game_id).await;
+    deliver(&accounts).await;
+    let report = fake.history(game_id).expect("history delivered");
+    assert_eq!(report.end, HistoryEnd::Abandoned);
+    assert!(!report.replay.available);
+    for seat in &report.seats {
+        assert_eq!(seat.result, SeatResult::None);
+        assert_eq!(seat.end, SeatEnd::Abandoned);
+        assert_eq!(seat.place, None);
+    }
+}
+
+#[tokio::test]
+async fn guest_only_and_logged_out_games_are_not_reported() {
+    let Some((persistence, accounts, fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let guest = mixed_room(
+        &lobby,
+        &persistence,
+        Some((Uuid::new_v4(), AccountKind::Guest)),
+    )
+    .await;
+    let anon = mixed_room(&lobby, &persistence, None).await;
+    let mut ids = Vec::new();
+    for room in [guest, anon] {
+        let mut guard = room.lock().await;
+        play_out(&mut guard, &persistence).await;
+        ids.push(guard.game_id.unwrap());
+    }
+    deliver(&accounts).await;
+    for id in ids {
+        assert!(fake.history(id).is_none());
+        assert!(
+            accounts
+                .client()
+                .store()
+                .history_report(id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
+async fn failed_final_commit_stages_no_history() {
+    let Some((persistence, accounts, _fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let room = mixed_room(
+        &lobby,
+        &persistence,
+        Some((Uuid::new_v4(), AccountKind::Full)),
+    )
+    .await;
+    let mut guard = room.lock().await;
+    let game_id = guard.game_id.unwrap();
+    // Stop before the final commit.
+    while step(&mut guard) && guard.phase != RoomPhase::GameOver {
+        commit_pending(&mut guard, &persistence).await.unwrap();
+    }
+    assert_eq!(guard.phase, RoomPhase::GameOver);
+    // Re-sending an already committed action violates the log's key, so
+    // the whole final transaction (history included) rolls back.
+    let (seats, config) = guard.game_record.clone().unwrap();
+    let dup = vec![guard.action_log[0].clone()];
+    let result = persistence
+        .commit_game_actions_with_result(
+            game_id,
+            &dup,
+            skyjo_server::persistence::FinalCommit {
+                bundle: None,
+                final_scores: &[1, 2, 3],
+                rounds: 1,
+                moves: 1,
+                ledger: false,
+                history: Some((&seats, &config)),
+            },
+        )
+        .await;
+    assert!(result.is_err());
+    assert!(
+        accounts
+            .client()
+            .store()
+            .history_report(game_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // The real final commit then stages it.
+    commit_pending(&mut guard, &persistence).await.unwrap();
+    assert!(
+        accounts
+            .client()
+            .store()
+            .history_report(game_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+// ── Replay access ──────────────────────────────────────────────────
+
+async fn replay_status(
+    persistence: &Persistence,
+    local_ref: Uuid,
+    bearer: Option<&str>,
+) -> axum::http::StatusCode {
+    use tower::ServiceExt;
+    let state = Arc::new(skyjo_server::AppStateInner {
+        lobby: Lobby::new(10),
+        genetic: Arc::new(Mutex::new(
+            skyjo_server::genetic::GeneticTrainingState::load_or_new(
+                std::env::temp_dir().join("skyjo_history_test_model.json"),
+            ),
+        )),
+        persistence: persistence.clone(),
+        rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
+        jwt_secret: "test-secret".to_string(),
+    });
+    let router = axum::Router::new()
+        .route(
+            "/api/replays/{local_ref}",
+            axum::routing::get(skyjo_server::get_replay_bundle),
+        )
+        .with_state(state);
+    let mut req = axum::http::Request::builder().uri(format!("/api/replays/{local_ref}"));
+    if let Some(token) = bearer {
+        req = req.header("Authorization", format!("Bearer {token}"));
+    }
+    router
+        .oneshot(req.body(axum::body::Body::empty()).unwrap())
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn replay_requires_a_seated_account() {
+    use axum::http::StatusCode;
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let alice = Uuid::new_v4();
+    let room = mixed_room(&lobby, &persistence, Some((alice, AccountKind::Full))).await;
+    let mut guard = room.lock().await;
+    let game_id = guard.game_id.unwrap();
+    let alice_token = token(&fake, alice, Uuid::new_v4());
+    step(&mut guard);
+    commit_pending(&mut guard, &persistence).await.unwrap();
+    assert_eq!(
+        replay_status(&persistence, game_id, Some(&alice_token)).await,
+        StatusCode::NOT_FOUND,
+        "live game"
+    );
+    play_out(&mut guard, &persistence).await;
+    assert_eq!(
+        replay_status(&persistence, game_id, Some(&alice_token)).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        replay_status(&persistence, game_id, None).await,
+        StatusCode::NOT_FOUND
+    );
+    let stranger = token(&fake, Uuid::new_v4(), Uuid::new_v4());
+    assert_eq!(
+        replay_status(&persistence, game_id, Some(&stranger)).await,
+        StatusCode::NOT_FOUND
+    );
+    let guest = guest_token(&fake, Uuid::new_v4());
+    assert_eq!(
+        replay_status(&persistence, game_id, Some(&guest)).await,
+        StatusCode::NOT_FOUND
+    );
+
+    let anon = mixed_room(&lobby, &persistence, None).await;
+    let mut anon = anon.lock().await;
+    play_out(&mut anon, &persistence).await;
+    assert_eq!(
+        replay_status(&persistence, anon.game_id.unwrap(), None).await,
+        StatusCode::OK
+    );
+}

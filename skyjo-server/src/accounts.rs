@@ -15,8 +15,10 @@
 use std::sync::Arc;
 
 use game_accounts::{
-    AbandonReason, AccountsClient, AuthError, HelloAuth, HttpTransport, MatchResult, MatchSource,
-    OpenMatch, Placement, Player, RecordError, Seat, Store, TimeControl, TokenVerifier,
+    AbandonReason, AccountKind, AccountsClient, AuthError, HISTORY_SCHEMA, HelloAuth, HistoryBot,
+    HistoryEnd, HistoryReport, HistorySeat, HistorySeatKind, HttpTransport, MatchResult,
+    MatchSource, OpenMatch, Placement, Player, RecordError, ScoreOrder, Seat, SeatEnd, SeatResult,
+    Store, TimeControl, TokenVerifier,
 };
 use uuid::Uuid;
 
@@ -353,6 +355,227 @@ pub fn match_result(
     }
 }
 
+/// How a reported game ended.
+#[derive(Debug, Clone)]
+pub enum HistoryOutcome {
+    /// Finished with cumulative totals (lower is better) after `rounds` rounds.
+    Completed {
+        final_scores: Vec<i32>,
+        rounds: usize,
+    },
+    /// Ended without a result (reaped, unrecoverable).
+    Abandoned,
+}
+
+/// Inputs for a game's history report.
+pub struct HistoryGame<'a> {
+    pub seats: &'a [SeatRecord],
+    pub config: &'a GameRoomConfig,
+    pub outcome: HistoryOutcome,
+    pub forfeits: &'a [(u16, i64)],
+    pub started_at: Option<i64>,
+    pub ended_at: i64,
+    pub moves: u64,
+    pub replay: game_accounts::ReplayRef,
+}
+
+fn is_human(seat: &SeatRecord) -> bool {
+    !matches!(seat.slot_type, PlayerSlotType::Bot { .. })
+}
+
+/// Seat kind for the report. A human seat bound to an account whose kind
+/// was never seen in a token (matchmade seats) is sent as `full`; Accounts
+/// downgrades it if the account is not a saved one.
+pub fn seat_kind(seat: &SeatRecord) -> HistorySeatKind {
+    if !is_human(seat) {
+        return HistorySeatKind::Bot;
+    }
+    match (seat.account_id, &seat.account_kind) {
+        (None, _) => HistorySeatKind::Anonymous,
+        (Some(_), Some(AccountKind::Guest)) => HistorySeatKind::Guest,
+        (Some(_), _) => HistorySeatKind::Full,
+    }
+}
+
+/// A game is reported only if it had a human action and a full-account seat.
+pub fn history_eligible(
+    seats: &[SeatRecord],
+    mut actor_seats: impl Iterator<Item = Option<usize>>,
+) -> bool {
+    let human = |seat: usize| seats.iter().any(|s| s.seat == seat && is_human(s));
+    seats.iter().any(|s| seat_kind(s) == HistorySeatKind::Full)
+        && actor_seats.any(|a| a.is_some_and(human))
+}
+
+/// Accounts IDs bound to human seats (replay access).
+pub fn human_accounts(seats: &[SeatRecord]) -> Vec<Uuid> {
+    seats
+        .iter()
+        .filter(|s| is_human(s))
+        .filter_map(|s| s.account_id)
+        .collect()
+}
+
+pub fn build_history(game: HistoryGame<'_>) -> HistoryReport {
+    let config = game.config;
+    let pool = config
+        .queue
+        .as_ref()
+        .map(|q| q.pool.clone())
+        .unwrap_or_else(|| ROOM_POOL.to_string());
+    let rated = config.queue.as_ref().is_some_and(|q| q.rated);
+    let forfeited = |seat: usize| game.forfeits.iter().any(|(s, _)| *s as usize == seat);
+    let any_forfeit = !game.forfeits.is_empty();
+    let places = match &game.outcome {
+        HistoryOutcome::Completed { final_scores, .. } => placements(final_scores, game.forfeits),
+        HistoryOutcome::Abandoned => Vec::new(),
+    };
+    let firsts = places.iter().filter(|p| p.place == 1).count();
+    let seats = game
+        .seats
+        .iter()
+        .map(|s| {
+            let kind = seat_kind(s);
+            let place = places
+                .iter()
+                .find(|p| p.seat as usize == s.seat)
+                .map(|p| p.place);
+            let (result, end, score, scores) = match &game.outcome {
+                HistoryOutcome::Completed {
+                    final_scores,
+                    rounds,
+                } => {
+                    let result = match place {
+                        Some(1) if firsts == 1 => SeatResult::Win,
+                        Some(1) => SeatResult::Draw,
+                        _ => SeatResult::Loss,
+                    };
+                    let end = if forfeited(s.seat) {
+                        SeatEnd::Forfeit
+                    } else if any_forfeit {
+                        SeatEnd::OpponentForfeit
+                    } else {
+                        SeatEnd::Completed
+                    };
+                    let total = final_scores.get(s.seat).copied().map(f64::from);
+                    let mut scores = std::collections::BTreeMap::new();
+                    if let Some(total) = total {
+                        scores.insert("total".to_string(), total);
+                    }
+                    scores.insert("rounds".to_string(), *rounds as f64);
+                    (result, end, total, scores)
+                }
+                HistoryOutcome::Abandoned => {
+                    let end = if forfeited(s.seat) {
+                        SeatEnd::Forfeit
+                    } else {
+                        SeatEnd::Abandoned
+                    };
+                    (SeatResult::None, end, None, Default::default())
+                }
+            };
+            HistorySeat {
+                seat: s.seat as u16,
+                account_id: match kind {
+                    HistorySeatKind::Anonymous => None,
+                    _ => s.account_id,
+                },
+                kind,
+                display_name: config
+                    .player_names
+                    .get(s.seat)
+                    .cloned()
+                    .or_else(|| Some(s.name.clone())),
+                bot: match &s.slot_type {
+                    PlayerSlotType::Bot { strategy } => Some(HistoryBot {
+                        strategy: strategy.clone(),
+                        version: None,
+                        difficulty: None,
+                    }),
+                    _ => None,
+                },
+                result,
+                place: if matches!(game.outcome, HistoryOutcome::Abandoned) {
+                    None
+                } else {
+                    place
+                },
+                end,
+                score,
+                scores,
+                side: None,
+                facets: Default::default(),
+            }
+        })
+        .collect();
+    let (end, metadata) = match &game.outcome {
+        HistoryOutcome::Completed {
+            final_scores,
+            rounds,
+        } => (
+            HistoryEnd::Completed,
+            serde_json::json!({
+                "rules_name": config.rules_name,
+                "num_players": config.num_players,
+                "rounds": rounds,
+                "final_scores": final_scores,
+            }),
+        ),
+        HistoryOutcome::Abandoned => (
+            HistoryEnd::Abandoned,
+            serde_json::json!({
+                "rules_name": config.rules_name,
+                "num_players": config.num_players,
+            }),
+        ),
+    };
+    let mut facets = serde_json::Map::new();
+    facets.insert("rules_name".into(), config.rules_name.clone().into());
+    facets.insert("num_players".into(), config.num_players.into());
+    let duration_secs = game
+        .started_at
+        .map(|s| (game.ended_at - s).max(0) as u64)
+        .unwrap_or(0);
+    HistoryReport {
+        schema: HISTORY_SCHEMA,
+        started_at: game.started_at,
+        ended_at: game.ended_at,
+        duration_secs,
+        moves: game.moves,
+        end,
+        rated,
+        pool,
+        variant: config.rules_name.clone(),
+        rules_version: skyjo_core::RULES_REV.to_string(),
+        engine_build: crate::resume::ENGINE_BUILD.to_string(),
+        score_order: Some(ScoreOrder::Asc),
+        seats,
+        metadata,
+        facets,
+        replay: game.replay,
+    }
+}
+
+/// The replay reference for a stored (zstd) bundle.
+pub fn replay_ref(stored: &[u8], finished_at: i64) -> game_accounts::ReplayRef {
+    use base64::Engine;
+    game_accounts::ReplayRef::for_bundle(&game_accounts::ReplayBundle {
+        replay_format: crate::resume::REPLAY_FORMAT,
+        rules_rev: skyjo_core::RULES_REV,
+        engine_build: crate::resume::ENGINE_BUILD.to_string(),
+        bundle: base64::engine::general_purpose::STANDARD.encode(stored),
+        finished_at,
+    })
+}
+
+pub fn player_kind(player: &Player) -> AccountKind {
+    if player.guest {
+        AccountKind::Guest
+    } else {
+        AccountKind::Full
+    }
+}
+
 /// Admit a WebSocket by its first `Hello` frame and find the account's seat.
 pub async fn admit_hello<F>(
     accounts: &Accounts,
@@ -488,6 +711,7 @@ mod tests {
             user_id: None,
             token_hash: None,
             account_id,
+            account_kind: None,
         }
     }
 

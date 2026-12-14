@@ -145,6 +145,17 @@ fn request_account(
     }
 }
 
+async fn note_kind(
+    state: &AppState,
+    code: &str,
+    account_id: Option<uuid::Uuid>,
+    kind: Option<game_accounts::AccountKind>,
+) {
+    if let (Some(id), Some(kind), Some(room)) = (account_id, kind, state.lobby.get_room(code)) {
+        room.lock().await.note_account_kind(id, kind);
+    }
+}
+
 // --- REST Handlers (public for integration tests) ---
 
 pub async fn create_room(
@@ -163,9 +174,13 @@ pub async fn create_room(
         let g = state.genetic.lock().await;
         (g.total_games_trained, g.generation)
     };
-    let (name, account_id) = match account {
-        Some(player) => (player.name, Some(player.id)),
-        None => (req.player_name, None),
+    let (name, account_id, kind) = match account {
+        Some(player) => (
+            player.name.clone(),
+            Some(player.id),
+            Some(crate::accounts::player_kind(&player)),
+        ),
+        None => (req.player_name, None, None),
     };
     let (code, token, player_index) = state.lobby.create_room_as(
         name,
@@ -175,6 +190,7 @@ pub async fn create_room(
         genetic_games,
         genetic_gen,
     )?;
+    note_kind(&state, &code, account_id, kind).await;
 
     Ok(Json(CreateRoomResponse {
         room_code: code,
@@ -221,11 +237,16 @@ pub async fn join_room(
     headers: axum::http::HeaderMap,
     Json(req): Json<JoinRoomRequest>,
 ) -> Result<Json<JoinRoomResponse>, ServerError> {
-    let (name, account_id) = match request_account(&state, &headers)? {
-        Some(player) => (player.name, Some(player.id)),
-        None => (req.player_name, None),
+    let (name, account_id, kind) = match request_account(&state, &headers)? {
+        Some(player) => (
+            player.name.clone(),
+            Some(player.id),
+            Some(crate::accounts::player_kind(&player)),
+        ),
+        None => (req.player_name, None, None),
     };
     let (token, player_index) = state.lobby.join_room_as(&code, name, account_id).await?;
+    note_kind(&state, &code, account_id, kind).await;
 
     Ok(Json(JoinRoomResponse {
         session_token: token.map(|t| t.to_string()),
@@ -293,10 +314,30 @@ pub async fn validate_session(
 
 /// Serve a finished game's replay bundle (JSON). Returns 404 while the game is
 /// still in progress: full histories are only available after a game ends.
+///
+/// When any human seat was bound to a shared account, the caller must send
+/// `Authorization: Bearer <game token>` for one of those accounts; anyone
+/// else gets 404 so the replay's existence is not revealed. Games whose
+/// human seats were all anonymous stay open (the `local_ref` is the capability).
 pub async fn get_replay_bundle(
     State(state): State<AppState>,
     Path(local_ref): Path<uuid::Uuid>,
+    headers: axum::http::HeaderMap,
 ) -> Result<Response, ServerError> {
+    let seated = state
+        .persistence
+        .human_seat_accounts(local_ref)
+        .await
+        .map_err(|e| ServerError::InternalError(e.to_string()))?;
+    if !seated.is_empty() {
+        let caller = state
+            .persistence
+            .accounts()
+            .and_then(|accounts| accounts.verify_bearer(&headers).ok().flatten());
+        if !caller.is_some_and(|p| seated.contains(&p.id)) {
+            return Err(ServerError::GameNotFound);
+        }
+    }
     match state.persistence.load_replay_bundle(local_ref).await {
         Ok(Some(json)) => Ok((
             [(axum::http::header::CONTENT_TYPE, "application/json")],

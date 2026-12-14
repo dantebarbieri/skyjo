@@ -241,6 +241,7 @@ async fn main() {
                     tracing::error!(game_id = %game_id, "Failed to mark game log abandoned: {e}");
                 }
                 if let Some(accounts) = cleanup_persistence.accounts() {
+                    cleanup_persistence.report_abandoned_history(game_id).await;
                     accounts.abandon(game_id).await;
                 }
             }
@@ -684,6 +685,9 @@ async fn ws_upgrade_hello(
                 return;
             }
         };
+        room.lock()
+            .await
+            .note_account_kind(player.id, skyjo_server::accounts::player_kind(&player));
         let welcome = skyjo_server::messages::ServerMessage::Welcome { seat };
         if let Ok(text) = serde_json::to_string(&welcome)
             && socket.send(Message::Text(text.into())).await.is_err()
