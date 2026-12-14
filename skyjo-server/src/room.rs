@@ -134,6 +134,8 @@ pub struct Room {
     /// Whether the current game has an open shared-accounts ledger match, so
     /// its final commit must report the result in the same transaction.
     pub ledger_open: bool,
+    /// Kinds of the shared accounts seen in this room (from their tokens).
+    pub account_kinds: std::collections::HashMap<uuid::Uuid, game_accounts::AccountKind>,
     /// Set for rooms created by the accounts matchmaker (design §10.2). Such
     /// rooms are reserved for their seated accounts and cannot be reconfigured.
     pub matchmaking: Option<crate::matchmaking::Matchmade>,
@@ -235,6 +237,7 @@ impl Room {
             committed_actions: 0,
             game_record: None,
             ledger_open: false,
+            account_kinds: Default::default(),
             matchmaking: None,
         }
     }
@@ -643,6 +646,9 @@ impl Room {
                 was_human: p.was_human,
                 user_id: p.user_id,
                 account_id: p.account_id,
+                account_kind: p
+                    .account_id
+                    .and_then(|id| self.account_kinds.get(&id).cloned()),
                 token_hash: p
                     .session_token
                     .as_ref()
@@ -684,6 +690,20 @@ impl Room {
             .iter()
             .take(self.num_players)
             .position(|p| p.account_id == Some(account_id))
+    }
+
+    /// Remember an account's kind (from its verified token), also on the
+    /// current game's seat record.
+    pub fn note_account_kind(&mut self, account_id: uuid::Uuid, kind: game_accounts::AccountKind) {
+        if let Some((seats, _)) = self.game_record.as_mut() {
+            for seat in seats
+                .iter_mut()
+                .filter(|s| s.account_id == Some(account_id))
+            {
+                seat.account_kind = Some(kind.clone());
+            }
+        }
+        self.account_kinds.insert(account_id, kind);
     }
 
     /// Undo `start_game` when the game could not be registered durably.
@@ -929,6 +949,7 @@ impl Room {
             committed_actions: record.actions.len(),
             game_record: Some((record.seats.clone(), config.clone())),
             ledger_open: false,
+            account_kinds: Default::default(),
             matchmaking: config
                 .queue
                 .as_ref()
@@ -1458,6 +1479,7 @@ impl Room {
             committed_actions: 0,
             game_record: None,
             ledger_open: false,
+            account_kinds: Default::default(),
             matchmaking: None,
         }
     }

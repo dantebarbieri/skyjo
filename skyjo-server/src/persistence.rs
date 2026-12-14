@@ -1766,27 +1766,25 @@ impl Persistence {
         Ok(())
     }
 
-    /// Like [`Self::commit_game_actions`] for the final commit of a game with
-    /// an open ledger match: the last actions, the replay bundle, the finished
-    /// status and the ledger result commit in one transaction.
+    /// The accounts-store final commit: the last actions, the replay bundle
+    /// and finished status (when `bundle` is set), the ledger result (when a
+    /// ledger match is open) and the history report (when eligible) commit in
+    /// one transaction. A history staging failure is logged and rolled back to
+    /// a savepoint; it never fails the commit.
     pub async fn commit_game_actions_with_result(
         &self,
         local_ref: Uuid,
         actions: &[crate::resume::LoggedAction],
-        bundle: &[u8],
-        final_scores: &[i32],
-        moves: u64,
+        fin: FinalCommit<'_>,
     ) -> Result<(), PersistenceError> {
         let accounts = self
             .accounts()
             .ok_or_else(|| PersistenceError::Accounts("accounts are not enabled".into()))?;
         let _permit = self.gate.enter()?;
-        let forfeits = accounts
-            .client()
-            .store()
-            .ledger(local_ref)
-            .await?
-            .map(|entry| crate::accounts::forfeits(&entry))
+        let ledger = accounts.client().store().ledger(local_ref).await?;
+        let forfeits = ledger
+            .as_ref()
+            .map(crate::accounts::forfeits)
             .unwrap_or_default();
         let mut tx = accounts.client().store().begin().await?;
         let id = local_ref.to_string();
@@ -1803,38 +1801,146 @@ impl Persistence {
             .execute(tx.connection())
             .await?;
         }
-        sqlx08::query(
-            "INSERT INTO public.game_replays (local_ref, replay_format, rules_rev, engine_build, bundle)
-             VALUES ($1::uuid, $2, $3, $4, $5)
-             ON CONFLICT (local_ref) DO NOTHING",
-        )
-        .bind(&id)
-        .bind(crate::resume::REPLAY_FORMAT as i32)
-        .bind(skyjo_core::RULES_REV as i32)
-        .bind(crate::resume::ENGINE_BUILD)
-        .bind(bundle.to_vec())
-        .execute(tx.connection())
-        .await?;
-        let duration: Option<i64> = sqlx08::query_scalar(
-            "UPDATE public.game_rooms SET status = 'finished', updated_at = NOW()
-             WHERE local_ref = $1::uuid
-             RETURNING EXTRACT(EPOCH FROM (NOW() - created_at))::bigint",
-        )
-        .bind(&id)
-        .fetch_optional(&mut *tx.connection())
-        .await?;
-        let result = crate::accounts::match_result(
-            final_scores,
-            &forfeits,
-            moves,
-            duration.unwrap_or(0).max(0) as u64,
-        );
-        let _staged = accounts
-            .client()
-            .report_result(&mut tx, local_ref, result)
+        let now = game_accounts::client::unix_now();
+        let mut started_at: Option<i64> = None;
+        if let Some(bundle) = fin.bundle {
+            sqlx08::query(
+                "INSERT INTO public.game_replays (local_ref, replay_format, rules_rev, engine_build, bundle)
+                 VALUES ($1::uuid, $2, $3, $4, $5)
+                 ON CONFLICT (local_ref) DO NOTHING",
+            )
+            .bind(&id)
+            .bind(crate::resume::REPLAY_FORMAT as i32)
+            .bind(skyjo_core::RULES_REV as i32)
+            .bind(crate::resume::ENGINE_BUILD)
+            .bind(bundle.to_vec())
+            .execute(tx.connection())
             .await?;
+            started_at = sqlx08::query_scalar(
+                "UPDATE public.game_rooms SET status = 'finished', updated_at = NOW()
+                 WHERE local_ref = $1::uuid
+                 RETURNING EXTRACT(EPOCH FROM created_at)::bigint",
+            )
+            .bind(&id)
+            .fetch_optional(&mut *tx.connection())
+            .await?;
+            if fin.ledger {
+                let duration = started_at.map(|s| (now - s).max(0) as u64).unwrap_or(0);
+                let result =
+                    crate::accounts::match_result(fin.final_scores, &forfeits, fin.moves, duration);
+                let _staged = accounts
+                    .client()
+                    .report_result(&mut tx, local_ref, result)
+                    .await?;
+            }
+        } else if !actions.is_empty() {
+            started_at = sqlx08::query_scalar(
+                "UPDATE public.game_rooms SET updated_at = NOW() WHERE local_ref = $1::uuid
+                 RETURNING EXTRACT(EPOCH FROM created_at)::bigint",
+            )
+            .bind(&id)
+            .fetch_optional(&mut *tx.connection())
+            .await?;
+        }
+        if let Some((seats, config)) = fin.history {
+            let report = crate::accounts::build_history(crate::accounts::HistoryGame {
+                seats,
+                config,
+                outcome: crate::accounts::HistoryOutcome::Completed {
+                    final_scores: fin.final_scores.to_vec(),
+                    rounds: fin.rounds,
+                },
+                forfeits: &forfeits,
+                started_at,
+                ended_at: now,
+                moves: fin.moves,
+                replay: match fin.bundle {
+                    Some(bytes) => crate::accounts::replay_ref(bytes, now),
+                    None => game_accounts::ReplayRef::unavailable(),
+                },
+            });
+            stage_history(accounts, &mut tx, local_ref, &report).await?;
+        }
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Report an abandoned game's history (room reaped or unrecoverable),
+    /// reading its seats and log from the durable record. Errors are logged.
+    pub async fn report_abandoned_history(&self, local_ref: Uuid) {
+        if let Err(e) = self.try_report_abandoned_history(local_ref).await {
+            tracing::error!(%local_ref, "history report for abandoned game failed: {e}");
+        }
+    }
+
+    async fn try_report_abandoned_history(&self, local_ref: Uuid) -> Result<(), PersistenceError> {
+        let Some(accounts) = self.accounts() else {
+            return Ok(());
+        };
+        let row: Option<(String, String, i64)> = sqlx::query_as(
+            "SELECT seats::text, config::text, EXTRACT(EPOCH FROM created_at)::bigint
+             FROM game_rooms WHERE local_ref = $1 AND status IN ('abandoned', 'unrecoverable')",
+        )
+        .bind(local_ref)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((seats, config, created_at)) = row else {
+            return Ok(());
+        };
+        let seats: Vec<crate::resume::SeatRecord> = serde_json::from_str(&seats)?;
+        let config: crate::resume::GameRoomConfig = serde_json::from_str(&config)?;
+        let actors: Vec<(Option<i32>,)> =
+            sqlx::query_as("SELECT actor_seat FROM game_actions WHERE local_ref = $1")
+                .bind(local_ref)
+                .fetch_all(&self.pool)
+                .await?;
+        let eligible = crate::accounts::history_eligible(
+            &seats,
+            actors.iter().map(|(a,)| a.map(|s| s as usize)),
+        );
+        if !eligible {
+            return Ok(());
+        }
+        let forfeits = accounts
+            .client()
+            .store()
+            .ledger(local_ref)
+            .await?
+            .map(|entry| crate::accounts::forfeits(&entry))
+            .unwrap_or_default();
+        let report = crate::accounts::build_history(crate::accounts::HistoryGame {
+            seats: &seats,
+            config: &config,
+            outcome: crate::accounts::HistoryOutcome::Abandoned,
+            forfeits: &forfeits,
+            started_at: Some(created_at),
+            ended_at: game_accounts::client::unix_now(),
+            moves: actors.len() as u64,
+            replay: game_accounts::ReplayRef::unavailable(),
+        });
+        let _permit = self.gate.enter()?;
+        let mut tx = accounts.client().store().begin().await?;
+        stage_history(accounts, &mut tx, local_ref, &report).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Accounts bound to a game's human seats (replay access control). Empty
+    /// for unknown games and games whose humans were all anonymous.
+    pub async fn human_seat_accounts(
+        &self,
+        local_ref: Uuid,
+    ) -> Result<Vec<Uuid>, PersistenceError> {
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT seats::text FROM game_rooms WHERE local_ref = $1")
+                .bind(local_ref)
+                .fetch_optional(&self.pool)
+                .await?;
+        let Some((seats,)) = row else {
+            return Ok(Vec::new());
+        };
+        let seats: Vec<crate::resume::SeatRecord> = serde_json::from_str(&seats)?;
+        Ok(crate::accounts::human_accounts(&seats))
     }
 
     /// Record a rated seat's disconnect forfeit in the ledger (§9.3).
@@ -2483,4 +2589,51 @@ fn row_to_player_slot_type(slot_type_id: i32, strategy_name: Option<String>) -> 
         },
         _ => PlayerSlotType::Empty,
     }
+}
+
+/// What the final commit of a game carries besides its last actions.
+pub struct FinalCommit<'a> {
+    /// The encoded replay bundle; `None` if it could not be built.
+    pub bundle: Option<&'a [u8]>,
+    pub final_scores: &'a [i32],
+    pub rounds: usize,
+    pub moves: u64,
+    /// A ledger match is open: stage its result.
+    pub ledger: bool,
+    /// Report history for these seats and configuration.
+    pub history: Option<(
+        &'a [crate::resume::SeatRecord],
+        &'a crate::resume::GameRoomConfig,
+    )>,
+}
+
+/// Stage a history report inside `tx` behind a savepoint, so a rejected
+/// report is logged without failing the game's commit.
+async fn stage_history(
+    accounts: &crate::accounts::Accounts,
+    tx: &mut game_accounts::StoreTx<'_>,
+    local_ref: Uuid,
+    report: &game_accounts::HistoryReport,
+) -> Result<(), PersistenceError> {
+    sqlx08::query("SAVEPOINT history_report")
+        .execute(tx.connection())
+        .await?;
+    match accounts
+        .client()
+        .report_history(tx, local_ref, report)
+        .await
+    {
+        Ok(_) => {
+            sqlx08::query("RELEASE SAVEPOINT history_report")
+                .execute(tx.connection())
+                .await?;
+        }
+        Err(e) => {
+            tracing::error!(%local_ref, "history report not staged: {e}");
+            sqlx08::query("ROLLBACK TO SAVEPOINT history_report")
+                .execute(tx.connection())
+                .await?;
+        }
+    }
+    Ok(())
 }

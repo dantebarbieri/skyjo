@@ -220,6 +220,7 @@ mod tests {
                     user_id: None,
                     token_hash: None,
                     account_id: None,
+                    account_kind: None,
                 })
                 .collect(),
             config,

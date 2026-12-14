@@ -53,6 +53,9 @@ pub struct SeatRecord {
     /// Shared account bound to the seat (accounts mode); bots use their bot account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<uuid::Uuid>,
+    /// Kind of `account_id` for human seats, when known from a verified token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_kind: Option<game_accounts::AccountKind>,
 }
 
 /// Room/game configuration stored when a game starts.
@@ -448,6 +451,7 @@ async fn mark_unrecoverable(
     {
         tracing::error!(%local_ref, "Failed to mark game unrecoverable: {e}");
     }
+    persistence.report_abandoned_history(local_ref).await;
     if let Err(e) = persistence.update_game_state(local_ref, "abandoned").await {
         tracing::warn!(%local_ref, "Failed to mark game abandoned: {e}");
     }
