@@ -18,7 +18,7 @@ export default function ReplayRoute() {
   const accountId = shared.account?.id ?? null;
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     (async () => {
       setState({ status: 'loading' });
       let token: string | null = null;
@@ -31,7 +31,7 @@ export default function ReplayRoute() {
       } catch {
         result = { status: 'unavailable' };
       }
-      if (cancelled) return;
+      if (canceled) return;
       // Without a token a 404 may just mean "sign in"; signing in retries.
       if (result.status === 'unavailable' && shared.enabled && !token) {
         setState({ status: 'sign-in' });
@@ -40,7 +40,7 @@ export default function ReplayRoute() {
       }
     })();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [id, accountId, shared.enabled]);
 
