@@ -106,7 +106,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - `GET /api/rooms/{code}` — room info
 - `POST /api/rooms/{code}/join` — join a room (returns session token)
 - `GET /api/rooms/{code}/ws?token=...` — WebSocket upgrade (authenticated via session token)
-- `GET /api/replays/{local_ref}` — replay bundle (JSON) for a finished game; 404 while the game is live
+- `GET /api/replays/{local_ref}` — replay bundle (JSON) for a finished game; 404 while the game is live. If any human seat was bound to a shared account, requires `Authorization: Bearer <game token>` of one of those accounts (404 otherwise); all-anonymous games stay open
 
 **Durable games and resume:** Every accepted game action is committed to `game_actions` (migration 006) before it is broadcast; if the commit fails, the room rolls back to the last committed state. On startup, `resume::resume_active_rooms` rebuilds each `active` room from its seed, rules and action log, checks the stored state hash, and restores it with all seats disconnected (players reconnect with their old session token, matched by hash). Logs that fail verification are marked `unrecoverable`. The final commit stores a replay bundle in `game_replays`. Server games use per-decision strategy RNG (`RngMode::PerDecision`) so bot play is identical after a resume.
 
@@ -127,7 +127,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 
 **WebSocket protocol (server → client):** `RoomState`, `GameState`, `ActionApplied`, `BotAction`, `TimeoutAction`, `PlayerJoined`, `PlayerLeft`, `PlayerReconnected`, `Kicked`, `Error`, `Pong`, `Paused`, `ServerShutdown`, `Welcome { seat }` (reply to `Hello`)
 
-**Shared accounts (`accounts.rs`):** Inert unless `ACCOUNTS_INTERNAL_URL` is set (also `ACCOUNTS_PUBLIC_URL`, `ACCOUNTS_GAME_ID` default `skyjo`, `ACCOUNTS_CREDENTIAL_FILE`/`ACCOUNTS_CREDENTIAL`). When enabled, REST create/join accept a Bearer game token and bind the seat to the account (no session token is minted); `GET /api/me/rooms` lists the caller's rooms; account seats authenticate the WebSocket with `Hello` and are closed with 4401 on revocation; all-account games (bots via bot profiles) open a casual ledger match in the same transaction as the game record and report the result with the final action; on boot, unresumed ledger matches are abandoned; legacy account endpoints return 410. The frontend gates on the `VITE_ACCOUNTS_URL` build arg (`src/lib/shared-accounts.tsx`) and uses tarballs vendored in `frontend/vendor/` (rebuild with `scripts/vendor-accounts-packages.mjs`).
+**Shared accounts (`accounts.rs`):** Inert unless `ACCOUNTS_INTERNAL_URL` is set (also `ACCOUNTS_PUBLIC_URL`, `ACCOUNTS_GAME_ID` default `skyjo`, `ACCOUNTS_CREDENTIAL_FILE`/`ACCOUNTS_CREDENTIAL`). When enabled, REST create/join accept a Bearer game token and bind the seat to the account (no session token is minted); `GET /api/me/rooms` lists the caller's rooms; account seats authenticate the WebSocket with `Hello` and are closed with 4401 on revocation; all-account games (bots via bot profiles) open a casual ledger match in the same transaction as the game record and report the result with the final action; on boot, unresumed ledger matches are abandoned; every started game with a human action and a full-account seat also stages a `HistoryReport` (`report_history`) in its final transaction (abandoned/unrecoverable games are reported as `abandoned`); legacy account endpoints return 410. The frontend gates on the `VITE_ACCOUNTS_URL` build arg (`src/lib/shared-accounts.tsx`) and uses tarballs vendored in `frontend/vendor/` (rebuild with `scripts/vendor-accounts-packages.mjs`).
 
 **Room features:** 2–8 player rooms with 6-character codes, player slots (Human/Bot/Empty), IP banning (creator-only), optional turn timers, automatic cleanup (5min after game over, 10min after disconnect).
 
@@ -173,6 +173,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | `/play` | PlayRoute | Local multiplayer + vs bots |
 | `/play/online` | PlayOnlineRoute | Online multiplayer lobby |
 | `/play/online/:roomCode` | PlayOnlineRoute | Join existing room |
+| `/replay/:id` | ReplayRoute | Online game replay from stored per-step views |
 
 **Key files:** `src/App.tsx` (root), `src/main.tsx` (router + bootstrap), `src/contexts/wasm-context.tsx` (WASM provider), `src/hooks/use-simulation.ts` (worker management), `src/hooks/use-replay.ts` (replay state), `src/hooks/use-interactive-game.ts` (play mode state), `src/hooks/use-online-game.ts` (online multiplayer), `src/hooks/use-bot-turns.ts` (bot automation), `src/lib/replay-engine.ts` (board reconstruction), `src/components/skyjo-card.tsx` (card rendering), `src/types.ts` (TypeScript interfaces + worker message types), `src/worker.ts` (WASM simulation loop)
 
