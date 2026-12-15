@@ -17,6 +17,7 @@ import {
   BotActionResponseSchema,
   SetGenomeResponseSchema,
 } from '@/schemas';
+import { soleHumanSeat, type LocalSubmission } from '@/lib/local-history';
 
 export type PlayPhase =
   | 'setup'
@@ -65,6 +66,20 @@ function buildPreClearState(state: InteractiveGameState): InteractiveGameState {
 export interface GameSaveData {
   config: PlayConfig;
   actions: PlayerAction[];
+  /** Identifies the game for history submission (absent in older saves). */
+  client_game_id?: string;
+  started_at?: string;
+}
+
+const GameSaveDataSchema = z.object({
+  config: PlayConfigSchema,
+  actions: z.array(PlayerActionSchema),
+  client_game_id: z.string().optional(),
+  started_at: z.string().optional(),
+});
+
+function newGameMeta() {
+  return { client_game_id: crypto.randomUUID(), started_at: new Date().toISOString() };
 }
 
 const STORAGE_KEY = 'skyjo-play-save';
@@ -92,6 +107,9 @@ interface UseInteractiveGame {
   resumeGame: () => void;
   exportGame: () => string | null;
   importGame: (json: string) => void;
+  /** History submission for a finished game with a single human seat. */
+  localSubmission: () => LocalSubmission | null;
+  clientGameId: string | null;
 }
 
 // Module-level WASM module reference
@@ -186,10 +204,6 @@ function loadSavedGame(): GameSaveData | null {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    const GameSaveDataSchema = z.object({
-      config: PlayConfigSchema,
-      actions: z.array(PlayerActionSchema),
-    });
     const result = GameSaveDataSchema.safeParse(data);
     if (!result.success) return null;
     return result.data;
@@ -197,9 +211,9 @@ function loadSavedGame(): GameSaveData | null {
   return null;
 }
 
-function saveToStorage(config: PlayConfig, actions: PlayerAction[]) {
+function saveToStorage(config: PlayConfig, actions: PlayerAction[], meta: { client_game_id: string; started_at: string } | null) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, actions }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, actions, ...meta }));
   } catch { /* storage full — silently fail */ }
 }
 
@@ -221,6 +235,8 @@ export function useInteractiveGame(): UseInteractiveGame {
   const gameIdRef = useRef<number | null>(null);
   const configRef = useRef<PlayConfig | null>(null);
   const actionsRef = useRef<PlayerAction[]>([]);
+  const metaRef = useRef<{ client_game_id: string; started_at: string } | null>(null);
+  const [clientGameId, setClientGameId] = useState<string | null>(null);
   const pendingClearRef = useRef(false);
   const pendingClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -240,7 +256,7 @@ export function useInteractiveGame(): UseInteractiveGame {
 
   const autoSave = useCallback(() => {
     if (configRef.current) {
-      saveToStorage(configRef.current, actionsRef.current);
+      saveToStorage(configRef.current, actionsRef.current, metaRef.current);
       setHasSavedGame(true);
     }
   }, []);
@@ -304,13 +320,15 @@ export function useInteractiveGame(): UseInteractiveGame {
       gameIdRef.current = createData.game_id;
       configRef.current = config;
       actionsRef.current = [];
+      metaRef.current = newGameMeta();
+      setClientGameId(metaRef.current.client_game_id);
       setPlayerTypes(config.player_types);
       setGameState(createData.state);
       setRoundHistory([]);
       setShowStartingPlayer(false);
       setPhase(derivePhase(createData.state));
 
-      saveToStorage(config, []);
+      saveToStorage(config, [], metaRef.current);
       setHasSavedGame(true);
     } catch (e) {
       setError(String(e));
@@ -555,6 +573,11 @@ export function useInteractiveGame(): UseInteractiveGame {
       gameIdRef.current = result.gameId;
       configRef.current = saveData.config;
       actionsRef.current = [...saveData.actions];
+      metaRef.current =
+        saveData.client_game_id && saveData.started_at
+          ? { client_game_id: saveData.client_game_id, started_at: saveData.started_at }
+          : newGameMeta();
+      setClientGameId(metaRef.current.client_game_id);
       // Backwards compat: old saves don't have player_types
       setPlayerTypes(
         saveData.config.player_types ||
@@ -581,16 +604,13 @@ export function useInteractiveGame(): UseInteractiveGame {
     const saveData: GameSaveData = {
       config: configRef.current,
       actions: actionsRef.current,
+      ...metaRef.current,
     };
     return JSON.stringify(saveData);
   }, []);
 
   const importGame = useCallback((json: string) => {
     try {
-      const GameSaveDataSchema = z.object({
-        config: PlayConfigSchema,
-        actions: z.array(PlayerActionSchema),
-      });
       const result = GameSaveDataSchema.safeParse(JSON.parse(json));
       if (!result.success) {
         setError('Invalid save data');
@@ -598,13 +618,37 @@ export function useInteractiveGame(): UseInteractiveGame {
       }
       const saveData = result.data;
       // Save to localStorage too
-      saveToStorage(saveData.config, saveData.actions);
+      saveToStorage(
+        saveData.config,
+        saveData.actions,
+        saveData.client_game_id && saveData.started_at
+          ? { client_game_id: saveData.client_game_id, started_at: saveData.started_at }
+          : null,
+      );
       setHasSavedGame(true);
       restoreFromSave(saveData);
     } catch {
       setError('Failed to parse save data');
     }
   }, [restoreFromSave]);
+
+  const localSubmission = useCallback((): LocalSubmission | null => {
+    const config = configRef.current;
+    const meta = metaRef.current;
+    if (!config || !meta || !wasmMod) return null;
+    const humanSeat = soleHumanSeat(config);
+    if (humanSeat === null) return null;
+    return {
+      schema: 1,
+      client_game_id: meta.client_game_id,
+      rules_rev: wasmMod.rules_rev(),
+      engine_build: wasmMod.engine_build(),
+      started_at: meta.started_at,
+      ended_at: new Date().toISOString(),
+      human_seat: humanSeat,
+      record: { config, actions: actionsRef.current },
+    };
+  }, []);
 
   const dismissStartingPlayer = useCallback(() => {
     setShowStartingPlayer(false);
@@ -624,6 +668,8 @@ export function useInteractiveGame(): UseInteractiveGame {
     setLastConfig(configRef.current);
     configRef.current = null;
     actionsRef.current = [];
+    metaRef.current = null;
+    setClientGameId(null);
     setPlayerTypes([]);
     setGameState(null);
     setPhase('setup');
@@ -657,5 +703,7 @@ export function useInteractiveGame(): UseInteractiveGame {
     resumeGame,
     exportGame,
     importGame,
+    localSubmission,
+    clientGameId,
   };
 }

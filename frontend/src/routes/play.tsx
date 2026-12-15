@@ -25,6 +25,7 @@ import { useWasmContext } from '@/contexts/wasm-context';
 import { useInteractiveGame } from '@/hooks/use-interactive-game';
 import type { PendingColumnClear } from '@/hooks/use-interactive-game';
 import { useBotTurns } from '@/hooks/use-bot-turns';
+import { useLocalHistory } from '@/hooks/use-local-history';
 import { cn } from '@/lib/utils';
 import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
@@ -859,10 +860,12 @@ function GameOver({
   state,
   actionNeeded,
   onPlayAgain,
+  replayUrl,
 }: {
   state: InteractiveGameState;
   actionNeeded: ActionNeeded;
   onPlayAgain: () => void;
+  replayUrl?: string;
 }) {
   if (actionNeeded.type !== 'GameOver') return null;
 
@@ -916,6 +919,13 @@ function GameOver({
         <Button onClick={onPlayAgain} className="w-full" variant="default">
           Play Again
         </Button>
+        {replayUrl && (
+          <p className="text-center text-sm text-muted-foreground">
+            <Link to={replayUrl} className="underline underline-offset-2 hover:text-foreground">
+              Saved to your history
+            </Link>
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -938,6 +948,16 @@ export default function PlayRoute() {
   const wasm = useWasmContext();
   const game = useInteractiveGame();
   const [botSpeed, setBotSpeed] = useState<BotSpeed>(loadBotSpeed);
+  const history = useLocalHistory();
+  const submittedRef = useRef<string | null>(null);
+  const { phase, clientGameId, localSubmission } = game;
+  const submitHistory = history.submit;
+
+  // Queue a finished game for history once, in the background.
+  useEffect(() => {
+    if (phase !== 'game_over' || !clientGameId || submittedRef.current === clientGameId) return;
+    if (submitHistory(localSubmission())) submittedRef.current = clientGameId;
+  }, [phase, clientGameId, localSubmission, submitHistory]);
 
   const hasBots = game.playerTypes.some((t) => t !== 'Human');
 
@@ -1020,6 +1040,7 @@ export default function PlayRoute() {
           state={game.gameState}
           actionNeeded={game.actionNeeded}
           onPlayAgain={game.resetGame}
+          replayUrl={game.clientGameId ? history.saved[game.clientGameId] : undefined}
         />
       )}
 

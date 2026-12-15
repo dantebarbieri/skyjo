@@ -668,6 +668,7 @@ impl Room {
             genetic_games_trained: self.genetic_games_trained,
             genetic_generation: self.genetic_generation,
             queue: self.matchmaking.as_ref().map(|m| m.info.clone()),
+            local: None,
         };
 
         self.game = Some(game);

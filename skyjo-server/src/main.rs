@@ -363,6 +363,12 @@ async fn main() {
             get(skyjo_server::leaderboard::get_game_replay),
         )
         .route("/replays/{local_ref}", get(skyjo_server::get_replay_bundle))
+        .route(
+            "/history/local",
+            post(skyjo_server::local_history::submit_local_game).layer(
+                axum::extract::DefaultBodyLimit::max(skyjo_server::local_history::MAX_BODY_BYTES),
+            ),
+        )
         .route("/genetic/model", get(genetic_model))
         .route("/genetic/status", get(skyjo_server::genetic_status))
         .route("/genetic/saved", get(genetic_saved_list))
