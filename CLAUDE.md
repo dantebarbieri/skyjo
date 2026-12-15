@@ -85,6 +85,8 @@ Thin wasm-bindgen layer exposing simulation, interactive play, and genetic model
 - `apply_bot_action(game_id, strategy_name)` — bot plays its turn using named strategy
 - `destroy_interactive_game(game_id)` — clean up game from memory
 
+**Engine info:** `engine_build()`, `rules_rev()` (sent with local history submissions)
+
 **Genetic model:**
 - `set_genetic_genome(model_json)` — load a genome for the Genetic strategy to use
 - `is_genetic_loaded()` — check if a genome is loaded
@@ -106,6 +108,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - `GET /api/rooms/{code}` — room info
 - `POST /api/rooms/{code}/join` — join a room (returns session token)
 - `GET /api/rooms/{code}/ws?token=...` — WebSocket upgrade (authenticated via session token)
+- `POST /api/history/local` — history for a finished browser-played game (one signed-in full account vs computer players). Bearer game token, ≤1 MiB `{schema, client_game_id, rules_rev, engine_build, started_at, ended_at, human_seat, record: {config, actions}}`. The server replays the record with its engine (legal actions, must reach GameOver), stores it like a finished room game (`room_code` `LOCAL`, `config.local` holds the body hash) and stages `report_history` (facet `mode: local`) in one transaction. Returns `stored`/`duplicate` with `/replay/<local_ref>` (`local_ref` = UUIDv5 of `<game>:<account>:<client_game_id>`), `ignored` for guests, 401, 409 (different body), 422 `invalid_record`/`unsupported_rules`, 429 (120/account/hour). Code: `local_history.rs`; browser queue: `frontend/src/lib/local-history.ts`
 - `GET /api/replays/{local_ref}` — replay bundle (JSON) for a finished game; 404 while the game is live. If any human seat was bound to a shared account, requires `Authorization: Bearer <game token>` of one of those accounts (404 otherwise); all-anonymous games stay open
 
 **Durable games and resume:** Every accepted game action is committed to `game_actions` (migration 006) before it is broadcast; if the commit fails, the room rolls back to the last committed state. On startup, `resume::resume_active_rooms` rebuilds each `active` room from its seed, rules and action log, checks the stored state hash, and restores it with all seats disconnected (players reconnect with their old session token, matched by hash). Logs that fail verification are marked `unrecoverable`. The final commit stores a replay bundle in `game_replays`. Server games use per-decision strategy RNG (`RngMode::PerDecision`) so bot play is identical after a resume.

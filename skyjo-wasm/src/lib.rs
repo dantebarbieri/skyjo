@@ -508,3 +508,15 @@ pub fn set_genetic_genome(model_json: &str) -> String {
 pub fn is_genetic_loaded() -> bool {
     GENETIC_MODEL.with(|m| m.borrow().is_some())
 }
+
+/// Build string of this engine, sent with local game history submissions.
+#[wasm_bindgen]
+pub fn engine_build() -> String {
+    concat!("skyjo-wasm/", env!("CARGO_PKG_VERSION")).to_string()
+}
+
+/// Rules revision of this engine (`skyjo_core::RULES_REV`).
+#[wasm_bindgen]
+pub fn rules_rev() -> u32 {
+    skyjo_core::RULES_REV
+}

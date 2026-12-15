@@ -80,6 +80,9 @@ pub struct GameRoomConfig {
     /// Matchmade rooms (design §10.2): the accounts request that created them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<crate::matchmaking::QueueInfo>,
+    /// Browser-played games submitted to `POST /api/history/local`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<crate::local_history::LocalGameInfo>,
 }
 
 /// One committed action.

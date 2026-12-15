@@ -28,6 +28,7 @@ use crate::resume::{GameRoomConfig, SeatRecord};
 
 /// Ledger pool for room games. Room games are never rated (§7.4).
 pub const ROOM_POOL: &str = "skyjo:casual";
+pub const DEFAULT_GAME_ID: &str = "skyjo";
 
 /// Turn length reported when a room has no turn timer.
 const UNTIMED_TURN_SECS: u32 = 0;
@@ -57,7 +58,7 @@ impl AccountsConfig {
         };
         let public_url = non_empty("ACCOUNTS_PUBLIC_URL")
             .ok_or("ACCOUNTS_PUBLIC_URL is required when ACCOUNTS_INTERNAL_URL is set")?;
-        let game_id = non_empty("ACCOUNTS_GAME_ID").unwrap_or_else(|| "skyjo".to_string());
+        let game_id = non_empty("ACCOUNTS_GAME_ID").unwrap_or_else(|| DEFAULT_GAME_ID.to_string());
         let credential = match (
             non_empty("ACCOUNTS_CREDENTIAL_FILE"),
             non_empty("ACCOUNTS_CREDENTIAL"),
@@ -97,6 +98,9 @@ pub fn store_url(database_url: &str) -> String {
 pub struct Accounts {
     client: AccountsClient,
     tasks: std::sync::Mutex<Option<game_accounts::client::BackgroundTasks>>,
+    game_id: String,
+    /// Per-account limit for `POST /api/history/local`.
+    pub local_limiter: crate::local_history::SubmissionLimiter,
 }
 
 impl Accounts {
@@ -117,14 +121,23 @@ impl Accounts {
         )
         .await
         .map_err(|e| format!("accounts client: {e}"))?;
-        Ok(Self::from_client(client))
+        let mut accounts = Self::from_client(client);
+        accounts.game_id = config.game_id.clone();
+        Ok(accounts)
     }
 
     pub fn from_client(client: AccountsClient) -> Self {
         Self {
             client,
             tasks: std::sync::Mutex::new(None),
+            game_id: DEFAULT_GAME_ID.to_string(),
+            local_limiter: Default::default(),
         }
+    }
+
+    /// The Accounts game id (`ACCOUNTS_GAME_ID`).
+    pub fn game_id(&self) -> &str {
+        &self.game_id
     }
 
     /// Start delivery, health, cache and event tasks for the server lifetime.
@@ -729,6 +742,7 @@ mod tests {
             genetic_games_trained: 0,
             genetic_generation: 0,
             queue: None,
+            local: None,
         }
     }
 

@@ -6,6 +6,7 @@ pub mod genetic;
 pub mod leaderboard;
 pub mod legacy_sync;
 pub mod lobby;
+pub mod local_history;
 pub mod matchmaking;
 pub mod messages;
 pub mod persistence;

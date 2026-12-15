@@ -26,7 +26,7 @@ export interface SharedAccount {
   enabled: boolean;
   account: Account | null;
   /** Short-lived game-scoped bearer token for the signed-in account. */
-  getGameToken: () => Promise<string>;
+  getGameToken: (force?: boolean) => Promise<string>;
 }
 
 const disabled: SharedAccount = {
@@ -47,7 +47,7 @@ export const useSharedAccount: () => SharedAccount = accountsClient
       return {
         enabled: true,
         account,
-        getGameToken: () => client.getToken('game'),
+        getGameToken: (force?: boolean) => client.getToken('game', force),
       };
     }
   : () => disabled;
