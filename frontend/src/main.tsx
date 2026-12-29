@@ -8,6 +8,7 @@ import App from './App';
 import SimulatorRoute from '@/routes/simulator';
 import PlayRoute from '@/routes/play';
 import PlayOnlineRoute, { RoomLinkRoute } from '@/routes/play-online';
+import PartyRoute from '@/routes/party';
 import RulesRoute from '@/routes/rules';
 import StrategiesRoute from '@/routes/strategies';
 import GeneticManageRoute from '@/routes/genetic-manage';
@@ -37,6 +38,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="play/online" element={<PlayOnlineRoute />} />
               <Route path="play/online/:roomCode" element={<PlayOnlineRoute />} />
               <Route path="rooms/:roomCode" element={<RoomLinkRoute />} />
+              <Route path="party/:partyId" element={<PartyRoute />} />
               <Route path="rules" element={<RulesRoute />} />
               <Route path="rules/strategies" element={<StrategiesRoute />} />
               <Route path="rules/strategies/Genetic/manage" element={<GeneticManageRoute />} />

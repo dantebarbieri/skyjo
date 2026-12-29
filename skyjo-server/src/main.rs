@@ -7,7 +7,7 @@ use axum::Router;
 use axum::extract::{ConnectInfo, Extension, Path, Query, State, WebSocketUpgrade};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, get_service, patch, post};
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -144,8 +144,7 @@ async fn main() {
                     let code = snapshot.code.clone();
                     if !restored_room_codes.contains(&code) {
                         let room = skyjo_server::room::Room::from_snapshot(snapshot);
-                        let shared = Arc::new(tokio::sync::Mutex::new(room));
-                        app_state.lobby.rooms.insert(code.clone(), shared);
+                        app_state.lobby.restore_room(room);
                         tracing::info!(room = %code, "Restored room from snapshot");
                         restored_room_codes.push(code.clone());
                     }
@@ -348,6 +347,7 @@ async fn main() {
             get(skyjo_server::validate_session),
         )
         .route("/rooms/{code}/ws", get(ws_upgrade))
+        .route("/party/{party_id}", post(skyjo_server::open_party))
         .route("/me/rooms", get(skyjo_server::my_rooms))
         .route(
             "/matchmaking/config",
@@ -384,9 +384,20 @@ async fn main() {
         let index_path = static_dir.join("index.html");
         let static_service =
             ServeDir::new(static_dir).not_found_service(ServeFile::new(&index_path));
+        // Party links are shared in messages: answer 200 (the fallback is a 404)
+        // so link previews work, and never serve a stale build.
+        let party_page = get_service(ServeFile::new(&index_path)).layer(
+            axum::middleware::map_response(|mut response: Response| async {
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+                response
+            }),
+        );
 
         Router::new()
             .nest("/api", api_routes)
+            .route_service("/party/{party_id}", party_page)
             .fallback_service(static_service)
             .layer(axum::middleware::from_fn_with_state(
                 app_state.clone(),

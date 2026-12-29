@@ -365,6 +365,20 @@ describe('useOnlineGame', () => {
     });
   });
 
+  it('stands down when the seat is opened in another tab, until retried', async () => {
+    fetchResponses.push({ ok: true, status: 200 });
+    const { hook, ws } = await connectWs();
+
+    act(() => { ws.onclose?.({ code: 4002, reason: 'Opened somewhere else' }); });
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.connectionStatus).toBe('disconnected');
+    expect(hook.result.current.lastError).toContain('another tab');
+
+    act(() => { hook.result.current.retryConnect(); });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+  });
+
   describe('deadlineKey increments on new deadlines (#26)', () => {
     it('deadlineKey starts at 0', async () => {
       const { hook } = await connectWs();

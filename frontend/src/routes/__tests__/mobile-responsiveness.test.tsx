@@ -185,6 +185,17 @@ describe('Mobile responsiveness regression tests', () => {
       expect(within(dialog).getByRole('link', { name: /Leaderboard/ })).toBeInTheDocument();
     });
 
+    it('links to all games in the same tab, on desktop and in the drawer', async () => {
+      const user = userEvent.setup();
+      renderWithRouter(<NavBar />);
+      const link = screen.getByRole('link', { name: 'All games' });
+      expect(link).toHaveAttribute('href', 'https://accounts.danteb.com/');
+      expect(link).not.toHaveAttribute('target');
+      await user.click(screen.getByRole('button', { name: /open menu/i }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByRole('link', { name: 'All games' })).toBeInTheDocument();
+    });
+
     it('closes the drawer when a link inside it is clicked', async () => {
       const user = userEvent.setup();
       renderWithRouter(<NavBar />);

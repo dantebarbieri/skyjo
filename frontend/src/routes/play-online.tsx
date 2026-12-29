@@ -16,6 +16,7 @@ import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
+import { rememberPlayerName, roomHeaders, storeOnlineSession } from '@/lib/online-session';
 import { FindMatch } from '@/components/find-match';
 import {
   useOnlineGame,
@@ -26,12 +27,6 @@ import type { RoundRecord, PendingColumnClear } from '@/hooks/use-interactive-ga
 import type { InteractiveGameState, PlayerAction, ActionNeeded } from '@/types';
 
 // --- API helpers ---
-
-function roomHeaders(bearer: string | null): HeadersInit {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (bearer) headers.Authorization = `Bearer ${bearer}`;
-  return headers;
-}
 
 /** With a shared-account bearer the server binds the seat to the account and mints no session token. */
 async function createRoom(playerName: string, numPlayers: number, rules: string, bearer: string | null = null) {
@@ -100,9 +95,7 @@ export default function PlayOnlineRoute() {
   // Persist session info
   useEffect(() => {
     if (sessionToken && roomCode && playerIndex != null) {
-      sessionStorage.setItem('skyjo-online-token', sessionToken);
-      sessionStorage.setItem('skyjo-online-room', roomCode);
-      sessionStorage.setItem('skyjo-online-player', playerIndex.toString());
+      storeOnlineSession({ room_code: roomCode, session_token: sessionToken, player_index: playerIndex });
     }
   }, [sessionToken, roomCode, playerIndex]);
 
@@ -129,7 +122,7 @@ export default function PlayOnlineRoute() {
         try {
           const result = await joinRoom(urlRoomCode, sharedName, await accountBearer());
           if (canceled) return;
-          sessionStorage.setItem('skyjo-online-name', sharedName);
+          rememberPlayerName(sharedName);
           setRoomCode(urlRoomCode);
           setSessionToken(result.session_token ?? ACCOUNT_SESSION);
           setPlayerIndex(result.player_index);
@@ -161,7 +154,7 @@ export default function PlayOnlineRoute() {
     setFormError(null);
     try {
       const result = await createRoom(playerName, numPlayers, rules, await accountBearer());
-      sessionStorage.setItem('skyjo-online-name', playerName);
+      rememberPlayerName(playerName);
       setRoomCode(result.room_code);
       setSessionToken(result.session_token ?? ACCOUNT_SESSION);
       setPlayerIndex(result.player_index);
@@ -174,7 +167,7 @@ export default function PlayOnlineRoute() {
     setFormError(null);
     try {
       const result = await joinRoom(code, playerName, await accountBearer());
-      sessionStorage.setItem('skyjo-online-name', playerName);
+      rememberPlayerName(playerName);
       setRoomCode(code);
       setSessionToken(result.session_token ?? ACCOUNT_SESSION);
       setPlayerIndex(result.player_index);

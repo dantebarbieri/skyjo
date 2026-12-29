@@ -8,6 +8,9 @@ import { AccountsProvider, useAccount } from '@danteb/accounts-react';
  */
 const ACCOUNTS_URL = import.meta.env.VITE_ACCOUNTS_URL as string | undefined;
 
+/** The portal that lists every game. */
+export const ALL_GAMES_URL = 'https://accounts.danteb.com/';
+
 export const accountsClient: AccountsClient | null = ACCOUNTS_URL
   ? new AccountsClient({ origin: ACCOUNTS_URL })
   : null;
@@ -24,6 +27,8 @@ export const WS_CLOSE_ACCOUNT_REVOKED = 4401;
 
 export interface SharedAccount {
   enabled: boolean;
+  /** Whether the accounts service has answered, or is known to be unavailable. */
+  settled: boolean;
   account: Account | null;
   /** Short-lived game-scoped bearer token for the signed-in account. */
   getGameToken: (force?: boolean) => Promise<string>;
@@ -31,6 +36,7 @@ export interface SharedAccount {
 
 const disabled: SharedAccount = {
   enabled: false,
+  settled: true,
   account: null,
   getGameToken: () => Promise.reject(new Error('Shared accounts are not enabled')),
 };
@@ -43,9 +49,10 @@ export function SharedAccountsProvider({ children }: { children: ReactNode }) {
 // Chosen once at module load, so hook order is stable across renders.
 export const useSharedAccount: () => SharedAccount = accountsClient
   ? function useEnabledSharedAccount() {
-      const { account, client } = useAccount();
+      const { account, client, status } = useAccount();
       return {
         enabled: true,
+        settled: status === 'ready' || status === 'unavailable',
         account,
         getGameToken: (force?: boolean) => client.getToken('game', force),
       };

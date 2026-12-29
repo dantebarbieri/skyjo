@@ -549,6 +549,18 @@ export const GameStatsWithHistorySchema = z.object({
   history: GameHistorySchema,
 });
 
+// ─── Party links ────────────────────────────────────────────────────
+
+/** `POST /api/party/{party_id}`. Account seats get no session token. */
+export const PartyResponseSchema = z.object({
+  room_code: z.string(),
+  session_token: z.string().optional(),
+  player_index: z.number(),
+});
+
+/** An online seat this browser holds. */
+export const PartySeatSchema = PartyResponseSchema.required();
+
 // ─── Helper: parse JSON with schema ─────────────────────────────────
 
 /** Parse a JSON string with a Zod schema. Throws on invalid JSON or schema mismatch. */

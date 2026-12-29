@@ -16,6 +16,10 @@ use crate::room::{Room, SharedRoom};
 /// RFC 6455 close code "Service Restart": sent to every socket on SIGTERM.
 pub const WS_CLOSE_SERVICE_RESTART: u16 = 1012;
 
+/// Sent to a socket when the same seat connects from another tab or device; the
+/// client must not reconnect, or the two would keep replacing each other.
+pub const WS_CLOSE_REPLACED: u16 = 4002;
+
 /// Stable machine-readable error code from variant name (strips data payloads).
 fn error_code(err: &ServerError) -> String {
     let debug = format!("{:?}", err);
@@ -367,6 +371,17 @@ pub async fn handle_ws(
     // Player disconnected
     {
         let mut room_guard = room.lock().await;
+        if room_guard.is_seat_taken_over(player_index, &player_msg_rx) {
+            // The seat is still connected, through the newer socket.
+            drop(room_guard);
+            let _ = ws_tx
+                .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                    code: WS_CLOSE_REPLACED,
+                    reason: "Opened somewhere else".into(),
+                })))
+                .await;
+            return;
+        }
         room_guard.players[player_index].connected = false;
         room_guard.players[player_index].disconnected_at = Some(std::time::Instant::now());
         room_guard.remove_player_tx(player_index);

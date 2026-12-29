@@ -26,6 +26,9 @@ const WS_CLOSE_SESSION_EXPIRED = 4001;
 const WS_CLOSE_SERVICE_RESTART = 1012;
 const SERVICE_RESTART_RECONNECT_MS = 1000;
 
+/** The same seat connected from another tab or device; reconnecting would take it back. */
+const WS_CLOSE_REPLACED = 4002;
+
 /** Messages the server may answer with `Paused` during a deploy; resent once it clears. */
 const RESENDABLE_TYPES = new Set(['Action', 'StartGame', 'ContinueRound', 'ReadyForNextRound']);
 
@@ -423,6 +426,13 @@ export function useOnlineGame(
             setSessionExpired(true);
             reconnectAttemptRef.current = 999;
             setReconnectAttempt(999);
+            return;
+          }
+
+          if (event.code === WS_CLOSE_REPLACED) {
+            setLastError('This game is open in another tab or on another device. Select Retry to play here.');
+            reconnectAttemptRef.current = MAX_RECONNECT_ATTEMPTS;
+            setReconnectAttempt(MAX_RECONNECT_ATTEMPTS);
             return;
           }
 
