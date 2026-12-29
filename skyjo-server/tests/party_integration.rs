@@ -383,3 +383,83 @@ async fn link_survives_a_restart_mid_game() {
     let token = first["session_token"].as_str().unwrap();
     assert_eq!(after.lobby.get_session(token), Some((code.to_string(), 0)));
 }
+
+/// Run the server's disconnect check now, as if `slot` had been away for `secs`.
+async fn away(state: &AppState, code: &str, slot: usize, secs: u64) {
+    let room = state.lobby.get_room(code).unwrap();
+    room.lock().await.players[slot].disconnected_at =
+        Some(std::time::Instant::now() - Duration::from_secs(secs));
+    skyjo_server::ws::schedule_disconnect_check(room, state.clone(), Duration::ZERO);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+}
+
+#[tokio::test]
+async fn absent_player_keeps_a_party_lobby_seat_for_ten_minutes() {
+    let Some(state) = new_state().await else {
+        return;
+    };
+    let party = Uuid::new_v4().to_string();
+    let (_, first) = open(&state, &party, "Alice").await;
+    let (_, second) = open(&state, &party, "Bob").await;
+    let code = first["room_code"].as_str().unwrap();
+    let token = second["session_token"].as_str().unwrap();
+
+    away(&state, code, 1, 590).await;
+    assert_eq!(state.lobby.get_session(token), Some((code.to_string(), 1)));
+
+    away(&state, code, 1, 601).await;
+    assert_eq!(state.lobby.get_session(token), None);
+    let (_, again) = open(&state, &party, "Bob").await;
+    assert_eq!(again["room_code"], code);
+    assert_eq!(again["player_index"], 1);
+    assert_eq!(again["created"], false);
+}
+
+#[tokio::test]
+async fn absent_party_player_does_not_hold_up_the_game() {
+    let Some(state) = new_state().await else {
+        return;
+    };
+    let party = Uuid::new_v4().to_string();
+    let (_, first) = open(&state, &party, "Alice").await;
+    open(&state, &party, "Bob").await;
+    let code = first["room_code"].as_str().unwrap();
+    let room = state.lobby.get_room(code).unwrap();
+
+    // The host can put a bot in an absent player's place and start.
+    away(&state, code, 1, 120).await;
+    {
+        let mut room = room.lock().await;
+        room.kick_player(1).unwrap();
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.start_game().unwrap();
+    }
+
+    // Once a game runs, the usual minute applies.
+    let party = Uuid::new_v4().to_string();
+    let (_, first) = open(&state, &party, "Alice").await;
+    open(&state, &party, "Bob").await;
+    let code = first["room_code"].as_str().unwrap();
+    let room = state.lobby.get_room(code).unwrap();
+    {
+        let mut room = room.lock().await;
+        room.players[1].ready = true;
+        room.start_game().unwrap();
+    }
+    away(&state, code, 1, 61).await;
+    assert!(room.lock().await.players[1].was_human);
+}
+
+#[tokio::test]
+async fn ordinary_lobby_seats_are_still_released_after_a_minute() {
+    let Some(state) = new_state().await else {
+        return;
+    };
+    let (code, _, _) = state
+        .lobby
+        .create_room("Alice".into(), 2, None, 0, 0)
+        .unwrap();
+    let (token, _) = state.lobby.join_room(&code, "Bob".into()).await.unwrap();
+    away(&state, &code, 1, 61).await;
+    assert_eq!(state.lobby.get_session(token.as_str()), None);
+}

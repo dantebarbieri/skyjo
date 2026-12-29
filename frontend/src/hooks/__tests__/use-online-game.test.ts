@@ -379,6 +379,64 @@ describe('useOnlineGame', () => {
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
   });
 
+  describe('returning to a party room', () => {
+    const show = (state: 'visible' | 'hidden') => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    };
+    const join = async (isParty: boolean) => {
+      const hook = renderHook(() => useOnlineGame('ABCDEF', 'valid-token', 0, isParty));
+      await waitFor(() => expect(mockWsInstances.length).toBe(1));
+      act(() => { mockWsInstances[0].onopen?.(); });
+      return hook;
+    };
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('reconnects at once after giving up while hidden, and reports a lost seat', async () => {
+      const { result } = await join(true);
+      show('hidden');
+      fetchResponses = Array.from({ length: 11 }, () => ({ ok: false, status: 500 }));
+      act(() => { mockWsInstances[0].onclose?.({ code: 1006, reason: '' }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15 * 60_000); });
+      expect(result.current.reconnectAttempt).toBe(10);
+      expect(result.current.sessionExpired).toBe(false);
+
+      fetchResponses = [{ ok: false, status: 401 }];
+      show('visible');
+      await waitFor(() => expect(result.current.sessionExpired).toBe(true));
+    });
+
+    it('replaces a socket that no longer answers', async () => {
+      await join(true);
+      show('visible');
+      expect(mockWsInstances[0].send).toHaveBeenCalledWith(JSON.stringify({ type: 'Ping' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+      await waitFor(() => expect(mockWsInstances.length).toBe(2));
+    });
+
+    it('keeps a socket that answers', async () => {
+      await join(true);
+      show('visible');
+      act(() => { mockWsInstances[0].onmessage?.({ data: JSON.stringify({ type: 'Pong' }) }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+      expect(mockWsInstances.length).toBe(1);
+    });
+
+    it('does not take the seat back from a newer tab', async () => {
+      await join(true);
+      act(() => { mockWsInstances[0].onclose?.({ code: 4002, reason: '' }); });
+      show('visible');
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves other rooms alone', async () => {
+      await join(false);
+      show('visible');
+      expect(mockWsInstances[0].send).not.toHaveBeenCalled();
+    });
+  });
+
   describe('deadlineKey increments on new deadlines (#26)', () => {
     it('deadlineKey starts at 0', async () => {
       const { hook } = await connectWs();

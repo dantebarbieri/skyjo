@@ -14,6 +14,7 @@ import {
   roomHeaders,
   savePartySeat,
   storeOnlineSession,
+  type PartyReturn,
 } from '@/lib/online-session';
 import { ACCOUNT_SESSION, ALL_GAMES_URL, useSharedAccount } from '@/lib/shared-accounts';
 import { PartyResponseSchema } from '@/schemas';
@@ -61,13 +62,14 @@ function nameFromHash(hash: string): string {
 export default function PartyRoute() {
   useDocumentTitle('Join Game');
   const { partyId = '' } = useParams<{ partyId: string }>();
-  const { hash } = useLocation();
+  const { hash, state } = useLocation();
+  const rejoin = (state as PartyReturn | null)?.rejoin;
   const navigate = useNavigate();
   const { user, isLoading } = useAuth();
   const shared = useSharedAccount();
   const [timedOut, setTimedOut] = useState(false);
-  const [step, setStep] = useState<'joining' | 'name' | 'error'>('joining');
-  const [error, setError] = useState('');
+  const [step, setStep] = useState<'joining' | 'name' | 'error'>(rejoin === 'failed' ? 'error' : 'joining');
+  const [error, setError] = useState('We could not get you back into the game.');
   const [name, setName] = useState('');
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -93,6 +95,8 @@ export default function PartyRoute() {
         ])
         : null;
 
+      // The server has already said that this seat is gone.
+      if (rejoin) clearPartySeat(partyId);
       let seat = loadPartySeat(partyId);
       // With the account at hand, joining again returns its own seat.
       if (seat?.session_token === ACCOUNT_SESSION && bearer) seat = null;
@@ -122,7 +126,10 @@ export default function PartyRoute() {
 
       if (!mounted.current) return;
       storeOnlineSession(seat);
-      navigate(`/play/online/${seat.room_code}`, { replace: true });
+      navigate(`/play/online/${seat.room_code}`, {
+        replace: true,
+        state: rejoin ? { rejoined: true } satisfies PartyReturn : null,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong joining the game.');
       setStep('error');
@@ -133,7 +140,7 @@ export default function PartyRoute() {
 
   const accountKnown = timedOut || (shared.enabled ? shared.settled : !isLoading);
   useEffect(() => {
-    if (accountKnown) void join();
+    if (accountKnown && rejoin !== 'failed') void join();
   }, [accountKnown, partyId]);
 
   return (

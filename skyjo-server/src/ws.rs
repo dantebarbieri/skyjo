@@ -159,6 +159,15 @@ pub async fn handle_ws(
             }
         }
 
+        // An absent host keeps a party seat for a long time; don't leave the
+        // players who arrive meanwhile without anyone to start the game.
+        if room_guard.party_id.is_some()
+            && room_guard.phase == crate::room::RoomPhase::Lobby
+            && !room_guard.players[room_guard.creator].connected
+        {
+            schedule_host_promotion(room.clone());
+        }
+
         // Subscribe to broadcast channel
         room_guard.broadcast_tx.subscribe()
     };
@@ -398,14 +407,7 @@ pub async fn handle_ws(
 
         // Schedule auto-promote host if the disconnected player was the host
         if player_index == room_guard.creator {
-            let room_clone = room.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(10)).await;
-                let mut room_guard = room_clone.lock().await;
-                if room_guard.auto_promote_host() {
-                    room_guard.broadcast_lobby_state();
-                }
-            });
+            schedule_host_promotion(room.clone());
         }
 
         // Schedule auto-kick or bot-conversion check for this player
@@ -415,6 +417,17 @@ pub async fn handle_ws(
     }
 
     tracing::info!("Player {player_index} disconnected from room {room_code}");
+}
+
+/// Hand the host role to a connected player if the host stays away for 10 s.
+fn schedule_host_promotion(room: SharedRoom) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let mut room_guard = room.lock().await;
+        if room_guard.auto_promote_host() {
+            room_guard.broadcast_lobby_state();
+        }
+    });
 }
 
 async fn handle_client_message(
@@ -869,6 +882,7 @@ pub fn schedule_disconnect_check(
                     return;
                 }
                 // In Lobby or GameOver, kick as before
+                let timeout = room_guard.idle_seat_timeout();
                 let kicked = room_guard.auto_kick_disconnected(timeout);
                 for (_, token) in &kicked {
                     if let Some(t) = token {
@@ -1218,6 +1232,17 @@ pub async fn after_game_start(
     room_code: &str,
 ) {
     room_guard.broadcast_game_state();
+
+    // A party player who was already absent gets the in-game grace from here.
+    if room_guard.party_id.is_some()
+        && room_guard
+            .players
+            .iter()
+            .any(|p| p.disconnected_at.is_some())
+    {
+        let delay = room_guard.effective_disconnect_bot_timeout();
+        schedule_disconnect_check(room.clone(), state.clone(), delay);
+    }
 
     let game_id = room_guard.game_id;
     let game_seed = room_guard.game_seed;

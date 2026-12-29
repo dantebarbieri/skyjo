@@ -46,6 +46,27 @@ export function savePartySeat(partyId: string, seat: PartySeat) {
   localStorage.setItem(partyKey(partyId), JSON.stringify(seat));
 }
 
+/** The party whose seat this browser holds in the given room, if any. */
+export function partyForRoom(roomCode: string | null): string | null {
+  const prefix = partyKey('');
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(prefix)) continue;
+    const partyId = key.slice(prefix.length);
+    if (loadPartySeat(partyId)?.room_code === roomCode) return partyId;
+  }
+  return null;
+}
+
+/**
+ * History state for returning to a party after losing the seat. `rejoin` sends
+ * the party page to take a new one; `rejoined` marks the room page it leads to
+ * until the player is seated, so a second loss shows an error, not a loop.
+ */
+export interface PartyReturn {
+  rejoin?: 'auto' | 'failed';
+  rejoined?: boolean;
+}
+
 export function clearPartySeat(partyId: string) {
   localStorage.removeItem(partyKey(partyId));
 }

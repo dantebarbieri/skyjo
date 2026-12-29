@@ -26,6 +26,10 @@ pub const RATED_IDLE_GRACE: Duration = Duration::from_secs(300);
 /// Strategy that takes over a forfeited rated seat (the default bot).
 pub const RATED_TAKEOVER_STRATEGY: &str = "Greedy";
 
+/// How long an absent player keeps their seat in a party lobby. People leave the
+/// page to send the link on; the host can still kick them sooner.
+pub const PARTY_LOBBY_GRACE: Duration = Duration::from_secs(600);
+
 /// Most seats a room can have.
 pub const MAX_PLAYERS: usize = 8;
 
@@ -1141,6 +1145,9 @@ impl Room {
     pub fn disconnect_check_schedule(&self) -> Vec<Duration> {
         if self.is_rated() {
             vec![RATED_TURN_GRACE, RATED_IDLE_GRACE]
+        } else if self.party_id.is_some() {
+            // The game may start or end before they return.
+            vec![self.effective_disconnect_bot_timeout(), PARTY_LOBBY_GRACE]
         } else {
             vec![self.effective_disconnect_bot_timeout()]
         }
@@ -1290,6 +1297,15 @@ impl Room {
     /// Get the effective disconnect-to-bot timeout in seconds.
     pub fn effective_disconnect_bot_timeout(&self) -> Duration {
         Duration::from_secs(self.disconnect_bot_timeout_secs.unwrap_or(60) as u64)
+    }
+
+    /// How long a disconnected player keeps their seat outside a game.
+    pub fn idle_seat_timeout(&self) -> Duration {
+        if self.party_id.is_some() && self.phase == RoomPhase::Lobby {
+            PARTY_LOBBY_GRACE
+        } else {
+            self.effective_disconnect_bot_timeout()
+        }
     }
 
     /// Credit a store quiesce like downtime: shift the turn clock, disconnect

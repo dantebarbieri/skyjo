@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,7 +16,7 @@ import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
-import { rememberPlayerName, roomHeaders, storeOnlineSession } from '@/lib/online-session';
+import { partyForRoom, rememberPlayerName, roomHeaders, storeOnlineSession, type PartyReturn } from '@/lib/online-session';
 import { FindMatch } from '@/components/find-match';
 import {
   useOnlineGame,
@@ -90,7 +90,22 @@ export default function PlayOnlineRoute() {
     return stored ? parseInt(stored, 10) : null;
   });
 
-  const game = useOnlineGame(roomCode, sessionToken, playerIndex);
+  const partyId = useMemo(() => partyForRoom(roomCode), [roomCode]);
+  const game = useOnlineGame(roomCode, sessionToken, playerIndex, partyId != null);
+
+  // A party player whose seat was released while they were away joins again.
+  const { pathname, state: locationState } = useLocation();
+  const rejoined = (locationState as PartyReturn | null)?.rejoined ?? false;
+  const seated = game.roomState != null || game.gameState != null;
+  const seatLost = partyId != null && game.sessionExpired;
+  useEffect(() => {
+    if (seatLost) {
+      const state: PartyReturn = { rejoin: rejoined ? 'failed' : 'auto' };
+      navigate(`/party/${partyId}`, { replace: true, state });
+    } else if (rejoined && seated) {
+      navigate(pathname, { replace: true, state: null });
+    }
+  }, [seatLost, rejoined, seated, partyId, pathname, navigate]);
 
   // Persist session info
   useEffect(() => {
@@ -197,6 +212,8 @@ export default function PlayOnlineRoute() {
       </div>
     );
   }
+
+  if (seatLost) return null;
 
   // Session expired (e.g. after server restart)
   if (game.sessionExpired) {
