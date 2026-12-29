@@ -47,6 +47,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,png,jpg,svg,ico}'],
+        importScripts: ['party-links-sw.js'],
         navigateFallback: '/index.html',
         // Party links come from outside the app, so they always load the current deploy.
         navigateFallbackDenylist: [/^\/api/, /^\/party\//],

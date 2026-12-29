@@ -17,6 +17,7 @@ use tokio::sync::Mutex;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use skyjo_server::error::ServerError;
 use skyjo_server::persistence::Persistence;
 use skyjo_server::room::{Room, RoomPhase};
 use skyjo_server::{AppState, AppStateInner};
@@ -104,35 +105,95 @@ async fn first_open_creates_a_default_room_and_the_second_joins_it() {
     assert_eq!(room.players[1].name, "Bob");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn simultaneous_opens_share_one_room() {
+/// `count` players open the link at the same moment.
+async fn open_at_once(
+    state: &AppState,
+    party: Uuid,
+    count: usize,
+) -> Vec<Result<(skyjo_server::lobby::NewSeat, bool), ServerError>> {
+    let start = Arc::new(tokio::sync::Barrier::new(count));
+    let opens: Vec<_> = (0..count)
+        .map(|i| {
+            let (state, start) = (state.clone(), start.clone());
+            tokio::spawn(async move {
+                let name = format!("Player {i}");
+                let create = || {
+                    state
+                        .lobby
+                        .create_room_as(name.clone(), None, 2, None, 0, 0)
+                };
+                start.wait().await;
+                state
+                    .lobby
+                    .open_party(party, name.clone(), None, create)
+                    .await
+            })
+        })
+        .collect();
+    let mut results = Vec::new();
+    for open in opens {
+        results.push(open.await.unwrap());
+    }
+    results
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn simultaneous_opens_share_one_room_of_up_to_eight() {
     let Some(state) = new_state().await else {
         return;
     };
-    for _ in 0..50 {
+    for round in 1..=50 {
         let party = Uuid::new_v4();
-        let before = state.lobby.rooms.len();
-        let opens = ["Alice", "Bob"].map(|name| {
-            let state = state.clone();
-            tokio::spawn(async move {
-                let create = || state.lobby.create_room_as(name.into(), None, 2, None, 0, 0);
-                state
-                    .lobby
-                    .open_party(party, name.into(), None, create)
-                    .await
-                    .unwrap()
-            })
-        });
-        let mut codes = HashSet::new();
-        let mut created = 0;
-        for open in opens {
-            let ((code, _, _), new) = open.await.unwrap();
-            codes.insert(code);
-            created += usize::from(new);
-        }
-        assert_eq!((codes.len(), created), (1, 1));
-        assert_eq!(state.lobby.rooms.len(), before + 1);
+        let results = open_at_once(&state, party, 9).await;
+        let seated: Vec<_> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+        let codes: HashSet<_> = seated.iter().map(|((code, _, _), _)| code).collect();
+        let seats: HashSet<_> = seated.iter().map(|((_, _, seat), _)| *seat).collect();
+        assert_eq!(codes.len(), 1);
+        assert_eq!(seats, (0..8).collect());
+        assert_eq!(seated.iter().filter(|(_, created)| *created).count(), 1);
+        let refused: Vec<_> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+        assert_eq!(refused, [&ServerError::RoomFull]);
+        assert_eq!(state.lobby.rooms.len(), round);
+        let room = state.lobby.get_room(codes.iter().next().unwrap()).unwrap();
+        assert_eq!(room.lock().await.num_players, 8);
     }
+}
+
+#[tokio::test]
+async fn room_only_grows_when_a_normal_join_would_be_refused() {
+    let Some(state) = new_state().await else {
+        return;
+    };
+    let party = Uuid::new_v4().to_string();
+    let (_, first) = open(&state, &party, "Alice").await;
+    let code = first["room_code"].as_str().unwrap();
+    let room = state.lobby.get_room(code).unwrap();
+    room.lock().await.configure_slot(1, "Bot:Greedy").unwrap();
+
+    // Like any join, the bot's seat goes first.
+    assert_eq!(open(&state, &party, "Bob").await.1["player_index"], 1);
+    room.lock().await.players[1].ready = true;
+    assert_eq!(open(&state, &party, "Carol").await.1["player_index"], 2);
+    // The room code grows the room too, and nobody has to ready up again.
+    let (_, seat) = state.lobby.join_room(code, "Dave".into()).await.unwrap();
+    assert_eq!(seat, 3);
+    let room = room.lock().await;
+    assert_eq!(room.num_players, 4);
+    assert!(room.players[1].ready);
+}
+
+#[tokio::test]
+async fn ordinary_rooms_do_not_grow() {
+    let Some(state) = new_state().await else {
+        return;
+    };
+    let (code, _, _) = state
+        .lobby
+        .create_room("Alice".into(), 2, None, 0, 0)
+        .unwrap();
+    state.lobby.join_room(&code, "Bob".into()).await.unwrap();
+    let refused = state.lobby.join_room(&code, "Carol".into()).await;
+    assert_eq!(refused.unwrap_err(), ServerError::RoomFull);
 }
 
 #[tokio::test]
@@ -155,23 +216,35 @@ async fn full_or_started_room_returns_the_join_error() {
     let Some(state) = new_state().await else {
         return;
     };
-    let party = Uuid::new_v4().to_string();
-    let (_, first) = open(&state, &party, "Alice").await;
-    open(&state, &party, "Bob").await;
+    let party = Uuid::new_v4();
+    let code = open_at_once(&state, party, 8).await.remove(0).unwrap().0.0;
 
-    let (status, body) = open(&state, &party, "Carol").await;
+    let (status, body) = open(&state, &party.to_string(), "Ninth").await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "RoomFull");
 
+    let small = Uuid::new_v4().to_string();
+    let (_, first) = open(&state, &small, "Alice").await;
+    open(&state, &small, "Bob").await;
     let room = state
         .lobby
         .get_room(first["room_code"].as_str().unwrap())
         .unwrap();
     room.lock().await.phase = RoomPhase::InGame;
-    let (status, body) = open(&state, &party, "Carol").await;
+    let (status, body) = open(&state, &small, "Carol").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["code"], "GameAlreadyStarted");
-    assert_eq!(state.lobby.rooms.len(), 1);
+    assert_eq!(room.lock().await.num_players, 2);
+    assert_eq!(
+        state
+            .lobby
+            .get_room(&code)
+            .unwrap()
+            .lock()
+            .await
+            .num_players,
+        8
+    );
 }
 
 #[tokio::test]

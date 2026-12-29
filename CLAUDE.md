@@ -107,7 +107,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - `POST /api/rooms` — create a room (returns room code + session token)
 - `GET /api/rooms/{code}` — room info
 - `POST /api/rooms/{code}/join` — join a room (returns session token)
-- `POST /api/party/{party_id}` — open a party link (`/party/{uuid}`): the first caller hosts a new default room (2 seats, Standard rules, 60 s turns), later callers join it. Body `{player_name}`; returns the join response plus `room_code` and `created`. The mapping lives in `Lobby::parties` as long as the room and is saved with room snapshots and game logs
+- `POST /api/party/{party_id}` — open a party link (`/party/{uuid}`): the first caller hosts a new default room (2 seats, Standard rules, 60 s turns), later callers join it, and a full party lobby grows by a seat per join, up to 8. Body `{player_name}`; returns the join response plus `room_code` and `created`. The mapping lives in `Lobby::parties` as long as the room and is saved with room snapshots and game logs
 - `GET /api/rooms/{code}/ws?token=...` — WebSocket upgrade (authenticated via session token)
 - `POST /api/history/local` — history for a finished browser-played game (one signed-in full account vs computer players). Bearer game token, ≤1 MiB `{schema, client_game_id, rules_rev, engine_build, started_at, ended_at, human_seat, record: {config, actions}}`. The server replays the record with its engine (legal actions, must reach GameOver), stores it like a finished room game (`room_code` `LOCAL`, `config.local` holds the body hash) and stages `report_history` (facet `mode: local`) in one transaction. Returns `stored`/`duplicate` with `/replay/<local_ref>` (`local_ref` = UUIDv5 of `<game>:<account>:<client_game_id>`), `ignored` for guests, 401, 409 (different body), 422 `invalid_record`/`unsupported_rules`, 429 (120/account/hour). Code: `local_history.rs`; browser queue: `frontend/src/lib/local-history.ts`
 - `GET /api/replays/{local_ref}` — replay bundle (JSON) for a finished game; 404 while the game is live. If any human seat was bound to a shared account, requires `Authorization: Bearer <game token>` of one of those accounts (404 otherwise); all-anonymous games stay open
@@ -146,7 +146,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 ### Frontend (`frontend`)
 
 - **React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui**, bundled with Vite 6
-- **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts
+- **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts. `public/party-links-sw.js` is imported by the worker so that workers older than party links are replaced at once
 - **Component architecture**: React components in `src/components/`, custom hooks in `src/hooks/`, pure logic in `src/lib/`, route components in `src/routes/`
 - **WASM context**: `WasmProvider` (`src/contexts/wasm-context.tsx`) loads and provides the WASM module to the component tree
 - **Async simulation via Web Worker**: Simulations run in a dedicated Web Worker (`src/worker.ts`) to avoid blocking the main thread. The worker loads WASM independently, runs games one at a time via `simulate_one()`, accumulates stats incrementally, and posts progress updates to the main thread every ~50ms.

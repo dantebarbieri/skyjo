@@ -135,10 +135,10 @@ rollback window.
 
 #### Party links
 
-`/party/:id` (any UUID) seats everyone who opens it in the same casual room; the
-first person creates it. It works with or without an account. `#name=Mom`
-suggests a name for players who are not signed in. Once the room is gone, the
-same link starts a new one.
+`/party/:id` (any UUID) seats everyone who opens it in the same casual room. The
+first person creates it, and it grows as people join, up to 8. It works with or
+without an account; `#name=Mom` suggests a name for players who are not signed
+in. Once the room is gone, the same link starts a new one.
 
 #### Matchmaking
 

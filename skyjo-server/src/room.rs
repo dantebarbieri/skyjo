@@ -26,6 +26,9 @@ pub const RATED_IDLE_GRACE: Duration = Duration::from_secs(300);
 /// Strategy that takes over a forfeited rated seat (the default bot).
 pub const RATED_TAKEOVER_STRATEGY: &str = "Greedy";
 
+/// Most seats a room can have.
+pub const MAX_PLAYERS: usize = 8;
+
 /// Room lifecycle state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RoomPhase {
@@ -491,29 +494,12 @@ impl Room {
         if self.phase != RoomPhase::Lobby {
             return Err(ServerError::NotInLobby);
         }
-        if !(2..=8).contains(&num_players) {
+        if !(2..=MAX_PLAYERS).contains(&num_players) {
             return Err(ServerError::InvalidNumPlayers);
         }
 
         if num_players > self.num_players {
-            // Add empty slots
-            for _ in self.num_players..num_players {
-                self.players.push(PlayerSlot {
-                    name: String::new(),
-                    slot_type: PlayerSlotType::Empty,
-                    session_token: None,
-                    connected: false,
-                    ip: None,
-                    disconnected_at: None,
-                    was_human: false,
-                    latency_ms: None,
-                    broadcast_lag_count: 0,
-                    user_id: None,
-                    account_id: None,
-                    ready: false,
-                });
-            }
-            self.player_txs.resize(num_players, None);
+            self.add_empty_seats(num_players);
         } else if num_players < self.num_players {
             // Remove slots from the end, but only if they're empty
             for i in (num_players..self.num_players).rev() {
@@ -528,6 +514,38 @@ impl Room {
         self.reset_ready();
         self.touch();
         Ok(())
+    }
+
+    fn add_empty_seats(&mut self, num_players: usize) {
+        for _ in self.num_players..num_players {
+            self.players.push(PlayerSlot {
+                name: String::new(),
+                slot_type: PlayerSlotType::Empty,
+                session_token: None,
+                connected: false,
+                ip: None,
+                disconnected_at: None,
+                was_human: false,
+                latency_ms: None,
+                broadcast_lag_count: 0,
+                user_id: None,
+                account_id: None,
+                ready: false,
+            });
+        }
+        self.player_txs.resize(num_players, None);
+        self.num_players = num_players;
+    }
+
+    /// The seat a new player takes in the lobby. A full party room grows by one
+    /// seat, up to [`MAX_PLAYERS`], so the link works for everyone it is sent to.
+    pub fn seat_for_join(&mut self) -> Option<usize> {
+        let slot = self.next_available_slot();
+        if slot.is_some() || self.party_id.is_none() || self.num_players >= MAX_PLAYERS {
+            return slot;
+        }
+        self.add_empty_seats(self.num_players + 1);
+        Some(self.num_players - 1)
     }
 
     /// Kick a player from the room. Returns their session token so the lobby can clean it up.

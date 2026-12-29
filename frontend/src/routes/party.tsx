@@ -22,7 +22,7 @@ import type { PartySeat } from '@/types';
 const ACCOUNT_WAIT_MS = 2000;
 
 const ERROR_TEXT: Record<string, string> = {
-  RoomFull: 'This game is full. Ask the host to add a seat, then try again.',
+  RoomFull: 'This game is full. You can try again if someone leaves.',
   GameAlreadyStarted: 'This game has already started, so you can’t join it right now.',
   PartyLinkInvalid: 'This party link is not valid. Ask for a new one.',
 };

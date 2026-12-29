@@ -269,7 +269,7 @@ pub async fn join_room(
     }))
 }
 
-/// Seats a new party room starts with; the host can change it in the lobby.
+/// Seats a new party room starts with; it grows as more players join.
 const PARTY_NUM_PLAYERS: usize = 2;
 
 /// `POST /api/party/{party_id}`: open a party link. The first caller hosts a

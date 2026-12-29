@@ -175,14 +175,14 @@ impl Lobby {
         account_id: Option<uuid::Uuid>,
         create: impl FnOnce() -> Result<NewSeat, ServerError>,
     ) -> Result<(NewSeat, bool), ServerError> {
-        match self.party_room(party_id, create)? {
-            (code, Some(seat)) => {
-                if let Some(room) = self.get_room(&code) {
-                    room.lock().await.party_id = Some(party_id);
-                }
-                Ok((seat, true))
-            }
-            (code, None) => {
+        let (code, seat) = self.party_room(party_id, create)?;
+        // Joiners set it too: one can get here before the room's creator does.
+        if let Some(room) = self.get_room(&code) {
+            room.lock().await.party_id = Some(party_id);
+        }
+        match seat {
+            Some(seat) => Ok((seat, true)),
+            None => {
                 let (token, slot) = self.join_room_as(&code, player_name, account_id).await?;
                 Ok(((code, token, slot), false))
             }
@@ -253,7 +253,8 @@ impl Lobby {
             return Err(ServerError::GameAlreadyStarted);
         }
 
-        let slot = room.next_available_slot().ok_or(ServerError::RoomFull)?;
+        let seats = room.num_players;
+        let slot = room.seat_for_join().ok_or(ServerError::RoomFull)?;
 
         let token = account_id.is_none().then(SessionToken::new);
         room.players[slot].name = player_name.clone();
@@ -278,6 +279,10 @@ impl Lobby {
                     },
                 ));
             }
+        }
+        // `PlayerJoined` only describes seats the clients already know.
+        if room.num_players != seats {
+            room.broadcast_lobby_state();
         }
 
         Ok((token, slot))
