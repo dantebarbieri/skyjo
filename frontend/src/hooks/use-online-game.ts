@@ -26,11 +26,16 @@ const WS_CLOSE_SESSION_EXPIRED = 4001;
 const WS_CLOSE_SERVICE_RESTART = 1012;
 const SERVICE_RESTART_RECONNECT_MS = 1000;
 
+/** The same seat connected from another tab or device; reconnecting would take it back. */
+const WS_CLOSE_REPLACED = 4002;
+
 /** Messages the server may answer with `Paused` during a deploy; resent once it clears. */
 const RESENDABLE_TYPES = new Set(['Action', 'StartGame', 'ContinueRound', 'ReadyForNextRound']);
 
 const COLUMN_CLEAR_DELAY_MS = 2500;
 const MAX_RECONNECT_ATTEMPTS = 10;
+/** How long a socket that looks open may stay silent after a ping on return. */
+const WAKE_PING_TIMEOUT_MS = 4000;
 
 /**
  * Build an intermediate "pre-clear" state from a post-clear state.
@@ -97,6 +102,8 @@ export function useOnlineGame(
   roomCode: string | null,
   sessionToken: string | null,
   playerIndex: number | null,
+  /** Party rooms reconnect as soon as the player returns to the page. */
+  isParty = false,
 ): UseOnlineGameReturn {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   const [roomState, setRoomState] = useState<RoomLobbyState | null>(null);
@@ -114,6 +121,8 @@ export function useOnlineGame(
   const lastResendableRef = useRef<{ type: string; [key: string]: unknown } | null>(null);
   const resendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const messageCountRef = useRef(0);
+  const replacedRef = useRef(false);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const reconnectAttemptRef = useRef(0);
   const pendingClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -158,7 +167,9 @@ export function useOnlineGame(
     // browser WebSocket error codes, which don't expose HTTP status.
     const encodedToken = encodeURIComponent(sessionToken);
     const validated = accountSession
-      ? Promise.resolve(new Response(null, { status: 200 }))
+      ? (isParty
+        ? fetch(`/api/rooms/${roomCode}`, { signal: abortController.signal })
+        : Promise.resolve(new Response(null, { status: 200 })))
       : fetch(`/api/rooms/${roomCode}/validate-session?token=${encodedToken}`, {
         signal: abortController.signal,
       });
@@ -166,7 +177,7 @@ export function useOnlineGame(
       .then((res) => {
         if (abortController.signal.aborted) return;
 
-        if (res.status === 401) {
+        if (res.status === 401 || (accountSession && res.status === 404)) {
           // Session is invalid — stop reconnecting
           setSessionExpired(true);
           setConnectionStatus('disconnected');
@@ -216,6 +227,7 @@ export function useOnlineGame(
         };
 
         ws.onmessage = (event) => {
+          messageCountRef.current++;
           let rawMessage: unknown;
 
           try {
@@ -426,6 +438,14 @@ export function useOnlineGame(
             return;
           }
 
+          if (event.code === WS_CLOSE_REPLACED) {
+            replacedRef.current = true;
+            setLastError('This game is open in another tab or on another device. Select Retry to play here.');
+            reconnectAttemptRef.current = MAX_RECONNECT_ATTEMPTS;
+            setReconnectAttempt(MAX_RECONNECT_ATTEMPTS);
+            return;
+          }
+
           // Planned restart: reconnect promptly without spending a retry.
           if (event.code === WS_CLOSE_SERVICE_RESTART && reconnectAttemptRef.current < MAX_RECONNECT_ATTEMPTS) {
             reconnectTimeoutRef.current = setTimeout(connect, SERVICE_RESTART_RECONNECT_MS);
@@ -465,7 +485,7 @@ export function useOnlineGame(
           }, delay);
         }
       });
-  }, [roomCode, sessionToken, accessToken, accountSession, clearPaused]);
+  }, [roomCode, sessionToken, accessToken, accountSession, isParty, clearPaused]);
 
   // Connect when we have room code and token
   useEffect(() => {
@@ -587,10 +607,49 @@ export function useOnlineGame(
   }, [clearPaused]);
 
   const retryConnect = useCallback(() => {
+    clearTimeout(reconnectTimeoutRef.current);
+    replacedRef.current = false;
     reconnectAttemptRef.current = 0;
     setReconnectAttempt(0);
     connect();
   }, [connect]);
+
+  // Phones suspend the page while the player is in another app: on return,
+  // reconnect at once instead of waiting out the backoff (or after it gave up).
+  useEffect(() => {
+    if (!isParty || !roomCode || !sessionToken) return;
+    let pingTimeout: ReturnType<typeof setTimeout> | undefined;
+    const wake = () => {
+      // Above the maximum: kicked, expired or left, so there is nothing to resume.
+      const stopped = replacedRef.current || reconnectAttemptRef.current > MAX_RECONNECT_ATTEMPTS;
+      if (document.visibilityState === 'hidden' || stopped) return;
+      const ws = wsRef.current;
+      if (!ws) {
+        retryConnect();
+        return;
+      }
+      // The socket can look open although the server dropped it long ago.
+      const seen = messageCountRef.current;
+      send({ type: 'Ping' });
+      clearTimeout(pingTimeout);
+      pingTimeout = setTimeout(() => {
+        if (wsRef.current !== ws || messageCountRef.current !== seen) return;
+        ws.onclose = null;
+        ws.close();
+        wsRef.current = null;
+        retryConnect();
+      }, WAKE_PING_TIMEOUT_MS);
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
+    return () => {
+      clearTimeout(pingTimeout);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+    };
+  }, [isParty, roomCode, sessionToken, retryConnect, send]);
 
   return {
     connectionStatus,

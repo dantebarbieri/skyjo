@@ -743,6 +743,7 @@ mod tests {
             genetic_generation: 0,
             queue: None,
             local: None,
+            party_id: None,
         }
     }
 

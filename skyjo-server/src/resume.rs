@@ -83,6 +83,9 @@ pub struct GameRoomConfig {
     /// Browser-played games submitted to `POST /api/history/local`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<crate::local_history::LocalGameInfo>,
+    /// The party link this room was opened from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party_id: Option<uuid::Uuid>,
 }
 
 /// One committed action.
@@ -428,8 +431,7 @@ pub async fn resume_active_rooms(
                     .insert(hash.clone(), (code.clone(), seat.seat));
             }
         }
-        let shared = std::sync::Arc::new(tokio::sync::Mutex::new(room));
-        state.lobby.rooms.insert(code.clone(), shared.clone());
+        let shared = state.lobby.restore_room(room);
         tracing::info!(
             room = %code,
             %local_ref,

@@ -218,6 +218,7 @@ pub fn verify(
         genetic_generation: 0,
         queue: None,
         local: Some(info),
+        party_id: None,
     };
     Ok(VerifiedGame {
         seats,

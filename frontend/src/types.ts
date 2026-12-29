@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  PartySeatSchema,
   CardValueSchema,
   SlotSchema,
   DeckDrawActionSchema,
@@ -119,3 +120,6 @@ export type RoundScoreDetail = z.infer<typeof RoundScoreDetailSchema>;
 export type RoundDetail = z.infer<typeof RoundDetailSchema>;
 export type GamePlayerDetail = z.infer<typeof GamePlayerDetailSchema>;
 export type GameDetail = z.infer<typeof GameDetailSchema>;
+
+// Party links
+export type PartySeat = z.infer<typeof PartySeatSchema>;

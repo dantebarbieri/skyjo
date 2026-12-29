@@ -107,6 +107,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - `POST /api/rooms` — create a room (returns room code + session token)
 - `GET /api/rooms/{code}` — room info
 - `POST /api/rooms/{code}/join` — join a room (returns session token)
+- `POST /api/party/{party_id}` — open a party link (`/party/{uuid}`): the first caller hosts a new default room (2 seats, Standard rules, 60 s turns), later callers join it, and a full party lobby grows by a seat per join, up to 8. Body `{player_name}`; returns the join response plus `room_code` and `created`. The mapping lives in `Lobby::parties` as long as the room and is saved with room snapshots and game logs
 - `GET /api/rooms/{code}/ws?token=...` — WebSocket upgrade (authenticated via session token)
 - `POST /api/history/local` — history for a finished browser-played game (one signed-in full account vs computer players). Bearer game token, ≤1 MiB `{schema, client_game_id, rules_rev, engine_build, started_at, ended_at, human_seat, record: {config, actions}}`. The server replays the record with its engine (legal actions, must reach GameOver), stores it like a finished room game (`room_code` `LOCAL`, `config.local` holds the body hash) and stages `report_history` (facet `mode: local`) in one transaction. Returns `stored`/`duplicate` with `/replay/<local_ref>` (`local_ref` = UUIDv5 of `<game>:<account>:<client_game_id>`), `ignored` for guests, 401, 409 (different body), 422 `invalid_record`/`unsupported_rules`, 429 (120/account/hour). Code: `local_history.rs`; browser queue: `frontend/src/lib/local-history.ts`
 - `GET /api/replays/{local_ref}` — replay bundle (JSON) for a finished game; 404 while the game is live. If any human seat was bound to a shared account, requires `Authorization: Bearer <game token>` of one of those accounts (404 otherwise); all-anonymous games stay open
@@ -138,14 +139,14 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 
 **CLI args:** `--port` (default 8080), `--static-dir` (default `./static`), `--genetic-model-path` (default `./genetic_model.json`), `--admin-addr` / `SKYJO_ADMIN_ADDR` (default `127.0.0.1:9090`).
 
-**Deploy barrier and restart:** A container-local admin listener (`quiesce.rs`, loopback only) serves `POST /admin/quiesce {ttl_secs}`, `POST /admin/release` and `GET /admin/status`; drive it with the `game-admin` CLI inside the container: `docker exec <ctr> game-admin quiesce --ttl 120`, then `game-admin release` (set `GAME_ADMIN_ADDR` to override the address). Quiesce takes the store write lock after in-flight commits finish and auto-releases after its TTL (max 120 s). While held, room creation returns 503 `Updating`, action commits return `Paused`, and turn timers, disconnect grace and bot turns pause; on release the paused time is credited back like downtime. On SIGTERM the server snapshots, closes every WebSocket with code 1012 (Service Restart) and waits up to 5 s; clients reconnect after ~1 s without spending a retry.
+**Deploy barrier and restart:** A container-local admin listener (`quiesce.rs`, loopback only) serves `POST /admin/quiesce {ttl_secs}`, `POST /admin/release` and `GET /admin/status`; drive it with the `game-admin` CLI inside the container: `docker exec <ctr> game-admin quiesce --ttl 120`, then `game-admin release` (set `GAME_ADMIN_ADDR` to override the address). Quiesce takes the store write lock after in-flight commits finish and auto-releases after its TTL (max 120 s). While held, room creation returns 503 `Updating`, action commits return `Paused`, and turn timers, disconnect grace and bot turns pause; on release the paused time is credited back like downtime. On SIGTERM the server snapshots, closes every WebSocket with code 1012 (Service Restart) and waits up to 5 s; clients reconnect after ~1 s without spending a retry. A socket whose seat connects from another tab or device is closed with 4002, and that client does not reconnect on its own.
 
 **Dependencies:** axum (HTTP + WebSocket), tokio (async runtime), tower-http (static files, gzip compression), dashmap (concurrent state), rayon (parallel genetic eval), clap (CLI), tracing (structured logging).
 
 ### Frontend (`frontend`)
 
 - **React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui**, bundled with Vite 6
-- **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts
+- **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts. `public/party-links-sw.js` is imported by the worker so that workers older than party links are replaced at once
 - **Component architecture**: React components in `src/components/`, custom hooks in `src/hooks/`, pure logic in `src/lib/`, route components in `src/routes/`
 - **WASM context**: `WasmProvider` (`src/contexts/wasm-context.tsx`) loads and provides the WASM module to the component tree
 - **Async simulation via Web Worker**: Simulations run in a dedicated Web Worker (`src/worker.ts`) to avoid blocking the main thread. The worker loads WASM independently, runs games one at a time via `simulate_one()`, accumulates stats incrementally, and posts progress updates to the main thread every ~50ms.
@@ -176,6 +177,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | `/play` | PlayRoute | Local multiplayer + vs bots |
 | `/play/online` | PlayOnlineRoute | Online multiplayer lobby |
 | `/play/online/:roomCode` | PlayOnlineRoute | Join existing room |
+| `/party/:partyId` | PartyRoute | Party link: joins the party's room, then redirects to it |
 | `/replay/:id` | ReplayRoute | Online game replay from stored per-step views |
 
 **Key files:** `src/App.tsx` (root), `src/main.tsx` (router + bootstrap), `src/contexts/wasm-context.tsx` (WASM provider), `src/hooks/use-simulation.ts` (worker management), `src/hooks/use-replay.ts` (replay state), `src/hooks/use-interactive-game.ts` (play mode state), `src/hooks/use-online-game.ts` (online multiplayer), `src/hooks/use-bot-turns.ts` (bot automation), `src/lib/replay-engine.ts` (board reconstruction), `src/components/skyjo-card.tsx` (card rendering), `src/types.ts` (TypeScript interfaces + worker message types), `src/worker.ts` (WASM simulation loop)

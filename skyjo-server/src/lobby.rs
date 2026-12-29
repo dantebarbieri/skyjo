@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -9,6 +10,10 @@ use tokio::sync::Mutex;
 use crate::error::ServerError;
 use crate::room::{Room, SharedRoom};
 use crate::session::SessionToken;
+
+/// A seat just taken: (room_code, session_token, player_index). Account seats
+/// have no session token.
+pub type NewSeat = (String, Option<SessionToken>, usize);
 
 /// Global lobby managing all rooms.
 pub struct Lobby {
@@ -25,6 +30,8 @@ pub struct Lobby {
     pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Matchmade rooms by accounts request id (redelivery returns the same room).
     pub queue_requests: DashMap<uuid::Uuid, String>,
+    /// Party link id -> room code, for as long as the room lives.
+    pub parties: DashMap<uuid::Uuid, String>,
 }
 
 impl Lobby {
@@ -36,6 +43,7 @@ impl Lobby {
             max_rooms,
             shutdown: tokio::sync::watch::Sender::new(false),
             queue_requests: DashMap::new(),
+            parties: DashMap::new(),
         }
     }
 
@@ -87,7 +95,7 @@ impl Lobby {
         rules: Option<String>,
         genetic_games_trained: usize,
         genetic_generation: usize,
-    ) -> Result<(String, Option<SessionToken>, usize), ServerError> {
+    ) -> Result<NewSeat, ServerError> {
         let player_name = crate::room::validate_player_name(&player_name)?;
         if !(2..=8).contains(&num_players) {
             return Err(ServerError::InvalidNumPlayers);
@@ -139,6 +147,57 @@ impl Lobby {
         self.rooms.insert(code.clone(), Arc::new(Mutex::new(room)));
         self.queue_requests.insert(request_id, code.clone());
         Ok(code)
+    }
+
+    /// The live room of a party, or the one `create` makes for it. Holding the
+    /// map entry throughout keeps simultaneous opens in one room.
+    fn party_room(
+        &self,
+        party_id: uuid::Uuid,
+        create: impl FnOnce() -> Result<NewSeat, ServerError>,
+    ) -> Result<(String, Option<NewSeat>), ServerError> {
+        match self.parties.entry(party_id) {
+            Entry::Occupied(e) if self.rooms.contains_key(e.get()) => Ok((e.get().clone(), None)),
+            entry => {
+                let seat = create()?;
+                entry.insert(seat.0.clone());
+                Ok((seat.0.clone(), Some(seat)))
+            }
+        }
+    }
+
+    /// Open a party link: seat the caller in the party's room, calling `create`
+    /// for a new one if there is none.
+    pub async fn open_party(
+        &self,
+        party_id: uuid::Uuid,
+        player_name: String,
+        account_id: Option<uuid::Uuid>,
+        create: impl FnOnce() -> Result<NewSeat, ServerError>,
+    ) -> Result<(NewSeat, bool), ServerError> {
+        let (code, seat) = self.party_room(party_id, create)?;
+        // Joiners set it too: one can get here before the room's creator does.
+        if let Some(room) = self.get_room(&code) {
+            room.lock().await.party_id = Some(party_id);
+        }
+        match seat {
+            Some(seat) => Ok((seat, true)),
+            None => {
+                let (token, slot) = self.join_room_as(&code, player_name, account_id).await?;
+                Ok(((code, token, slot), false))
+            }
+        }
+    }
+
+    /// Register a room rebuilt after a restart.
+    pub fn restore_room(&self, room: Room) -> SharedRoom {
+        let code = room.code.clone();
+        if let Some(party_id) = room.party_id {
+            self.parties.insert(party_id, code.clone());
+        }
+        let shared = Arc::new(Mutex::new(room));
+        self.rooms.insert(code, shared.clone());
+        shared
     }
 
     /// Join an existing room. Returns (session_token, player_index).
@@ -194,7 +253,8 @@ impl Lobby {
             return Err(ServerError::GameAlreadyStarted);
         }
 
-        let slot = room.next_available_slot().ok_or(ServerError::RoomFull)?;
+        let seats = room.num_players;
+        let slot = room.seat_for_join().ok_or(ServerError::RoomFull)?;
 
         let token = account_id.is_none().then(SessionToken::new);
         room.players[slot].name = player_name.clone();
@@ -219,6 +279,10 @@ impl Lobby {
                     },
                 ));
             }
+        }
+        // `PlayerJoined` only describes seats the clients already know.
+        if room.num_players != seats {
+            room.broadcast_lobby_state();
         }
 
         Ok((token, slot))
@@ -319,6 +383,7 @@ impl Lobby {
             self.sessions.retain(|_, (c, _)| *c != code);
             self.resumed_sessions.retain(|_, (c, _)| *c != code);
             self.queue_requests.retain(|_, c| *c != code);
+            self.parties.retain(|_, c| *c != code);
             tracing::info!("Cleaned up stale room: {code}");
         }
 
@@ -359,6 +424,16 @@ pub struct JoinRoomResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_token: Option<String>,
     pub player_index: usize,
+}
+
+/// Response after opening a party link.
+#[derive(Debug, Serialize)]
+pub struct PartyResponse {
+    pub room_code: String,
+    /// Whether this request made the room.
+    pub created: bool,
+    #[serde(flatten)]
+    pub seat: JoinRoomResponse,
 }
 
 /// Response for room info (public, no auth needed).

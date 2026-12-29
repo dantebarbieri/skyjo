@@ -16,6 +16,10 @@ use crate::room::{Room, SharedRoom};
 /// RFC 6455 close code "Service Restart": sent to every socket on SIGTERM.
 pub const WS_CLOSE_SERVICE_RESTART: u16 = 1012;
 
+/// Sent to a socket when the same seat connects from another tab or device; the
+/// client must not reconnect, or the two would keep replacing each other.
+pub const WS_CLOSE_REPLACED: u16 = 4002;
+
 /// Stable machine-readable error code from variant name (strips data payloads).
 fn error_code(err: &ServerError) -> String {
     let debug = format!("{:?}", err);
@@ -153,6 +157,15 @@ pub async fn handle_ws(
                     room_guard.broadcast_lobby_state();
                 }
             }
+        }
+
+        // An absent host keeps a party seat for a long time; don't leave the
+        // players who arrive meanwhile without anyone to start the game.
+        if room_guard.party_id.is_some()
+            && room_guard.phase == crate::room::RoomPhase::Lobby
+            && !room_guard.players[room_guard.creator].connected
+        {
+            schedule_host_promotion(room.clone());
         }
 
         // Subscribe to broadcast channel
@@ -367,6 +380,17 @@ pub async fn handle_ws(
     // Player disconnected
     {
         let mut room_guard = room.lock().await;
+        if room_guard.is_seat_taken_over(player_index, &player_msg_rx) {
+            // The seat is still connected, through the newer socket.
+            drop(room_guard);
+            let _ = ws_tx
+                .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                    code: WS_CLOSE_REPLACED,
+                    reason: "Opened somewhere else".into(),
+                })))
+                .await;
+            return;
+        }
         room_guard.players[player_index].connected = false;
         room_guard.players[player_index].disconnected_at = Some(std::time::Instant::now());
         room_guard.remove_player_tx(player_index);
@@ -383,14 +407,7 @@ pub async fn handle_ws(
 
         // Schedule auto-promote host if the disconnected player was the host
         if player_index == room_guard.creator {
-            let room_clone = room.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(10)).await;
-                let mut room_guard = room_clone.lock().await;
-                if room_guard.auto_promote_host() {
-                    room_guard.broadcast_lobby_state();
-                }
-            });
+            schedule_host_promotion(room.clone());
         }
 
         // Schedule auto-kick or bot-conversion check for this player
@@ -400,6 +417,17 @@ pub async fn handle_ws(
     }
 
     tracing::info!("Player {player_index} disconnected from room {room_code}");
+}
+
+/// Hand the host role to a connected player if the host stays away for 10 s.
+fn schedule_host_promotion(room: SharedRoom) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let mut room_guard = room.lock().await;
+        if room_guard.auto_promote_host() {
+            room_guard.broadcast_lobby_state();
+        }
+    });
 }
 
 async fn handle_client_message(
@@ -854,6 +882,7 @@ pub fn schedule_disconnect_check(
                     return;
                 }
                 // In Lobby or GameOver, kick as before
+                let timeout = room_guard.idle_seat_timeout();
                 let kicked = room_guard.auto_kick_disconnected(timeout);
                 for (_, token) in &kicked {
                     if let Some(t) = token {
@@ -1203,6 +1232,17 @@ pub async fn after_game_start(
     room_code: &str,
 ) {
     room_guard.broadcast_game_state();
+
+    // A party player who was already absent gets the in-game grace from here.
+    if room_guard.party_id.is_some()
+        && room_guard
+            .players
+            .iter()
+            .any(|p| p.disconnected_at.is_some())
+    {
+        let delay = room_guard.effective_disconnect_bot_timeout();
+        schedule_disconnect_check(room.clone(), state.clone(), delay);
+    }
 
     let game_id = room_guard.game_id;
     let game_seed = room_guard.game_seed;

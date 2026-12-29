@@ -26,6 +26,13 @@ pub const RATED_IDLE_GRACE: Duration = Duration::from_secs(300);
 /// Strategy that takes over a forfeited rated seat (the default bot).
 pub const RATED_TAKEOVER_STRATEGY: &str = "Greedy";
 
+/// How long an absent player keeps their seat in a party lobby. People leave the
+/// page to send the link on; the host can still kick them sooner.
+pub const PARTY_LOBBY_GRACE: Duration = Duration::from_secs(600);
+
+/// Most seats a room can have.
+pub const MAX_PLAYERS: usize = 8;
+
 /// Room lifecycle state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RoomPhase {
@@ -49,6 +56,8 @@ pub struct RoomSnapshot {
     pub game_state_json: Option<String>,
     pub banned_ips: Vec<String>,
     pub last_winners: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party_id: Option<uuid::Uuid>,
 }
 
 /// Serializable snapshot of a player slot.
@@ -139,6 +148,8 @@ pub struct Room {
     /// Set for rooms created by the accounts matchmaker (design §10.2). Such
     /// rooms are reserved for their seated accounts and cannot be reconfigured.
     pub matchmaking: Option<crate::matchmaking::Matchmade>,
+    /// The party link this room was opened from (see [`crate::open_party`]).
+    pub party_id: Option<uuid::Uuid>,
 }
 
 /// Validate and sanitize a player name.
@@ -239,6 +250,7 @@ impl Room {
             ledger_open: false,
             account_kinds: Default::default(),
             matchmaking: None,
+            party_id: None,
         }
     }
 
@@ -486,28 +498,12 @@ impl Room {
         if self.phase != RoomPhase::Lobby {
             return Err(ServerError::NotInLobby);
         }
-        if !(2..=8).contains(&num_players) {
+        if !(2..=MAX_PLAYERS).contains(&num_players) {
             return Err(ServerError::InvalidNumPlayers);
         }
 
         if num_players > self.num_players {
-            // Add empty slots
-            for _ in self.num_players..num_players {
-                self.players.push(PlayerSlot {
-                    name: String::new(),
-                    slot_type: PlayerSlotType::Empty,
-                    session_token: None,
-                    connected: false,
-                    ip: None,
-                    disconnected_at: None,
-                    was_human: false,
-                    latency_ms: None,
-                    broadcast_lag_count: 0,
-                    user_id: None,
-                    account_id: None,
-                    ready: false,
-                });
-            }
+            self.add_empty_seats(num_players);
         } else if num_players < self.num_players {
             // Remove slots from the end, but only if they're empty
             for i in (num_players..self.num_players).rev() {
@@ -522,6 +518,38 @@ impl Room {
         self.reset_ready();
         self.touch();
         Ok(())
+    }
+
+    fn add_empty_seats(&mut self, num_players: usize) {
+        for _ in self.num_players..num_players {
+            self.players.push(PlayerSlot {
+                name: String::new(),
+                slot_type: PlayerSlotType::Empty,
+                session_token: None,
+                connected: false,
+                ip: None,
+                disconnected_at: None,
+                was_human: false,
+                latency_ms: None,
+                broadcast_lag_count: 0,
+                user_id: None,
+                account_id: None,
+                ready: false,
+            });
+        }
+        self.player_txs.resize(num_players, None);
+        self.num_players = num_players;
+    }
+
+    /// The seat a new player takes in the lobby. A full party room grows by one
+    /// seat, up to [`MAX_PLAYERS`], so the link works for everyone it is sent to.
+    pub fn seat_for_join(&mut self) -> Option<usize> {
+        let slot = self.next_available_slot();
+        if slot.is_some() || self.party_id.is_none() || self.num_players >= MAX_PLAYERS {
+            return slot;
+        }
+        self.add_empty_seats(self.num_players + 1);
+        Some(self.num_players - 1)
     }
 
     /// Kick a player from the room. Returns their session token so the lobby can clean it up.
@@ -669,6 +697,7 @@ impl Room {
             genetic_generation: self.genetic_generation,
             queue: self.matchmaking.as_ref().map(|m| m.info.clone()),
             local: None,
+            party_id: self.party_id,
         };
 
         self.game = Some(game);
@@ -955,6 +984,7 @@ impl Room {
                 .queue
                 .as_ref()
                 .map(crate::matchmaking::Matchmade::resumed),
+            party_id: config.party_id,
         };
         if matches!(
             room.game.as_ref().map(|g| g.get_action_needed()),
@@ -1115,6 +1145,9 @@ impl Room {
     pub fn disconnect_check_schedule(&self) -> Vec<Duration> {
         if self.is_rated() {
             vec![RATED_TURN_GRACE, RATED_IDLE_GRACE]
+        } else if self.party_id.is_some() {
+            // The game may start or end before they return.
+            vec![self.effective_disconnect_bot_timeout(), PARTY_LOBBY_GRACE]
         } else {
             vec![self.effective_disconnect_bot_timeout()]
         }
@@ -1264,6 +1297,15 @@ impl Room {
     /// Get the effective disconnect-to-bot timeout in seconds.
     pub fn effective_disconnect_bot_timeout(&self) -> Duration {
         Duration::from_secs(self.disconnect_bot_timeout_secs.unwrap_or(60) as u64)
+    }
+
+    /// How long a disconnected player keeps their seat outside a game.
+    pub fn idle_seat_timeout(&self) -> Duration {
+        if self.party_id.is_some() && self.phase == RoomPhase::Lobby {
+            PARTY_LOBBY_GRACE
+        } else {
+            self.effective_disconnect_bot_timeout()
+        }
     }
 
     /// Credit a store quiesce like downtime: shift the turn clock, disconnect
@@ -1425,16 +1467,20 @@ impl Room {
             game_state_json,
             banned_ips: self.banned_ips.clone(),
             last_winners: self.last_winners.clone(),
+            party_id: self.party_id,
         }
     }
 
     /// Restore a room from a snapshot. Game state is NOT restored (too complex
     /// to reconstruct `InteractiveGame` from a state snapshot). The room is
     /// placed back in Lobby phase so players can start a new game.
+    ///
+    /// Snapshots hold no session tokens, so nobody can return to an anonymous
+    /// seat. Party rooms free those seats: their players rejoin with the link.
     pub fn from_snapshot(snapshot: RoomSnapshot) -> Self {
         let (broadcast_tx, _) = broadcast::channel(256);
 
-        let players = snapshot
+        let mut players: Vec<PlayerSlot> = snapshot
             .players
             .iter()
             .map(|ps| PlayerSlot {
@@ -1453,13 +1499,29 @@ impl Room {
             })
             .collect();
 
+        let mut creator = snapshot.creator;
+        if snapshot.party_id.is_some() {
+            for p in &mut players {
+                if p.slot_type == PlayerSlotType::Human && p.account_id.is_none() {
+                    p.name.clear();
+                    p.slot_type = PlayerSlotType::Empty;
+                }
+            }
+            if players[creator].slot_type == PlayerSlotType::Empty {
+                let first = |t| players.iter().position(|p| p.slot_type == t);
+                creator = first(PlayerSlotType::Human)
+                    .or_else(|| first(PlayerSlotType::Empty))
+                    .unwrap_or(creator);
+            }
+        }
+
         Room {
             code: snapshot.code,
             // Always restore to Lobby — game state isn't fully restorable
             phase: RoomPhase::Lobby,
             num_players: snapshot.num_players,
             rules_name: snapshot.rules_name,
-            creator: snapshot.creator,
+            creator,
             players,
             game: None,
             last_activity: Instant::now(),
@@ -1482,6 +1544,7 @@ impl Room {
             ledger_open: false,
             account_kinds: Default::default(),
             matchmaking: None,
+            party_id: snapshot.party_id,
         }
     }
 
@@ -1499,6 +1562,15 @@ impl Room {
         if slot < self.player_txs.len() {
             self.player_txs[slot] = None;
         }
+    }
+
+    /// Whether a newer connection replaced the one receiving on `rx`.
+    pub fn is_seat_taken_over(
+        &self,
+        slot: usize,
+        rx: &tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+    ) -> bool {
+        rx.is_closed() && self.player_txs.get(slot).is_some_and(Option::is_some)
     }
 
     /// Send a pre-serialized message to a specific player.
@@ -3663,6 +3735,30 @@ mod tests {
         room.set_player_tx(0, tx);
         room.remove_player_tx(0);
         assert!(room.player_txs[0].is_none());
+    }
+
+    #[test]
+    fn per_player_channel_works_for_seats_added_in_the_lobby() {
+        let mut room = test_room();
+        room.set_num_players(3).unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        room.set_player_tx(2, tx);
+        assert!(room.send_to_player(2, b"hello".to_vec()));
+    }
+
+    #[test]
+    fn newer_connection_takes_over_a_seat() {
+        let mut room = test_room();
+        let (tx, mut first) = tokio::sync::mpsc::unbounded_channel();
+        room.set_player_tx(0, tx);
+        assert!(!room.is_seat_taken_over(0, &first));
+        let (tx, second) = tokio::sync::mpsc::unbounded_channel();
+        room.set_player_tx(0, tx);
+        assert!(first.try_recv().is_err());
+        assert!(room.is_seat_taken_over(0, &first));
+        assert!(!room.is_seat_taken_over(0, &second));
+        room.remove_player_tx(0);
+        assert!(!room.is_seat_taken_over(0, &second));
     }
 
     #[test]

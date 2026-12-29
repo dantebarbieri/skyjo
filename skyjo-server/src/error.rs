@@ -11,6 +11,7 @@ pub enum ServerError {
     RoomFull,
     RoomCodeInvalid,
     MaxRoomsReached,
+    PartyLinkInvalid,
 
     // User errors
     UserNotFound,
@@ -97,6 +98,7 @@ impl ServerError {
             Self::RoomFull => "Room is full".into(),
             Self::RoomCodeInvalid => "Invalid room code format".into(),
             Self::MaxRoomsReached => "Maximum number of rooms reached".into(),
+            Self::PartyLinkInvalid => "This party link is not valid".into(),
             Self::InvalidSlot(s) => format!("Invalid slot: {s}"),
             Self::SlotEmpty => "Slot is already empty".into(),
             Self::SlotOccupied => "Slot is occupied".into(),

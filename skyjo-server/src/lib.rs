@@ -28,7 +28,7 @@ use axum::response::{IntoResponse, Json, Response};
 use error::ServerError;
 use genetic::GeneticTrainingState;
 use lobby::{
-    CreateRoomRequest, CreateRoomResponse, JoinRoomRequest, JoinRoomResponse, Lobby,
+    CreateRoomRequest, CreateRoomResponse, JoinRoomRequest, JoinRoomResponse, Lobby, PartyResponse,
     RoomInfoResponse,
 };
 use persistence::Persistence;
@@ -146,6 +146,40 @@ fn request_account(
     }
 }
 
+type SeatIdentity = (
+    String,
+    Option<uuid::Uuid>,
+    Option<game_accounts::AccountKind>,
+);
+
+/// Who takes a seat: the caller's account under its own name, or an anonymous
+/// player under the requested one.
+fn request_seat(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+    player_name: String,
+) -> Result<SeatIdentity, ServerError> {
+    Ok(match request_account(state, headers)? {
+        Some(player) => (
+            player.name.clone(),
+            Some(player.id),
+            Some(crate::accounts::player_kind(&player)),
+        ),
+        None => (player_name, None, None),
+    })
+}
+
+/// New rooms wait while a deploy is pending.
+fn check_accepting_rooms(state: &AppState) -> Result<(), ServerError> {
+    if state.persistence.gate().is_paused() {
+        return Err(ServerError::Updating);
+    }
+    if state.persistence.is_draining() {
+        return Err(ServerError::Draining);
+    }
+    Ok(())
+}
+
 async fn note_kind(
     state: &AppState,
     code: &str,
@@ -164,24 +198,11 @@ pub async fn create_room(
     headers: axum::http::HeaderMap,
     Json(req): Json<CreateRoomRequest>,
 ) -> Result<Json<CreateRoomResponse>, ServerError> {
-    if state.persistence.gate().is_paused() {
-        return Err(ServerError::Updating);
-    }
-    if state.persistence.is_draining() {
-        return Err(ServerError::Draining);
-    }
-    let account = request_account(&state, &headers)?;
+    check_accepting_rooms(&state)?;
+    let (name, account_id, kind) = request_seat(&state, &headers, req.player_name)?;
     let (genetic_games, genetic_gen) = {
         let g = state.genetic.lock().await;
         (g.total_games_trained, g.generation)
-    };
-    let (name, account_id, kind) = match account {
-        Some(player) => (
-            player.name.clone(),
-            Some(player.id),
-            Some(crate::accounts::player_kind(&player)),
-        ),
-        None => (req.player_name, None, None),
     };
     let (code, token, player_index) = state.lobby.create_room_as(
         name,
@@ -238,20 +259,68 @@ pub async fn join_room(
     headers: axum::http::HeaderMap,
     Json(req): Json<JoinRoomRequest>,
 ) -> Result<Json<JoinRoomResponse>, ServerError> {
-    let (name, account_id, kind) = match request_account(&state, &headers)? {
-        Some(player) => (
-            player.name.clone(),
-            Some(player.id),
-            Some(crate::accounts::player_kind(&player)),
-        ),
-        None => (req.player_name, None, None),
-    };
+    let (name, account_id, kind) = request_seat(&state, &headers, req.player_name)?;
     let (token, player_index) = state.lobby.join_room_as(&code, name, account_id).await?;
     note_kind(&state, &code, account_id, kind).await;
 
     Ok(Json(JoinRoomResponse {
         session_token: token.map(|t| t.to_string()),
         player_index,
+    }))
+}
+
+/// Seats a new party room starts with; it grows as more players join.
+const PARTY_NUM_PLAYERS: usize = 2;
+
+/// `POST /api/party/{party_id}`: open a party link. The first caller hosts a
+/// new room with the default settings; later callers join it.
+pub async fn open_party(
+    State(state): State<AppState>,
+    Path(party_id): Path<String>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<JoinRoomRequest>,
+) -> Result<Json<PartyResponse>, ServerError> {
+    let party_id: uuid::Uuid = party_id
+        .parse()
+        .map_err(|_| ServerError::PartyLinkInvalid)?;
+    let (name, account_id, kind) = request_seat(&state, &headers, req.player_name)?;
+    let (genetic_games, genetic_gen) = {
+        let g = state.genetic.lock().await;
+        (g.total_games_trained, g.generation)
+    };
+    let create = || {
+        check_accepting_rooms(&state)?;
+        // The middleware counts every open as a join; a new room also counts
+        // against the creation limit.
+        if !state
+            .rate_limiter
+            .check(addr.ip(), "room_create", &rate_limit::limits::ROOM_CREATION)
+        {
+            return Err(ServerError::RateLimited);
+        }
+        state.lobby.create_room_as(
+            name.clone(),
+            account_id,
+            PARTY_NUM_PLAYERS,
+            None,
+            genetic_games,
+            genetic_gen,
+        )
+    };
+    let ((room_code, token, player_index), created) = state
+        .lobby
+        .open_party(party_id, name.clone(), account_id, create)
+        .await?;
+    note_kind(&state, &room_code, account_id, kind).await;
+
+    Ok(Json(PartyResponse {
+        room_code,
+        created,
+        seat: JoinRoomResponse {
+            session_token: token.map(|t| t.to_string()),
+            player_index,
+        },
     }))
 }
 
@@ -367,7 +436,7 @@ pub async fn rate_limit_middleware(
         (p, &axum::http::Method::POST) if p.starts_with("/api/rooms") && !p.contains("/join") => {
             ("room_create", &rate_limit::limits::ROOM_CREATION)
         }
-        (p, &axum::http::Method::POST) if p.contains("/join") => {
+        (p, &axum::http::Method::POST) if p.contains("/join") || p.starts_with("/api/party/") => {
             ("room_join", &rate_limit::limits::ROOM_JOIN)
         }
         (p, &axum::http::Method::POST) if p.starts_with("/api/genetic/") => {

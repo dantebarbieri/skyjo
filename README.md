@@ -133,6 +133,17 @@ password on the accounts site. Skyjo's database is only ever written by Skyjo:
 `users.password_hash` is never modified; it is dropped only after the 30-day
 rollback window.
 
+#### Party links
+
+`/party/:id` (any UUID) seats everyone who opens it in the same casual room. The
+first person creates it, and it grows as people join, up to 8. It works with or
+without an account; `#name=Mom` suggests a name for players who are not signed
+in. Once the room is gone, the same link starts a new one.
+
+Players who leave the page keep their seat in a party lobby for 10 minutes, unless
+the host kicks them. If the seat is gone when they return, the page joins the
+party again under the same name.
+
 #### Matchmaking
 
 With accounts enabled, signed-in players get a **Find match** panel on

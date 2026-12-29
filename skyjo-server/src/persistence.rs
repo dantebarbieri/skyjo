@@ -196,6 +196,10 @@ impl Persistence {
                 "007_accounts",
                 include_str!("../../migrations/007_accounts.sql"),
             ),
+            (
+                "008_party_links",
+                include_str!("../../migrations/008_party_links.sql"),
+            ),
         ];
 
         for &(name, sql) in migrations {
@@ -238,8 +242,8 @@ impl Persistence {
         // Upsert the main snapshot row
         sqlx::query(
             "INSERT INTO room_snapshots (room_code, phase_id, num_players, rules_name, creator,
-                turn_timer_secs, disconnect_bot_timeout_secs, game_state_json)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                turn_timer_secs, disconnect_bot_timeout_secs, game_state_json, party_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (room_code) DO UPDATE SET
                 phase_id = EXCLUDED.phase_id,
                 num_players = EXCLUDED.num_players,
@@ -248,6 +252,7 @@ impl Persistence {
                 turn_timer_secs = EXCLUDED.turn_timer_secs,
                 disconnect_bot_timeout_secs = EXCLUDED.disconnect_bot_timeout_secs,
                 game_state_json = EXCLUDED.game_state_json,
+                party_id = EXCLUDED.party_id,
                 updated_at = NOW()",
         )
         .bind(&snapshot.code)
@@ -258,6 +263,7 @@ impl Persistence {
         .bind(snapshot.turn_timer_secs.map(|v| v as i64))
         .bind(snapshot.disconnect_bot_timeout_secs.map(|v| v as i32))
         .bind(&snapshot.game_state_json)
+        .bind(snapshot.party_id)
         .execute(&mut *tx)
         .await?;
 
@@ -328,7 +334,7 @@ impl Persistence {
     ) -> Result<Option<RoomSnapshot>, PersistenceError> {
         let row: Option<SnapshotRow> = sqlx::query_as(
             "SELECT room_code, phase_id, num_players, rules_name, creator,
-                    turn_timer_secs, disconnect_bot_timeout_secs, game_state_json
+                    turn_timer_secs, disconnect_bot_timeout_secs, game_state_json, party_id
              FROM room_snapshots WHERE room_code = $1",
         )
         .bind(room_code)
@@ -348,7 +354,7 @@ impl Persistence {
     pub async fn load_all_room_snapshots(&self) -> Result<Vec<RoomSnapshot>, PersistenceError> {
         let rows: Vec<SnapshotRow> = sqlx::query_as(
             "SELECT room_code, phase_id, num_players, rules_name, creator,
-                    turn_timer_secs, disconnect_bot_timeout_secs, game_state_json
+                    turn_timer_secs, disconnect_bot_timeout_secs, game_state_json, party_id
              FROM room_snapshots",
         )
         .fetch_all(&self.pool)
@@ -461,6 +467,7 @@ impl Persistence {
                 game_state_json: row.game_state_json,
                 banned_ips: banned_by_room.remove(&code).unwrap_or_default(),
                 last_winners: winners_by_room.remove(&code).unwrap_or_default(),
+                party_id: row.party_id,
             });
         }
         Ok(snapshots)
@@ -517,6 +524,7 @@ impl Persistence {
             game_state_json: row.game_state_json,
             banned_ips,
             last_winners: last_winners.into_iter().map(|i| i as usize).collect(),
+            party_id: row.party_id,
         })
     }
 
@@ -2437,6 +2445,7 @@ struct SnapshotRow {
     turn_timer_secs: Option<i64>,
     disconnect_bot_timeout_secs: Option<i32>,
     game_state_json: Option<String>,
+    party_id: Option<Uuid>,
 }
 
 #[derive(Debug, sqlx::FromRow)]

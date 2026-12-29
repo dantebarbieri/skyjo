@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,6 +16,7 @@ import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
+import { partyForRoom, rememberPlayerName, roomHeaders, storeOnlineSession, type PartyReturn } from '@/lib/online-session';
 import { FindMatch } from '@/components/find-match';
 import {
   useOnlineGame,
@@ -26,12 +27,6 @@ import type { RoundRecord, PendingColumnClear } from '@/hooks/use-interactive-ga
 import type { InteractiveGameState, PlayerAction, ActionNeeded } from '@/types';
 
 // --- API helpers ---
-
-function roomHeaders(bearer: string | null): HeadersInit {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (bearer) headers.Authorization = `Bearer ${bearer}`;
-  return headers;
-}
 
 /** With a shared-account bearer the server binds the seat to the account and mints no session token. */
 async function createRoom(playerName: string, numPlayers: number, rules: string, bearer: string | null = null) {
@@ -95,14 +90,27 @@ export default function PlayOnlineRoute() {
     return stored ? parseInt(stored, 10) : null;
   });
 
-  const game = useOnlineGame(roomCode, sessionToken, playerIndex);
+  const partyId = useMemo(() => partyForRoom(roomCode), [roomCode]);
+  const game = useOnlineGame(roomCode, sessionToken, playerIndex, partyId != null);
+
+  // A party player whose seat was released while they were away joins again.
+  const { pathname, state: locationState } = useLocation();
+  const rejoined = (locationState as PartyReturn | null)?.rejoined ?? false;
+  const seated = game.roomState != null || game.gameState != null;
+  const seatLost = partyId != null && game.sessionExpired;
+  useEffect(() => {
+    if (seatLost) {
+      const state: PartyReturn = { rejoin: rejoined ? 'failed' : 'auto' };
+      navigate(`/party/${partyId}`, { replace: true, state });
+    } else if (rejoined && seated) {
+      navigate(pathname, { replace: true, state: null });
+    }
+  }, [seatLost, rejoined, seated, partyId, pathname, navigate]);
 
   // Persist session info
   useEffect(() => {
     if (sessionToken && roomCode && playerIndex != null) {
-      sessionStorage.setItem('skyjo-online-token', sessionToken);
-      sessionStorage.setItem('skyjo-online-room', roomCode);
-      sessionStorage.setItem('skyjo-online-player', playerIndex.toString());
+      storeOnlineSession({ room_code: roomCode, session_token: sessionToken, player_index: playerIndex });
     }
   }, [sessionToken, roomCode, playerIndex]);
 
@@ -129,7 +137,7 @@ export default function PlayOnlineRoute() {
         try {
           const result = await joinRoom(urlRoomCode, sharedName, await accountBearer());
           if (canceled) return;
-          sessionStorage.setItem('skyjo-online-name', sharedName);
+          rememberPlayerName(sharedName);
           setRoomCode(urlRoomCode);
           setSessionToken(result.session_token ?? ACCOUNT_SESSION);
           setPlayerIndex(result.player_index);
@@ -161,7 +169,7 @@ export default function PlayOnlineRoute() {
     setFormError(null);
     try {
       const result = await createRoom(playerName, numPlayers, rules, await accountBearer());
-      sessionStorage.setItem('skyjo-online-name', playerName);
+      rememberPlayerName(playerName);
       setRoomCode(result.room_code);
       setSessionToken(result.session_token ?? ACCOUNT_SESSION);
       setPlayerIndex(result.player_index);
@@ -174,7 +182,7 @@ export default function PlayOnlineRoute() {
     setFormError(null);
     try {
       const result = await joinRoom(code, playerName, await accountBearer());
-      sessionStorage.setItem('skyjo-online-name', playerName);
+      rememberPlayerName(playerName);
       setRoomCode(code);
       setSessionToken(result.session_token ?? ACCOUNT_SESSION);
       setPlayerIndex(result.player_index);
@@ -204,6 +212,8 @@ export default function PlayOnlineRoute() {
       </div>
     );
   }
+
+  if (seatLost) return null;
 
   // Session expired (e.g. after server restart)
   if (game.sessionExpired) {

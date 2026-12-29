@@ -47,8 +47,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,png,jpg,svg,ico}'],
+        importScripts: ['party-links-sw.js'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/],
+        // Party links come from outside the app, so they always load the current deploy.
+        navigateFallbackDenylist: [/^\/api/, /^\/party\//],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MB for WASM
       },
     }),
