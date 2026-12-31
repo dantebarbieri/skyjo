@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AccountsError, accountErrorMessage } from '@danteb/accounts-client';
 import { useAccount } from '@danteb/accounts-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -26,19 +27,36 @@ interface MatchmakingState {
 const POOL_LABELS: Record<string, string> = {
   'skyjo:ffa': 'Rated',
   'skyjo:casual': 'Casual',
+  party: 'Casual',
 };
 
-/** Path within this app for a matchmaking room URL, or null if it points elsewhere. */
+/** How often to ask about a match that is being set up. */
+const POLL_MS = 2000;
+
+/** The last match this page went to, so that coming back to the lobby stays there. */
+let visited: string | null = null;
+
+/** Path within this app for a matchmaking room or party URL, or null if it points elsewhere. */
 export function matchRoomPath(url: string): string | null {
   try {
     const parsed = new URL(url, window.location.origin);
     if (parsed.origin !== window.location.origin) return null;
     if (!parsed.pathname.startsWith(`${BASE}/`)) return null;
-    const m = /^\/rooms\/([A-Za-z0-9_-]+)$/.exec(parsed.pathname.slice(BASE.length));
+    const path = parsed.pathname.slice(BASE.length);
+    if (/^\/party\/[0-9a-f-]+$/i.test(path)) return path;
+    const m = /^\/rooms\/([A-Za-z0-9_-]+)$/.exec(path);
     return m ? roomPath(m[1]) : null;
   } catch {
     return null;
   }
+}
+
+/** The accounts client calls every answer that isn't JSON an outage, even a refusal. */
+function problem(e: unknown): string {
+  if (e instanceof AccountsError && e.code === 'unavailable' && e.status && e.status >= 400 && e.status < 500) {
+    return `Accounts turned down this request (error ${e.status}). Reload the page and try again.`;
+  }
+  return accountErrorMessage(e);
 }
 
 /**
@@ -52,7 +70,6 @@ export function FindMatch() {
   const [pool, setPool] = useState('skyjo:casual');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const navigated = useRef<string | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,11 +83,20 @@ export function FindMatch() {
 
   const state = (matchmaking ?? { state: 'none' }) as MatchmakingState;
 
+  // Accounts announces a match, but not what becomes of it.
+  const settingUp = ['reserved', 'creating', 'assigned'].includes(state.state);
+  useEffect(() => {
+    if (!settingUp) return;
+    const timer = setInterval(() => { client.resync().catch(() => {}); }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [client, settingUp]);
+
   // Go to the room once it is assigned; a game in progress gets a button instead.
+  const returning = state.state === 'playing' || (state.state === 'assigned' && state.url === visited);
   useEffect(() => {
     if (state.state === 'assigned' && state.url) {
-      if (navigated.current === state.url) return;
-      navigated.current = state.url;
+      if (visited === state.url) return;
+      visited = state.url;
       const path = matchRoomPath(state.url);
       if (path) navigate(path);
       else window.location.assign(state.url);
@@ -86,7 +112,7 @@ export function FindMatch() {
       await fn();
       await client.resync();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Matchmaking request failed');
+      setError(problem(e));
     } finally {
       setBusy(false);
     }
@@ -94,6 +120,10 @@ export function FindMatch() {
 
   const join = () => run(() => {
     const rated = config.pools.find(p => p.pool === pool)?.rated ?? false;
+    // The portal looks for casual players here too, so both find each other.
+    if (!rated) {
+      return client.api('/v1/matchmaking/casual', { method: 'POST', body: JSON.stringify({ game: config.game }) });
+    }
     return client.api('/v1/matchmaking/queue', {
       method: 'POST',
       body: JSON.stringify({
@@ -156,10 +186,10 @@ export function FindMatch() {
             <Button variant="outline" onClick={leave} disabled={busy}>Decline</Button>
           </div>
         )}
-        {(state.state === 'creating' || state.state === 'assigned') && (
+        {(state.state === 'creating' || state.state === 'assigned') && !returning && (
           <p className="text-sm text-muted-foreground" role="status">Setting up your game…</p>
         )}
-        {state.state === 'playing' && (
+        {returning && (
           <div className="flex items-center gap-2">
             <p className="flex-1 text-sm">You have a matched game in progress.</p>
             <Button onClick={openGame}>Return to Game</Button>

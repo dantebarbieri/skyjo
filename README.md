@@ -158,11 +158,14 @@ party again under the same name.
 #### Matchmaking
 
 With accounts enabled, signed-in players get a **Find match** panel on
-`/play/online` that queues them through the accounts service for the
-`skyjo:ffa` (rated) or `skyjo:casual` pool. `GET /api/matchmaking/config`
-reports whether queueing is available and lists the pools.
+`/play/online` that queues them through the accounts service. **Rated** uses the
+`skyjo:ffa` pool. **Casual** uses the games portal's own queue
+(`/v1/matchmaking/casual`), so players find each other from either page, and the
+match meets at a party link. `GET /api/matchmaking/config` reports whether
+queueing is available and what to send: accounts pairs only identical requests,
+and opens a rated match only under the same `variant` and `rules_version`.
 
-The server listens for the service's `CreateRoom` events and creates a
+For rated matches the server listens for the service's `CreateRoom` events and creates a
 *matchmade* room with a reserved seat per account. Match links have the form
 `/rooms/:code`, which is every room's page, and join the reserved seat
 automatically. Turn alerts open the same page: a signed-in player with a seat

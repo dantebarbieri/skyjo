@@ -71,18 +71,22 @@ function serveFile(path, response) {
   response.end(readFileSync(served));
 }
 
+async function bodyOf(request) {
+  let body = '';
+  for await (const chunk of request) body += chunk;
+  return body;
+}
+
 /** The accounts service beside the game: who is signed in, and what it was asked. */
 function fakeAccounts() {
-  const accounts = { account: null, down: false, sessions: [] };
+  const accounts = { account: null, down: false, match: { state: 'none' }, queued: [], sessions: [] };
   accounts.handle = async (path, request, response) => {
     const json = (body, status = 200) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     if (accounts.down) return response.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad gateway</h1>');
     if (path === '/login') return response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Sign in</title>');
     const action = /^\/v1\/session\/(ensure|guest|logout)$/.exec(path)?.[1];
     if (action && request.method === 'POST') {
-      let body = '';
-      for await (const chunk of request) body += chunk;
-      const { game, scope } = JSON.parse(body);
+      const { game, scope } = JSON.parse(await bodyOf(request));
       accounts.sessions.push({ action, game, scope });
       if (action === 'guest') accounts.account ??= { id: randomUUID(), name: 'Guest-7Q2K', kind: 'guest', flag: null };
       if (action === 'logout') accounts.account = null;
@@ -91,7 +95,18 @@ function fakeAccounts() {
     }
     if (request.headers.authorization !== 'Bearer accounts-jwt') return json({ error: 'unauthorized' }, 401);
     if (path === '/v1/me/games') return json([]);
-    if (path === '/v1/matchmaking/state') return json({ state: 'none' });
+    if (path === '/v1/matchmaking/state') return json(accounts.match);
+    if (path === '/v1/matchmaking/queue' || path === '/v1/matchmaking/casual') {
+      // As strict as the types of the real service, which refuses in plain text.
+      const asked = JSON.parse(await bodyOf(request));
+      const types = path.endsWith('casual') ? { game: 'string' } : { game: 'string', variant: 'string', pool: 'string', rated: 'boolean', rules_version: 'string' };
+      if (Object.keys(asked).length !== Object.keys(types).length || Object.entries(types).some(([field, type]) => typeof asked[field] !== type)) {
+        return response.writeHead(422, { 'content-type': 'text/plain' }).end('Failed to deserialize the JSON body');
+      }
+      accounts.queued.push(asked.pool ?? 'party');
+      accounts.match = { state: 'queued', partition: { pool: asked.pool ?? 'party' } };
+      return json({ state: 'queued' });
+    }
     if (path === '/v1/events') return response.writeHead(200, { 'content-type': 'text/event-stream' }).write(': hello\n\n');
     json({ error: 'not_found' }, 404);
   };
@@ -140,6 +155,7 @@ async function startHost(api, accounts) {
     if (!pathname.startsWith(`${BASE}/`)) return response.writeHead(404).end();
     if (host.down) return request.socket.destroy();
     const path = pathname.slice(BASE.length);
+    if (path === '/api/matchmaking/config') return json({ ...(await (await fetch(api + path)).json()), enabled: true });
     if (path === '/api/me/rooms') return json(request.headers.authorization === 'Bearer game-jwt' ? host.rooms : []);
     if (path === `/api/replays/${REPLAY}`) return json(replayBundle);
     if (path.startsWith('/api/')) return forward(api, path + search, request, response);
@@ -471,6 +487,24 @@ async function checkAccounts(browser, host, accounts) {
   seats.length = 0;
   await createRoom(page);
   check(seats.join('|') === 'Bearer game-jwt', 'signed in: the room is created with the account', seats.join('|'));
+
+  await lobby();
+  await page.getByRole('combobox').click();
+  await page.getByRole('option', { name: 'Rated' }).click();
+  await button(page, 'Find Match').click();
+  await page.getByText('Searching for a Rated match').waitFor();
+  accounts.match = { state: 'none' };
+  await page.reload();
+  await button(page, 'Find Match').click();
+  await page.getByText('Searching for a Casual match').waitFor();
+  check(accounts.queued.join() === 'skyjo:ffa,party', "find a match: accounts takes both requests, and casual is the portal's queue", accounts.queued.join());
+  accounts.match = { state: 'reserved', request_id: 'r' };
+  await page.reload();
+  await page.getByText('Match found!').waitFor();
+  accounts.match = { state: 'assigned', request_id: 'r', url: `${site}/party/${randomUUID()}` };
+  await page.waitForURL(ROOM);
+  check(true, 'find a match: a casual match leads to its party');
+  accounts.match = { state: 'none' };
 
   await lobby();
   await page.getByText('Playing as Ada').waitFor();
