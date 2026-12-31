@@ -125,10 +125,10 @@ async function startHost(api, accounts) {
       response.writeHead(answer.statusCode, { ...answer.headers, ...(cookies && { 'set-cookie': cookies }) });
       answer.pipe(response);
     });
-    upstream.on('error', () => response.writeHead(502).end());
+    upstream.on('error', () => (response.headersSent ? response.destroy() : response.writeHead(502).end()));
     request.pipe(upstream);
   };
-  const server = http.createServer(async (request, response) => {
+  const answer = async (request, response) => {
     const { pathname, search } = new URL(request.url, 'http://host.invalid');
     host.requests.push(pathname);
     const html = (body) => response.writeHead(200, { 'content-type': 'text/html' }).end(body);
@@ -145,6 +145,12 @@ async function startHost(api, accounts) {
     if (path.startsWith('/api/')) return forward(api, path + search, request, response);
     if (options.frontend) return forward(options.frontend, path + search, request, response);
     serveFile(path, response);
+  };
+  const server = http.createServer((request, response) => {
+    answer(request, response).catch((error) => {
+      // A page that closes may drop a request halfway.
+      if (error.code !== 'ECONNRESET') throw error;
+    });
   });
   server.on('upgrade', (request, socket, head) => {
     host.requests.push(request.url.split('?')[0]);
