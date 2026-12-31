@@ -364,6 +364,7 @@ async fn main() {
             get(skyjo_server::leaderboard::get_game_replay),
         )
         .route("/replays/{local_ref}", get(skyjo_server::get_replay_bundle))
+        .merge(skyjo_server::shared::routes())
         .route(
             "/history/local",
             post(skyjo_server::local_history::submit_local_game).layer(
@@ -396,9 +397,12 @@ async fn main() {
             }),
         );
 
+        let shared_page = skyjo_server::shared::page(ServeFile::new(&index_path));
+
         let site = Router::new()
             .nest("/api", api_routes)
             .route_service("/party/{party_id}", party_page)
+            .route("/shared/{token}", shared_page)
             .fallback_service(static_service)
             .layer(axum::middleware::from_fn_with_state(
                 app_state.clone(),

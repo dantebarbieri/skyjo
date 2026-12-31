@@ -8,6 +8,7 @@ import ConnectionBanner from '@/components/connection-banner';
 import PwaUpdatePrompt from '@/components/pwa-update-prompt';
 import { useAuth } from '@/contexts/auth-context';
 import { initApiClient } from '@/lib/api';
+import { isSharedReplay } from '@/lib/paths';
 
 export default function App() {
   const auth = useAuth();
@@ -37,7 +38,7 @@ export default function App() {
       <div className="min-h-screen bg-background text-foreground">
         <header>
           <NavBar />
-          <AccountHeader />
+          {!isSharedReplay(location.pathname) && <AccountHeader />}
         </header>
         <ConnectionBanner />
         <div className="mx-auto max-w-7xl px-3 py-4 sm:px-4 sm:py-6">

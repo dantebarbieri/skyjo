@@ -133,6 +133,7 @@ pub async fn handle_ws(
                         state,
                         turn_deadline_secs,
                         round_ready,
+                        replay_ref: room_guard.replay_ref(player_index),
                         bots: room_guard.seat_bots(),
                     }
                 }
@@ -341,8 +342,9 @@ pub async fn handle_ws(
                             let turn_deadline_secs = room_guard.turn_deadline_secs();
                             let round_ready = room_guard.get_round_ready().cloned();
                             let bots = room_guard.seat_bots();
+                            let replay_ref = room_guard.replay_ref(player_index);
                             drop(room_guard);
-                            send_msg(&mut ws_tx, &ServerMessage::GameState { state, turn_deadline_secs, round_ready, bots }, wire_format).await;
+                            send_msg(&mut ws_tx, &ServerMessage::GameState { state, turn_deadline_secs, round_ready, replay_ref, bots }, wire_format).await;
                         }
                     }
                     Err(broadcast::error::RecvError::Closed) => {
@@ -493,6 +495,7 @@ async fn handle_parsed_message(
                         state,
                         turn_deadline_secs,
                         round_ready,
+                        replay_ref: room_guard.replay_ref(player_index),
                         bots: room_guard.seat_bots(),
                     })
                 }

@@ -5,12 +5,12 @@
 // fill (DATABASE_URL) and a browser (`pnpm exec playwright install chromium`).
 //
 //   pnpm check:browser [--browser webkit] [--server path/to/skyjo-server]
-//                      [--frontend http://127.0.0.1:8090]
+//                      [--frontend http://127.0.0.1:8090] [--screenshots directory]
 //
 // `--frontend` tests a running nginx with docker/nginx.conf instead of serving dist/ from here. Its
 // /api/ is not used: that always goes to the server started here.
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -29,6 +29,7 @@ const { values: options } = parseArgs({
     browser: { type: 'string', default: 'chromium' },
     server: { type: 'string', default: join(root, 'target/debug/skyjo-server') },
     frontend: { type: 'string' },
+    screenshots: { type: 'string' },
   },
 });
 for (const [ok, problem] of [
@@ -61,6 +62,13 @@ const freePort = () =>
     });
   });
 
+/** Has the server started here answered yet? */
+async function answering(api) {
+  for (let i = 0; i < 200 && !(await fetch(`${api}/api/health`).catch(() => null))?.ok; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 /** What docker/nginx.conf does for files: the file, 404 for a missing build asset, else the app shell. */
 function serveFile(path, response) {
   const file = join(build, normalize(decodeURIComponent(path)));
@@ -91,7 +99,7 @@ function fakeAccounts() {
       if (action === 'guest') accounts.account ??= { id: randomUUID(), name: 'Guest-7Q2K', kind: 'guest', flag: null };
       if (action === 'logout') accounts.account = null;
       if (!accounts.account) return json({ account: null });
-      return json({ access_token: `${scope}-jwt`, expires_at: Math.floor(Date.now() / 1000) + 600, account: accounts.account });
+      return json({ access_token: scope === 'game' && accounts.sign ? accounts.sign(accounts.account) : `${scope}-jwt`, expires_at: Math.floor(Date.now() / 1000) + 600, account: accounts.account });
     }
     if (request.headers.authorization !== 'Bearer accounts-jwt') return json({ error: 'unauthorized' }, 401);
     if (path === '/v1/me/games') return json([]);
@@ -125,9 +133,9 @@ const replayBundle = {
   steps: [{ idx: 0, label: 'Deal', view_after: view }],
 };
 
-/** The shared host. The game server here has accounts off, so what they add to it is imitated. */
+/** The shared host. The game server has accounts off until `checkSharing`, so what they add to it is imitated. */
 async function startHost(api, accounts) {
-  const host = { down: false, requests: [], rooms: [] };
+  const host = { down: false, unreadable: false, requests: [], rooms: [] };
   let visitors = 0;
   const page = (title) => `<!doctype html><title>${title}</title><h1>${title}</h1>`;
   const forward = (target, path, request, response) => {
@@ -157,6 +165,7 @@ async function startHost(api, accounts) {
     const path = pathname.slice(BASE.length);
     if (path === '/api/matchmaking/config') return json({ ...(await (await fetch(api + path)).json()), enabled: true });
     if (path === '/api/me/rooms') return json(request.headers.authorization === 'Bearer game-jwt' ? host.rooms : []);
+    if (host.unreadable && path.startsWith('/api/shared/')) return response.writeHead(422).end();
     if (path === `/api/replays/${REPLAY}`) return json(replayBundle);
     if (path.startsWith('/api/')) return forward(api, path + search, request, response);
     if (options.frontend) return forward(options.frontend, path + search, request, response);
@@ -172,8 +181,8 @@ async function startHost(api, accounts) {
     host.requests.push(request.url.split('?')[0]);
     if (host.down || !request.url.startsWith(`${BASE}/api/`)) return socket.destroy();
     socket.on('error', () => {});
-    if (!request.url.includes('?token=')) {
-      // An account's seat: a server with accounts opens the socket and waits for a sign-in.
+    if (!request.url.includes('?token=') && !accounts.sign) {
+      // An account's seat, while the server has no accounts: one that had would wait for a sign-in.
       const key = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`);
       socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key.digest('base64')}\r\n\r\n`);
       return;
@@ -539,17 +548,224 @@ async function checkAccounts(browser, host, accounts) {
 }
 
 const PASSWORD = 'check-password';
+const ISSUER = 'https://games.danteb.com';
+
+/** The side of the accounts service that only game servers talk to: its key, and who is suspended. */
+async function startIssuer() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const { x } = publicKey.export({ format: 'jwk' });
+  const streams = new Set();
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const event = (value) => `id: ${value.seq}\ndata: ${JSON.stringify(value)}\n\n`;
+  const server = http.createServer((request, response) => {
+    if (!request.url.startsWith('/internal/v1/events')) return response.writeHead(404).end();
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(event({ seq: 1, type: 'Snapshot', revoked_sids: [], suspended_accounts: [], keys: { keys: [{ kid: 'check', kty: 'OKP', crv: 'Ed25519', x }] } }));
+    streams.add(response);
+    const alive = setInterval(() => response.write(': alive\n\n'), 10_000);
+    response.on('close', () => {
+      clearInterval(alive);
+      streams.delete(response);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    sign: (account) => {
+      const iat = Math.floor(Date.now() / 1000);
+      const claims = { iss: ISSUER, sub: account.id, sid: randomUUID(), aud: 'skyjo', kind: account.kind, name: account.name, flag: null, iat, exp: iat + 600, kv: 1 };
+      const text = `${encode({ alg: 'EdDSA', typ: 'JWT', kid: 'check' })}.${encode(claims)}`;
+      return `${text}.${sign(null, Buffer.from(text), privateKey).toString('base64url')}`;
+    },
+    suspend: (id) => streams.forEach((stream) => stream.write(event({ seq: 2, type: 'Suspended', account_id: id }))),
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
+/** Answers every message of the game with the first legal move. Runs in the page and here. */
+function autoplay(socket) {
+  let seat, ready;
+  socket.addEventListener('message', ({ data }) => {
+    const { state } = JSON.parse(data);
+    const needed = state?.action_needed;
+    if (!needed) return;
+    // The server refuses more than a few messages a second.
+    const say = (message) => setTimeout(() => socket.send(JSON.stringify(message)), 150);
+    seat ??= socket.seat;
+    if (needed.type === 'RoundOver') {
+      if (ready !== state.round_number) say({ type: 'ReadyForNextRound' });
+      ready = state.round_number;
+      return;
+    }
+    if ((needed.player ?? -1) !== seat) return;
+    const position = state.boards[seat].indexOf('Hidden');
+    const type = { ChooseInitialFlips: 'InitialFlip', ChooseDraw: 'DrawFromDeck', ChooseDeckDrawAction: 'DiscardAndFlip' }[needed.type];
+    if (type) say({ type: 'Action', action: type === 'DrawFromDeck' ? { type } : { type, position } });
+  });
+}
+
+/** What does not fit the window, is too small for a finger, or makes an iPhone zoom. */
+function misfits() {
+  const found = [];
+  const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  if (wide > 0) found.push(`the page is ${wide}px too wide`);
+  const dialog = [...document.querySelectorAll('*')].find((el) => el.shadowRoot?.querySelector('dialog[open]'));
+  const root = dialog?.shadowRoot ?? document.querySelector('main') ?? document.querySelector('#root');
+  for (const el of root.querySelectorAll('button, input, a[href]')) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || getComputedStyle(el).display === 'inline') continue;
+    const name = el.getAttribute('aria-label') ?? el.textContent;
+    if (box.width < 44 || box.height < 43.5) found.push(`${name}: ${box.width}x${box.height}`);
+    if (box.left < 0 || box.right > innerWidth + 0.5) found.push(`${name} is past the edge`);
+  }
+  return found;
+}
+
+/** A finished online game becomes a link, which opens without an account until it is stopped. */
+async function checkSharing(browser, host, accounts, issuer) {
+  const { site } = host;
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: options.browser !== 'firefox', deviceScaleFactor: 2 };
+  const context = await browser.newContext(phone);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const ada = { id: randomUUID(), name: 'Ada', kind: 'full', flag: null };
+  accounts.account = ada;
+  accounts.sign = issuer.sign;
+  await page.addInitScript(`{
+    const autoplay = ${autoplay};
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) { super(...args); this.seat = 0; autoplay(this); }
+    };
+    navigator.share = async (data) => { window.sent = { ...data, active: navigator.userActivation?.isActive ?? true }; };
+    navigator.clipboard.writeText = async (text) => { window.copied = text; };
+  }`);
+  await page.goto(`${site}/play/online`);
+  await page.getByText('Playing as Ada').waitFor();
+  const code = await createRoom(page);
+  const joined = await (await fetch(`${site}/api/rooms/${code}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player_name: 'Benedict' }) })).json();
+  const ben = new WebSocket(`${site.replace('http', 'ws')}/api/rooms/${code}/ws?token=${joined.session_token}`);
+  ben.seat = joined.player_index;
+  autoplay(ben);
+  await new Promise((resolve) => ben.addEventListener('open', resolve));
+  ben.send(JSON.stringify({ type: 'SetReady', ready: true }));
+  await button(page, 'Start Game').click();
+
+  const share = button(page, 'Share replay');
+  await page.getByRole('heading', { name: 'Game Over' }).waitFor({ timeout: 90_000 });
+  await share.waitFor();
+  check(true, 'sharing: the finished game offers it');
+  await share.click();
+  await button(page, 'Make a link').waitFor();
+  const shot = async (name) => options.screenshots && page.screenshot({ path: join(options.screenshots, `${name}.png`) });
+  await button(page, 'Make a link').click();
+  const field = page.getByRole('textbox', { name: 'Link to this game' });
+  await field.waitFor();
+  const url = await field.inputValue();
+  check(new RegExp(`^${site}/shared/[0-9a-f]{40}$`).test(url), 'sharing: a link', url);
+  const sheet = await button(page, 'Send link').isVisible();
+  if (sheet) {
+    await button(page, 'Send link').click();
+    const sent = await page.evaluate(() => window.sent);
+    check(sent?.url === url && sent.title === 'Skyjo replay' && sent.active, 'sharing: the share sheet opens within the tap', JSON.stringify(sent));
+  }
+  await button(page, 'Copy link').click();
+  await page.getByText('Link copied.').waitFor();
+  check((await page.evaluate(() => window.copied)) === url, 'sharing: the link is copied');
+  await shot('dialog');
+  await page.keyboard.press('Escape');
+  check(await share.evaluate((el) => el === document.activeElement), 'sharing: closing gives the focus back');
+
+  const token = accounts.sign(ada);
+  const list = await (await fetch(`${site}/api/shares`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  const [[localRef, path]] = Object.entries(list.shares);
+  check(`${site}${path}` === url && !url.includes(localRef), "sharing: the player's list has the same link", JSON.stringify(list));
+
+  // Someone else, with an account of their own, whom the page must not look up.
+  const visitor = await (await browser.newContext(phone)).newPage();
+  visitor.on('pageerror', (error) => errors.push(String(error)));
+  const asked = [];
+  visitor.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  await visitor.goto(url);
+  const shown = visitor.getByRole('heading', { level: 1, name: 'A game shared by Ada' });
+  await shown.waitFor();
+  await visitor.evaluate(() => navigator.serviceWorker.ready);
+  await visitor.reload();
+  await shown.waitFor();
+  check((await visitor.title()).startsWith('Shared replay'), 'shared page: its title', await visitor.title());
+  for (let i = 0; i < 12; i++) await button(visitor, 'Next').click();
+  const text = await visitor.locator('body').innerText();
+  check(text.includes('Player 2') && !text.includes('Benedict'), 'shared page: only the sharer has a name');
+  check((await button(visitor, 'Share replay').count()) === 0, 'shared page: no share button');
+  check((await visitor.locator('meta[name=robots]').getAttribute('content')).includes('noindex'), 'shared page: hidden from search');
+  check(!asked.some((path) => path.startsWith('/accounts/')), 'shared page: asks for no account', asked.join());
+  if (options.screenshots) {
+    await visitor.evaluate(() => scrollTo(0, 0));
+    await visitor.screenshot({ path: join(options.screenshots, 'shared.png') });
+  }
+
+  // The smallest phone, with large text, on a light and a dark device.
+  await page.goto(`${site}/replay/${localRef}`);
+  await share.click();
+  await field.waitFor();
+  check((await field.inputValue()) === url, 'replay page: the same link');
+  for (const at of [page, visitor]) {
+    await at.setViewportSize({ width: 320, height: 568 });
+    for (const [colorScheme, size] of [['light', '100%'], ['dark', '100%'], ['dark', '200%']]) {
+      await at.emulateMedia({ colorScheme });
+      await at.evaluate((size) => { document.documentElement.style.fontSize = size; }, size);
+      const wrong = await at.evaluate(misfits);
+      check(wrong.length === 0, `${at === page ? 'dialog' : 'shared page'}: fits 320 px, ${colorScheme}, text at ${size}`, wrong.join('; '));
+      if (options.screenshots) await at.screenshot({ path: join(options.screenshots, `${at === page ? 'dialog' : 'shared'}-320-${colorScheme}-${size.slice(0, -1)}.png`) });
+    }
+    await at.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  }
+
+  await button(page, 'Stop sharing').click();
+  await page.getByText('The old link no longer works').waitFor();
+  await visitor.reload();
+  const dead = visitor.getByRole('heading', { name: 'This link does not work any more' });
+  await dead.waitFor();
+  check(true, 'sharing: a stopped link is dead');
+  await button(page, 'Make a link').click();
+  await field.waitFor();
+  const renewed = await field.inputValue();
+  check(renewed !== url, 'sharing: the next link is new');
+  await visitor.reload();
+  await dead.waitFor();
+  await visitor.goto(renewed);
+  await shown.waitFor();
+  issuer.suspend(ada.id);
+  for (let i = 0; i < 50 && (await fetch(renewed.replace('/shared/', '/api/shared/'))).status !== 404; i++) {
+    await visitor.waitForTimeout(100);
+  }
+  await visitor.reload();
+  await dead.waitFor();
+  check(true, "sharing: a suspended player's link is dead");
+  host.unreadable = true;
+  await visitor.reload();
+  await visitor.getByRole('heading', { name: 'This replay cannot be played here' }).waitFor();
+  check(true, 'shared page: a replay of another version is explained');
+  await visitor.getByRole('link', { name: 'See the game' }).click();
+  await visitor.waitForURL(`${site}/rules`);
+  await visitor.locator('accounts-header').getByText('Ada').first().waitFor();
+  check(asked.some((path) => path.startsWith('/accounts/')), 'shared page: going on to the game finds the account');
+  check(errors.length === 0, 'sharing: no page errors', errors.join(' | '));
+  ben.close();
+}
+
 const data = mkdtempSync(join(tmpdir(), 'skyjo-check-'));
 const [port, adminPort] = [await freePort(), await freePort()];
 const args = ['--port', String(port), '--admin-addr', `127.0.0.1:${adminPort}`, '--data-dir', data];
 const env = { PATH: process.env.PATH, DATABASE_URL: process.env.DATABASE_URL, SKYJO_JWT_SECRET: randomUUID(), RUST_LOG: 'warn' };
-const game = spawn(options.server, args, { env, stdio: 'inherit' });
+let game = spawn(options.server, args, { env, stdio: 'inherit' });
 const api = `http://127.0.0.1:${port}`;
-let browser, host;
+let browser, host, issuer;
 try {
-  for (let i = 0; i < 200 && !(await fetch(`${api}/api/health`).catch(() => null))?.ok; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await answering(api);
   // Without a first user every page leads to the setup page.
   await fetch(`${api}/api/auth/setup`, {
     method: 'POST',
@@ -561,11 +777,23 @@ try {
   host = await startHost(api, accounts);
   await checkSite(browser, host, accounts);
   await checkAccounts(browser, host, accounts);
+
+  // Sharing needs a server with accounts, so this one gets some.
+  game.kill();
+  await new Promise((resolve) => (game.exitCode === null && game.signalCode === null ? game.on('exit', resolve) : resolve()));
+  issuer = await startIssuer();
+  game = spawn(options.server, args, {
+    env: { ...env, ACCOUNTS_INTERNAL_URL: issuer.url, ACCOUNTS_PUBLIC_URL: ISSUER, ACCOUNTS_CREDENTIAL: 'check', RUST_LOG: 'error' },
+    stdio: 'inherit',
+  });
+  await answering(api);
+  await checkSharing(browser, host, accounts, issuer);
 } catch (error) {
   check(false, 'the check ran to the end', String(error));
 } finally {
   await browser?.close();
   host?.close();
+  issuer?.close();
   game.kill();
   rmSync(data, { recursive: true, force: true });
 }

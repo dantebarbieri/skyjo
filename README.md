@@ -24,6 +24,7 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 - **11 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, and Genetic (neural network)
 - **Extensible rules** — the engine supports alternate rule sets (currently Standard rules; the architecture allows adding variants like "Aunt Janet Rules")
 - **Game replay** — step through any game turn-by-turn with an animated board
+- **Shared replays** — turn a finished online game into a link anyone can open, with nobody's name but yours
 - **Live visualization** — watch games play out in real time with adjustable speed
 - **Deterministic** — every simulation is seeded and fully reproducible
 
@@ -341,6 +342,8 @@ pnpm exec playwright install chromium webkit
 VITE_ACCOUNTS=1 pnpm build
 DATABASE_URL=postgres://... pnpm check:browser                    # or --browser webkit
 ```
+
+`--screenshots <directory>` also saves pictures of the share dialog and a shared replay.
 
 ## License
 

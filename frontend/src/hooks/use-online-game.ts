@@ -87,6 +87,8 @@ interface UseOnlineGameReturn {
   roundReady: boolean[] | null;
   /** Per seat, the bot playing it (null for humans). */
   seatBots: (SeatBot | null)[];
+  /** The finished game's `local_ref`, for a player whose account may share it. */
+  replayRef: string | null;
   reconnectAttempt: number;
   maxReconnectAttempts: number;
   applyAction: (action: PlayerAction) => void;
@@ -126,6 +128,7 @@ export function useOnlineGame(
   const [pendingClearColumns, setPendingClearColumns] = useState<PendingColumnClear[] | null>(null);
   const [roundReady, setRoundReady] = useState<boolean[] | null>(null);
   const [seatBots, setSeatBots] = useState<(SeatBot | null)[]>([]);
+  const [replayRef, setReplayRef] = useState<string | null>(null);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [updating, setUpdating] = useState(false);
   const lastResendableRef = useRef<{ type: string; [key: string]: unknown } | null>(null);
@@ -299,6 +302,8 @@ export function useOnlineGame(
               }
             }
           }
+
+          if ('state' in msg) setReplayRef(('replay_ref' in msg && msg.replay_ref) || null);
 
           switch (msg.type) {
             case 'RoomState':
@@ -648,6 +653,7 @@ export function useOnlineGame(
     setSessionExpired(false);
     setPendingClearColumns(null);
     setRoundReady(null);
+    setReplayRef(null);
     clearPaused();
   }, [clearPaused]);
 
@@ -712,6 +718,7 @@ export function useOnlineGame(
     pendingClearColumns,
     roundReady,
     seatBots,
+    replayRef,
     reconnectAttempt,
     maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
     applyAction,

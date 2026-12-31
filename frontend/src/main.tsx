@@ -21,6 +21,7 @@ import SetupRoute from '@/routes/setup';
 import LeaderboardRoute from '@/routes/leaderboard';
 import GameDetailRoute from '@/routes/game-detail';
 import ReplayRoute from '@/routes/replay';
+import SharedReplayRoute from '@/routes/shared-replay';
 import ScorecardRoute from '@/routes/scorecard';
 import './index.css';
 
@@ -53,6 +54,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="leaderboard" element={<LeaderboardRoute />} />
               <Route path="leaderboard/:gameId" element={<GameDetailRoute />} />
               <Route path="replay/:id" element={<ReplayRoute />} />
+              <Route path="shared/:token" element={<SharedReplayRoute />} />
             </Route>
           </Routes>
         </WasmProvider>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { SeatName } from '@/components/seat-name';
+import { ShareReplay } from '@/components/share-replay';
 import SkyjoCard, { PileCard } from '@/components/skyjo-card';
 import { useSharedAccount } from '@/lib/shared-accounts';
 import { loadReplay, slotAt, type ReplayBundle, type ReplayLoad } from '@/lib/replay-bundle';
@@ -70,7 +71,14 @@ export default function ReplayRoute() {
         </Message>
       );
     case 'ok':
-      return <ReplayViewer bundle={state.bundle} />;
+      return (
+        <>
+          <div className="mx-auto flex max-w-5xl justify-end sm:px-4">
+            <ShareReplay localRef={id} />
+          </div>
+          <ReplayViewer bundle={state.bundle} />
+        </>
+      );
   }
 }
 
@@ -88,21 +96,26 @@ function download(id: string, raw: unknown) {
   URL.revokeObjectURL(url);
 }
 
-export function ReplayViewer({ bundle }: { bundle: ReplayBundle }) {
+/** Opens at the end, or at `first`. */
+export function ReplayViewer({ bundle, first }: { bundle: ReplayBundle; first?: number }) {
   const last = bundle.steps.length - 1;
-  const [index, setIndex] = useState(last);
+  const [index, setIndex] = useState(first ?? last);
   const step = bundle.steps[Math.min(index, last)];
   const view = step.view_after;
   const outcome = bundle.header.outcome;
-  const strategyAt = (p: number) => bundle.header.seats.find((s) => s.seat === p)?.bot_strategy;
+  const botAt = (p: number) => {
+    const seat = bundle.header.seats.find((s) => s.seat === p);
+    return seat?.bot_strategy ? { strategy: seat.bot_strategy, standIn: seat.stand_in } : null;
+  };
+  const control = 'h-11 grow px-2 sm:grow-0 sm:px-4';
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4 py-4 sm:px-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={() => setIndex(0)} disabled={index === 0}>
+        <Button variant="outline" className={control} onClick={() => setIndex(0)} disabled={index === 0}>
           First
         </Button>
-        <Button variant="outline" onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={index === 0}>
+        <Button variant="outline" className={control} onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={index === 0}>
           Previous
         </Button>
         <input
@@ -112,17 +125,17 @@ export function ReplayViewer({ bundle }: { bundle: ReplayBundle }) {
           max={last}
           value={index}
           onChange={(e) => setIndex(Number(e.target.value))}
-          className="flex-1"
+          className="order-first h-11 basis-full sm:order-none sm:flex-1"
         />
-        <Button variant="outline" onClick={() => setIndex((i) => Math.min(last, i + 1))} disabled={index === last}>
+        <Button variant="outline" className={control} onClick={() => setIndex((i) => Math.min(last, i + 1))} disabled={index === last}>
           Next
         </Button>
-        <Button variant="outline" onClick={() => setIndex(last)} disabled={index === last}>
+        <Button variant="outline" className={control} onClick={() => setIndex(last)} disabled={index === last}>
           Last
         </Button>
       </div>
       <div className="text-sm text-muted-foreground">
-        Step {index} of {last} · Round {view.round_number} · <span data-testid="step-label">{step.label}</span>
+        Step {index} of {last} · Round {view.round_number + 1} · <span data-testid="step-label">{step.label}</span>
       </div>
       <div className="flex items-center gap-4">
         <PileCard value={null} label="Deck" count={view.deck.length} size="sm" />
@@ -135,18 +148,15 @@ export function ReplayViewer({ bundle }: { bundle: ReplayBundle }) {
           <div key={p} className="rounded-lg border p-3">
             <div className="mb-2 flex justify-between gap-2 text-sm font-medium">
               <span>
-                <SeatName
-                  name={view.player_names[p]}
-                  bot={strategyAt(p) ? { strategy: strategyAt(p) } : null}
-                />
+                <SeatName name={view.player_names[p]} bot={botAt(p)} />
                 {outcome && index === last && outcome.winners.includes(p) ? ' 👑' : ''}
               </span>
               <span>Total {view.cumulative_scores[p]}</span>
             </div>
-            <div className="grid w-fit gap-1" style={{ gridTemplateColumns: `repeat(${view.num_cols}, auto)` }}>
+            <div className="grid w-fit gap-1" style={{ gridTemplateColumns: `repeat(${view.num_cols}, minmax(0, 2.5rem))` }}>
               {Array.from({ length: view.num_rows }, (_, row) =>
                 Array.from({ length: view.num_cols }, (_, col) => (
-                  <SkyjoCard key={`${row}-${col}`} slot={slotAt(view, p, row, col)} size="sm" />
+                  <SkyjoCard key={`${row}-${col}`} slot={slotAt(view, p, row, col)} size="sm" className="aspect-5/7 h-auto w-full" />
                 )),
               )}
             </div>

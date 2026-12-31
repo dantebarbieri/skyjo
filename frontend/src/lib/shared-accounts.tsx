@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { AccountsClient, type Account } from '@danteb/accounts-client';
 import { AccountsProvider, useAccount } from '@danteb/accounts-react';
+import { isSharedReplay } from '@/lib/paths';
 
 /**
  * Shared accounts, which the shared host serves beside this game. Entirely
@@ -44,7 +46,13 @@ const disabled: SharedAccount = {
 
 export function SharedAccountsProvider({ children }: { children: ReactNode }) {
   if (!accountsClient) return children;
-  return <AccountsProvider client={accountsClient}>{children}</AccountsProvider>;
+  return <StartedAccounts client={accountsClient}>{children}</StartedAccounts>;
+}
+
+/** Someone who follows a link to a replay is not looked up until they go on to the game. */
+function StartedAccounts({ client, children }: { client: AccountsClient; children: ReactNode }) {
+  const watching = isSharedReplay(useLocation().pathname);
+  return <AccountsProvider client={client} autoStart={!watching}>{children}</AccountsProvider>;
 }
 
 // Chosen once at module load, so hook order is stable across renders.
