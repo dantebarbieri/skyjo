@@ -37,7 +37,7 @@ curl -fsS -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "$host/"
 
 expect / 200 text/html
 cp "$work/body" "$work/index.html"
-for path in /play/online '/rooms/ABC234?x=1' /replay/3f2b8c1e-7a4d-4e0b-9c55-0d1f6a2b7e90 /party/3f2b8c1e-7a4d-4e0b-9c55-0d1f6a2b7e90; do
+for path in /play/online /scorecard '/scorecard?id=3f2b8c1e-7a4d-4e0b-9c55-0d1f6a2b7e90' '/rooms/ABC234?x=1' /replay/3f2b8c1e-7a4d-4e0b-9c55-0d1f6a2b7e90 /party/3f2b8c1e-7a4d-4e0b-9c55-0d1f6a2b7e90; do
   expect "$path" 200 text/html
   cmp -s "$work/body" "$work/index.html" || fail "$path is not the app shell"
   cached "$path" no-cache

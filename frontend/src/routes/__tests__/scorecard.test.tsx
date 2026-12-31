@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import ScorecardRoute from '@/routes/scorecard';
-import { loadGames } from '@/lib/manual-scorecard';
+import { loadGames, STORAGE_KEY } from '@/lib/manual-scorecard';
 
 function renderRoute() {
   return render(
@@ -13,7 +13,7 @@ function renderRoute() {
 }
 
 describe('ScorecardRoute', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => localStorage.removeItem(STORAGE_KEY));
 
   it('starts a game, enters scores with Enter and saves it', () => {
     renderRoute();

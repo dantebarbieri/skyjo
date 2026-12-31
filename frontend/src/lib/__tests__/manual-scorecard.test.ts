@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   addRound, createGame, deleteRound, isGameOver, loadGames, parseScore, rematch,
-  removeGame, saveGame, setScore, setWentOut, standings, totals, type ManualGame,
+  removeGame, saveGame, STORAGE_KEY, setScore, setWentOut, standings, totals, type ManualGame,
 } from '../manual-scorecard';
 
 function fill(game: ManualGame, round: number, values: number[], wentOut?: number): ManualGame {
@@ -98,7 +98,7 @@ describe('parseScore', () => {
 });
 
 describe('storage', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => localStorage.removeItem(STORAGE_KEY));
 
   it('saves, lists and removes games', () => {
     const a = createGame(['A', 'B']);
@@ -112,7 +112,7 @@ describe('storage', () => {
   });
 
   it('ignores corrupt data', () => {
-    localStorage.setItem('skyjo-manual-games-v1', '{oops');
+    localStorage.setItem(STORAGE_KEY, '{oops');
     expect(loadGames()).toEqual([]);
   });
 });
