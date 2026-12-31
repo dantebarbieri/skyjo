@@ -100,8 +100,8 @@ describe('/leaderboard/:gameId', () => {
     expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
     const auth = { headers: { Authorization: 'Bearer game-token' } };
     expect(fetchMock.mock.calls).toEqual([
-      ['/api/games/public-id', auth],
-      ['/api/games/public-id/replay', auth],
+      ['/skyjo/api/games/public-id', auth],
+      ['/skyjo/api/games/public-id/replay', auth],
     ]);
   });
 
@@ -112,7 +112,7 @@ describe('/leaderboard/:gameId', () => {
     renderPage();
     await screen.findByText('Load Replay');
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/api/games/public-id', {
+      expect(fetchMock).toHaveBeenCalledWith('/skyjo/api/games/public-id', {
         headers: { Authorization: 'Bearer legacy-token' },
       }),
     );

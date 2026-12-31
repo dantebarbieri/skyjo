@@ -18,8 +18,8 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api';
 import type { GeneticModelData, SavedGenerationInfo } from '@/types';
+import { API } from '@/lib/paths';
 
-const API_BASE = '/api';
 
 export default function GeneticManageRoute() {
   useDocumentTitle('Manage Genetic Generations');
@@ -66,8 +66,8 @@ export default function GeneticManageRoute() {
   async function fetchAll() {
     try {
       const [modelRes, savedRes] = await Promise.all([
-        fetch(`${API_BASE}/genetic/model`),
-        fetch(`${API_BASE}/genetic/saved`),
+        fetch(`${API}/genetic/model`),
+        fetch(`${API}/genetic/saved`),
       ]);
       if (!modelRes.ok) throw new Error('Server unavailable');
       setModel(await modelRes.json());
@@ -81,7 +81,7 @@ export default function GeneticManageRoute() {
   async function saveLatest() {
     setSaving(true);
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/saved`, {
+      const res = await apiFetch(`${API}/genetic/saved`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
@@ -101,7 +101,7 @@ export default function GeneticManageRoute() {
   async function confirmDelete() {
     if (!deleteTarget) return;
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/saved/${encodeURIComponent(deleteTarget)}`, {
+      const res = await apiFetch(`${API}/genetic/saved/${encodeURIComponent(deleteTarget)}`, {
         method: 'DELETE',
       });
       if (res.ok) {
@@ -118,7 +118,7 @@ export default function GeneticManageRoute() {
 
   async function exportGeneration(name: string) {
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/saved/${encodeURIComponent(name)}/model`);
+      const res = await apiFetch(`${API}/genetic/saved/${encodeURIComponent(name)}/model`);
       if (!res.ok) {
         toast.error('Failed to export generation');
         return;
@@ -165,7 +165,7 @@ export default function GeneticManageRoute() {
         return;
       }
       const name = file.name.replace(/\.json$/, '').replace(/_/g, ' ');
-      const res = await apiFetch(`${API_BASE}/genetic/saved/import`, {
+      const res = await apiFetch(`${API}/genetic/saved/import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

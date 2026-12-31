@@ -4,6 +4,7 @@ import { useAccount } from '@danteb/accounts-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { API, BASE, roomPath } from '@/lib/paths';
 
 /** `GET /api/matchmaking/config`. */
 interface MatchmakingConfig {
@@ -32,17 +33,12 @@ export function matchRoomPath(url: string): string | null {
   try {
     const parsed = new URL(url, window.location.origin);
     if (parsed.origin !== window.location.origin) return null;
-    const m = /^\/rooms\/([A-Za-z0-9-]+)$/.exec(parsed.pathname);
-    return m ? `/play/online/${m[1]}` : null;
+    if (!parsed.pathname.startsWith(`${BASE}/`)) return null;
+    const m = /^\/rooms\/([A-Za-z0-9_-]+)$/.exec(parsed.pathname.slice(BASE.length));
+    return m ? roomPath(m[1]) : null;
   } catch {
     return null;
   }
-}
-
-function clearStoredRoom() {
-  sessionStorage.removeItem('skyjo-online-token');
-  sessionStorage.removeItem('skyjo-online-room');
-  sessionStorage.removeItem('skyjo-online-player');
 }
 
 /**
@@ -61,7 +57,7 @@ export function FindMatch() {
 
   useEffect(() => {
     let canceled = false;
-    fetch('/api/matchmaking/config')
+    fetch(`${API}/matchmaking/config`)
       .then(res => (res.ok ? res.json() : null))
       .then(json => { if (!canceled) setConfig(json as MatchmakingConfig | null); })
       .catch(() => {});
@@ -76,7 +72,6 @@ export function FindMatch() {
       if (navigated.current === state.url) return;
       navigated.current = state.url;
       const path = matchRoomPath(state.url);
-      clearStoredRoom();
       if (path) navigate(path);
       else window.location.assign(state.url);
     }
@@ -118,7 +113,6 @@ export function FindMatch() {
   const openGame = () => {
     if (!state.url) return;
     const path = matchRoomPath(state.url);
-    clearStoredRoom();
     if (path) navigate(path);
     else window.location.assign(state.url);
   };

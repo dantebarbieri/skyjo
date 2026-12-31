@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import { useAuth } from '@/contexts/auth-context';
 import { GameListResponseSchema } from '@/schemas';
 import type { GameSummary } from '@/types';
+import { API } from '@/lib/paths';
 
 export type SortBy = 'created_at' | 'num_rounds' | 'num_players';
 export type SortOrder = 'asc' | 'desc';
@@ -77,7 +78,7 @@ export function useLeaderboard() {
         headers['Authorization'] = `Bearer ${accessToken}`;
       }
 
-      const res = await fetch(`/api/games?${params.toString()}`, { headers });
+      const res = await fetch(`${API}/games?${params.toString()}`, { headers });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error?.message ?? `Failed to load games (${res.status})`);

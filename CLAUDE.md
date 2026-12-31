@@ -133,7 +133,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 
 **WebSocket protocol (server → client):** `RoomState`, `GameState`, `ActionApplied`, `BotAction`, `TimeoutAction`, `PlayerJoined`, `PlayerLeft`, `PlayerReconnected`, `Kicked`, `Error`, `Pong`, `Paused`, `ServerShutdown`, `Welcome { seat }` (reply to `Hello`)
 
-**Shared accounts (`accounts.rs`):** Inert unless `ACCOUNTS_INTERNAL_URL` is set (also `ACCOUNTS_PUBLIC_URL`, `ACCOUNTS_GAME_ID` default `skyjo`, `ACCOUNTS_CREDENTIAL_FILE`/`ACCOUNTS_CREDENTIAL`). When enabled, REST create/join accept a Bearer game token and bind the seat to the account (no session token is minted); `GET /api/me/rooms` lists the caller's rooms; account seats authenticate the WebSocket with `Hello` and are closed with 4401 on revocation; all-account games (bots via bot profiles) open a casual ledger match in the same transaction as the game record and report the result with the final action; on boot, unresumed ledger matches are abandoned; every started game with a human action and a full-account seat also stages a `HistoryReport` (`report_history`) in its final transaction (abandoned/unrecoverable games are reported as `abandoned`); legacy account endpoints return 410. The frontend gates on the `VITE_ACCOUNTS_URL` build arg (`src/lib/shared-accounts.tsx`) and uses tarballs vendored in `frontend/vendor/` (rebuild with `scripts/vendor-accounts-packages.mjs`).
+**Shared accounts (`accounts.rs`):** Inert unless `ACCOUNTS_INTERNAL_URL` is set (also `ACCOUNTS_PUBLIC_URL`, `ACCOUNTS_GAME_ID` default `skyjo`, `ACCOUNTS_CREDENTIAL_FILE`/`ACCOUNTS_CREDENTIAL`). When enabled, REST create/join accept a Bearer game token and bind the seat to the account (no session token is minted); `GET /api/me/rooms` lists the caller's rooms; account seats authenticate the WebSocket with `Hello` and are closed with 4401 on revocation; all-account games (bots via bot profiles) open a casual ledger match in the same transaction as the game record and report the result with the final action; on boot, unresumed ledger matches are abandoned; every started game with a human action and a full-account seat also stages a `HistoryReport` (`report_history`) in its final transaction (abandoned/unrecoverable games are reported as `abandoned`); legacy account endpoints return 410. A token that can't be checked because accounts is unreachable gets 503 `AccountsUnreachable` or close 1013, never 401/4401. The frontend gates on the `VITE_ACCOUNTS=1` build arg (`src/lib/shared-accounts.tsx`) and uses tarballs vendored in `frontend/vendor/` (rebuild with `scripts/vendor-accounts-packages.mjs`, which reads the pin in the root `Cargo.toml`).
 
 **Room features:** 2–8 player rooms with 6-character codes, player slots (Human/Bot/Empty), IP banning (creator-only), optional turn timers, automatic cleanup (5min after game over, 10min after disconnect).
 
@@ -150,7 +150,8 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 ### Frontend (`frontend`)
 
 - **React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui**, bundled with Vite 6
-- **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts. `public/party-links-sw.js` is imported by the worker so that workers older than party links are replaced at once
+- **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts. Scope and cache names are limited to `/skyjo/`, because other games share the host
+- **Base path**: the site is served under `/skyjo/`. Router links leave it out; everything else uses `BASE`/`API` from `src/lib/paths.ts`. `src/lib/__tests__/paths.test.ts` fails on root-absolute paths and storage names without the `skyjo` prefix
 - **Component architecture**: React components in `src/components/`, custom hooks in `src/hooks/`, pure logic in `src/lib/`, route components in `src/routes/`
 - **WASM context**: `WasmProvider` (`src/contexts/wasm-context.tsx`) loads and provides the WASM module to the component tree
 - **Async simulation via Web Worker**: Simulations run in a dedicated Web Worker (`src/worker.ts`) to avoid blocking the main thread. The worker loads WASM independently, runs games one at a time via `simulate_one()`, accumulates stats incrementally, and posts progress updates to the main thread every ~50ms.
@@ -180,7 +181,8 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | `/simulator` | SimulatorRoute | Batch simulation with AI strategies |
 | `/play` | PlayRoute | Local multiplayer + vs bots |
 | `/play/online` | PlayOnlineRoute | Online multiplayer lobby |
-| `/play/online/:roomCode` | PlayOnlineRoute | Join existing room |
+| `/rooms/:roomCode` | PlayOnlineRoute | An online room; turn alerts look for exactly this address |
+| `/play/online/:roomCode` | redirect | → `/rooms/:roomCode` |
 | `/party/:partyId` | PartyRoute | Party link: joins the party's room, then redirects to it |
 | `/replay/:id` | ReplayRoute | Online game replay from stored per-step views |
 
@@ -203,7 +205,7 @@ cd skyjo-server && cargo run -- --port 3001 --static-dir ../frontend/dist
 
 # Frontend dev
 cd frontend && pnpm install
-cd frontend && pnpm dev                     # dev server (Vite, proxies /api → localhost:3001)
+cd frontend && pnpm dev                     # dev server (Vite, proxies /skyjo/api → localhost:3001)
 cd frontend && pnpm build                   # production build
 
 # Full rebuild (WASM + frontend)

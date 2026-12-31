@@ -18,6 +18,7 @@ import {
   SetGenomeResponseSchema,
 } from '@/schemas';
 import { soleHumanSeat, type LocalSubmission } from '@/lib/local-history';
+import { API } from '@/lib/paths';
 
 export type PlayPhase =
   | 'setup'
@@ -273,8 +274,8 @@ export function useInteractiveGame(): UseInteractiveGame {
           // Determine which endpoint to fetch from
           const savedName = geneticType.startsWith('Bot:Genetic:') ? geneticType.slice(12) : null;
           const url = savedName
-            ? `/api/genetic/saved/${encodeURIComponent(savedName)}/model`
-            : '/api/genetic/model';
+            ? `${API}/genetic/saved/${encodeURIComponent(savedName)}/model`
+            : `${API}/genetic/model`;
           const res = await fetch(url);
           if (!res.ok) throw new Error('Server unavailable');
           const modelData = await res.json();

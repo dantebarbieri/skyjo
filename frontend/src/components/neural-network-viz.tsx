@@ -22,8 +22,9 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api';
 import type { GeneticModelData, GeneticTrainingStatus, SavedGenerationInfo } from '@/types';
+import { Link } from 'react-router-dom';
+import { API } from '@/lib/paths';
 
-const API_BASE = '/api';
 
 async function extractErrorMessage(res: Response): Promise<string> {
   try {
@@ -61,7 +62,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
 
   const fetchModel = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/genetic/model`);
+      const res = await fetch(`${API}/genetic/model`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setModel(await res.json());
       setError(null);
@@ -72,7 +73,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
 
   const fetchStatus = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/genetic/status`);
+      const res = await fetch(`${API}/genetic/status`);
       if (!res.ok) return null;
       const s: GeneticTrainingStatus = await res.json();
       setStatus(s);
@@ -88,7 +89,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
 
   const fetchSaved = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/genetic/saved`);
+      const res = await fetch(`${API}/genetic/saved`);
       if (res.ok) setSavedGenerations(await res.json());
     } catch {
       // ignore
@@ -201,7 +202,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
   async function startTraining(request: Record<string, unknown>) {
     setTrainError(null);
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/train`, {
+      const res = await apiFetch(`${API}/genetic/train`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
@@ -241,7 +242,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
 
   async function handleCancel() {
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/stop`, { method: 'POST' });
+      const res = await apiFetch(`${API}/genetic/stop`, { method: 'POST' });
       if (res.ok) {
         const s: GeneticTrainingStatus = await res.json();
         setStatus(s);
@@ -254,7 +255,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
   async function handleReset() {
     setShowResetDialog(false);
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/reset`, { method: 'POST' });
+      const res = await apiFetch(`${API}/genetic/reset`, { method: 'POST' });
       if (res.ok) {
         const s: GeneticTrainingStatus = await res.json();
         setStatus(s);
@@ -272,7 +273,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
     if (name === '__current__') return;
     setTrainError(null);
     try {
-      const res = await apiFetch(`${API_BASE}/genetic/load`, {
+      const res = await apiFetch(`${API}/genetic/load`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
@@ -523,13 +524,13 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
           </Tabs>
           {trainError && <p className="text-sm text-destructive">{trainError}</p>}
           <div className="flex gap-2 flex-wrap items-center">
-            <a
-              href="/rules/strategies/Genetic/manage"
+            <Link
+              to="/rules/strategies/Genetic/manage"
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline py-1"
             >
               Manage Generations ({savedGenerations.length} saved)
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-            </a>
+            </Link>
             {!isTraining && (
               <>
                 <Button

@@ -12,7 +12,6 @@ const mockShared = {
 };
 vi.mock('@/lib/shared-accounts', () => ({
   ACCOUNT_SESSION: 'account',
-  ALL_GAMES_URL: 'https://accounts.danteb.com/',
   accountsClient: null,
   useSharedAccount: () => mockShared,
 }));
@@ -21,7 +20,7 @@ vi.mock('@/contexts/auth-context', () => ({
 }));
 
 import PartyRoute from '@/routes/party';
-import { loadPartySeat, savePartySeat } from '@/lib/online-session';
+import { loadOnlineSession, loadPartySeat, savePartySeat } from '@/lib/online-session';
 
 const PARTY = '0b5e7f0e-6a51-4c39-9f0b-6f2f3c1d2e4a';
 const joined = { room_code: 'ABC234', session_token: 'tok', player_index: 1, created: false };
@@ -42,7 +41,7 @@ function renderParty(hash = '') {
       <MemoryRouter initialEntries={[`/party/${PARTY}${hash}`]}>
         <Routes>
           <Route path="party/:partyId" element={<PartyRoute />} />
-          <Route path="play/online/:roomCode" element={<Room />} />
+          <Route path="rooms/:roomCode" element={<Room />} />
         </Routes>
       </MemoryRouter>
     </StrictMode>,
@@ -66,13 +65,11 @@ describe('PartyRoute', () => {
 
   it('joins once with the name from the link and opens the room page', async () => {
     renderParty('#name=%20Mom%20%26%20Dad%20');
-    expect(await screen.findByText('Room page /play/online/ABC234')).toBeInTheDocument();
+    expect(await screen.findByText('Room page /rooms/ABC234')).toBeInTheDocument();
     expect(posts()).toHaveLength(1);
-    expect(posts()[0][0]).toBe(`/api/party/${PARTY}`);
+    expect(posts()[0][0]).toBe(`/skyjo/api/party/${PARTY}`);
     expect(postedName()).toBe('Mom & Dad');
-    expect(sessionStorage.getItem('skyjo-online-token')).toBe('tok');
-    expect(sessionStorage.getItem('skyjo-online-room')).toBe('ABC234');
-    expect(sessionStorage.getItem('skyjo-online-player')).toBe('1');
+    expect(loadOnlineSession()).toMatchObject({ room_code: 'ABC234', session_token: 'tok', player_index: 1 });
   });
 
   it('trims a long name from the link to the limit', async () => {
@@ -106,7 +103,7 @@ describe('PartyRoute', () => {
     await screen.findByText(/Room page/);
     expect(postedName()).toBe('Ada');
     expect(new Headers(posts()[0][1]!.headers).get('Authorization')).toBe('Bearer game-token');
-    expect(sessionStorage.getItem('skyjo-online-token')).toBe('account');
+    expect(loadOnlineSession()?.session_token).toBe('account');
   });
 
   it('stops waiting for the account after two seconds', async () => {
@@ -123,16 +120,16 @@ describe('PartyRoute', () => {
   it('returns to the seat this browser already holds', async () => {
     savePartySeat(PARTY, { room_code: 'XYZ789', session_token: 'old', player_index: 0 });
     renderParty('#name=Mom');
-    expect(await screen.findByText('Room page /play/online/XYZ789')).toBeInTheDocument();
+    expect(await screen.findByText('Room page /rooms/XYZ789')).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
-    expect(sessionStorage.getItem('skyjo-online-token')).toBe('old');
+    expect(loadOnlineSession()?.session_token).toBe('old');
   });
 
   it('keeps an account seat when the account is slow to connect', async () => {
     Object.assign(mockShared, { enabled: true });
     savePartySeat(PARTY, { room_code: 'XYZ789', session_token: 'account', player_index: 0 });
     renderParty('#name=Mom');
-    expect(await screen.findByText('Room page /play/online/XYZ789')).toBeInTheDocument();
+    expect(await screen.findByText('Room page /rooms/XYZ789')).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
   });
 
@@ -140,7 +137,7 @@ describe('PartyRoute', () => {
     savePartySeat(PARTY, { room_code: 'XYZ789', session_token: 'old', player_index: 0 });
     fetchMock.mockImplementation(url => (url.includes('validate-session') ? json({}, 401) : json(joined)));
     renderParty('#name=Mom');
-    expect(await screen.findByText('Room page /play/online/ABC234')).toBeInTheDocument();
+    expect(await screen.findByText('Room page /rooms/ABC234')).toBeInTheDocument();
     expect(loadPartySeat(PARTY)?.room_code).toBe('ABC234');
   });
 
@@ -158,7 +155,7 @@ describe('PartyRoute', () => {
     fetchMock.mockImplementationOnce(() => json({ error: { code: 'RoomFull', message: 'Room is full' } }, 409));
     renderParty('#name=Mom');
     expect(await screen.findByRole('alert')).toHaveTextContent('This game is full');
-    expect(screen.getByRole('link', { name: 'All games' })).toHaveAttribute('href', 'https://accounts.danteb.com/');
+    expect(screen.getByRole('link', { name: 'All games' })).toHaveAttribute('href', '/');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByText(/Room page/)).toBeInTheDocument());
   });

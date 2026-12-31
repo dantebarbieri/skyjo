@@ -34,7 +34,8 @@ export default function ReplayRoute() {
       }
       if (canceled) return;
       // Without a token a 404 may just mean "sign in"; signing in retries.
-      if (result.status === 'unavailable' && shared.enabled && !token) {
+      if (result.status === 'unavailable' && !shared.settled) return;
+      if (result.status === 'unavailable' && shared.signedOut) {
         setState({ status: 'sign-in' });
       } else {
         setState(result);
@@ -43,13 +44,20 @@ export default function ReplayRoute() {
     return () => {
       canceled = true;
     };
-  }, [id, accountId, shared.enabled]);
+  }, [id, accountId, shared.enabled, shared.settled, shared.signedOut]);
 
   switch (state.status) {
     case 'loading':
       return <Message>Loading replay…</Message>;
     case 'sign-in':
-      return <Message>Sign in to view this replay</Message>;
+      return (
+        <Message>
+          <p>We can’t show this replay. If you played in this game with an account, sign in to watch it.</p>
+          <Button className="mt-4" asChild>
+            <a href={shared.loginUrl()}>Sign in</a>
+          </Button>
+        </Message>
+      );
     case 'unavailable':
       return <Message>Replay unavailable</Message>;
     case 'unsupported':

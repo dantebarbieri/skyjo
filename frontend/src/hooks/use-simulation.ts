@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import type { GameHistory, ProgressStats, SimConfig, WorkerResponse, CacheExportFile, CacheEntry } from '../types';
 import { saveCacheEntry, getCacheEntry, getCacheHistories } from '../cache';
+import { API } from '@/lib/paths';
 
 export type SimStatus = 'idle' | 'running' | 'paused' | 'complete' | 'cached';
 
@@ -61,8 +62,8 @@ export function useSimulation() {
           if (geneticStrategy) {
             const savedName = geneticStrategy.startsWith('Genetic:') ? geneticStrategy.slice(8) : null;
             const url = savedName
-              ? `/api/genetic/saved/${encodeURIComponent(savedName)}/model`
-              : '/api/genetic/model';
+              ? `${API}/genetic/saved/${encodeURIComponent(savedName)}/model`
+              : `${API}/genetic/model`;
             fetch(url)
               .then(res => {
                 if (!res.ok) throw new Error('Server unavailable');

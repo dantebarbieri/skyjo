@@ -85,7 +85,7 @@ describe('local history queue', () => {
     await flushQueue(deps);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/api/history/local');
+    expect(url).toBe('/skyjo/api/history/local');
     expect(init.headers.Authorization).toBe('Bearer stale');
     expect(JSON.parse(init.body).client_game_id).toBe('a');
     expect(loadQueue(storage)).toEqual({});

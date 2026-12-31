@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { API } from '@/lib/paths';
 
 interface AdminUser {
   id: string;
@@ -46,12 +47,12 @@ export default function AdminRoute() {
   }
 
   const fetchUsers = useCallback(async () => {
-    const res = await apiFetch('/api/admin/users');
+    const res = await apiFetch(`${API}/admin/users`);
     if (res.ok) setUsers(await res.json());
   }, []);
 
   const fetchSettings = useCallback(async () => {
-    const res = await apiFetch('/api/admin/settings');
+    const res = await apiFetch(`${API}/admin/settings`);
     if (res.ok) setSettings(await res.json());
   }, []);
 
@@ -66,7 +67,7 @@ export default function AdminRoute() {
     setCreatedPassword(null);
     setLoading(true);
     try {
-      const res = await apiFetch('/api/admin/users', {
+      const res = await apiFetch(`${API}/admin/users`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -94,7 +95,7 @@ export default function AdminRoute() {
 
   const handlePermissionChange = async (userId: string, permission: PermissionLevel) => {
     try {
-      const res = await apiFetch(`/api/admin/users/${userId}/permission`, {
+      const res = await apiFetch(`${API}/admin/users/${userId}/permission`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ permission }),
@@ -113,7 +114,7 @@ export default function AdminRoute() {
   const handleDeleteUser = async (userId: string, username: string) => {
     if (!confirm(`Delete user "${username}"? This cannot be undone.`)) return;
     try {
-      const res = await apiFetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
+      const res = await apiFetch(`${API}/admin/users/${userId}`, { method: 'DELETE' });
       if (res.ok) {
         fetchUsers();
       } else {
@@ -128,7 +129,7 @@ export default function AdminRoute() {
   const handleToggleRegistration = async () => {
     if (!settings) return;
     try {
-      const res = await apiFetch('/api/admin/settings', {
+      const res = await apiFetch(`${API}/admin/settings`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ registration_enabled: !settings.registration_enabled }),

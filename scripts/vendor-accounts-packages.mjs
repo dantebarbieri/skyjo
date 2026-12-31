@@ -1,22 +1,25 @@
 #!/usr/bin/env node
-// Rebuilds frontend/vendor/*.tgz from dantebarbieri/game-accounts at a pinned
-// commit. The packages are not published to npm, so the packed tarballs are
+// Rebuilds frontend/vendor/*.tgz from dantebarbieri/game-accounts at the commit
+// that the workspace Cargo.toml pins. The packages are not published to npm, so the packed tarballs are
 // committed and installed via `file:` specifiers; CI and Docker never need
 // network access to the game-accounts repo for the frontend.
 //
-// Usage: node scripts/vendor-accounts-packages.mjs [rev]
-// Keep REV in sync with the `game-accounts` rev in skyjo-server/Cargo.toml.
+// Usage: node scripts/vendor-accounts-packages.mjs
+// Then `pnpm install` in frontend/ and commit the tarballs with the lockfiles.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REV = process.argv[2] ?? "deec45230b7fbfb795e65ac9763e92f86c17e8ed";
 const REPO = "https://github.com/dantebarbieri/game-accounts";
 const PACKAGES = ["client", "react"];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const cargo = readFileSync(join(root, "Cargo.toml"), "utf8");
+const [REV, ...others] = new Set(Array.from(cargo.matchAll(/game-accounts", rev = "([0-9a-f]{40})"/g), (m) => m[1]));
+if (!REV || others.length) throw new Error("Cargo.toml must pin game-accounts and game-ratings to one commit");
+
 const vendor = join(root, "frontend", "vendor");
 const work = mkdtempSync(join(tmpdir(), "game-accounts-"));
 const shell = process.platform === "win32";

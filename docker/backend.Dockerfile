@@ -5,6 +5,7 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY skyjo-core/ skyjo-core/
 COPY skyjo-server/ skyjo-server/
+COPY skyjo-calibrate/ skyjo-calibrate/
 COPY migrations/ migrations/
 # Stub skyjo-wasm to satisfy workspace
 COPY skyjo-wasm/Cargo.toml skyjo-wasm/Cargo.toml

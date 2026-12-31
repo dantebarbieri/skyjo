@@ -5,6 +5,7 @@ import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
+import { API } from '@/lib/paths';
 
 export default function SettingsRoute() {
   const { user, isAuthenticated, logout, backendAvailable } = useAuth();
@@ -67,7 +68,7 @@ function DisplayNameForm({ currentName }: { currentName: string }) {
     setMessage('');
     setLoading(true);
     try {
-      const res = await apiFetch('/api/users/me/display-name', {
+      const res = await apiFetch(`${API}/users/me/display-name`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ display_name: name }),
@@ -133,7 +134,7 @@ function PasswordForm() {
 
     setLoading(true);
     try {
-      const res = await apiFetch('/api/users/me/password', {
+      const res = await apiFetch(`${API}/users/me/password`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

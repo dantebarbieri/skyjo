@@ -10,6 +10,9 @@ COPY skyjo-wasm/ skyjo-wasm/
 # Stub skyjo-server to satisfy workspace
 COPY skyjo-server/Cargo.toml skyjo-server/Cargo.toml
 RUN mkdir -p skyjo-server/src && echo "fn main() {}" > skyjo-server/src/main.rs
+# Stub skyjo-calibrate to satisfy workspace
+COPY skyjo-calibrate/Cargo.toml skyjo-calibrate/Cargo.toml
+RUN mkdir -p skyjo-calibrate/src && echo "" > skyjo-calibrate/src/lib.rs && echo "fn main() {}" > skyjo-calibrate/src/main.rs
 
 RUN cd skyjo-wasm && wasm-pack build --release --target web --out-dir ../frontend/pkg
 
@@ -22,6 +25,7 @@ RUN corepack enable && corepack install -g pnpm@12.28.0
 
 WORKDIR /app
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend/vendor/ vendor/
 RUN pnpm install --frozen-lockfile
 
 COPY frontend/ .
@@ -37,4 +41,4 @@ COPY --from=frontend-build /app/dist/ /usr/share/nginx/html/
 EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget --quiet --spider http://localhost/ || exit 1
+    CMD wget --quiet --spider http://127.0.0.1/ || exit 1

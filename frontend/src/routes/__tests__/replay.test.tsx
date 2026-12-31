@@ -5,6 +5,9 @@ import { isSupportedBundle, loadReplay, type ReplayBundle } from '@/lib/replay-b
 
 const mockShared = {
   enabled: true,
+  settled: true,
+  signedOut: false,
+  loginUrl: () => '/accounts/login',
   account: null as { id: string; name: string; kind: 'full' } | null,
   getGameToken: vi.fn(() => Promise.resolve('game-token')),
 };
@@ -70,7 +73,7 @@ describe('replay bundle helpers', () => {
   it('sends the game token and maps 404 to unavailable', async () => {
     const fetchImpl = vi.fn(() => jsonResponse({}, 404));
     expect(await loadReplay('abc', 'tok', fetchImpl as unknown as typeof fetch)).toEqual({ status: 'unavailable' });
-    expect(fetchImpl).toHaveBeenCalledWith('/api/replays/abc', { headers: { Authorization: 'Bearer tok' } });
+    expect(fetchImpl).toHaveBeenCalledWith('/skyjo/api/replays/abc', { headers: { Authorization: 'Bearer tok' } });
   });
 });
 
@@ -79,6 +82,8 @@ describe('/replay/:id', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
     mockShared.account = { id: 'a', name: 'Ada', kind: 'full' };
+    mockShared.settled = true;
+    mockShared.signedOut = false;
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -105,9 +110,17 @@ describe('/replay/:id', () => {
 
   it('asks to sign in when signed out', async () => {
     mockShared.account = null;
+    mockShared.signedOut = true;
     fetchMock.mockImplementation(() => jsonResponse({}, 404));
     renderAt('/replay/abc');
-    expect(await screen.findByText('Sign in to view this replay')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/accounts/login');
+  });
+
+  it('does not ask to sign in when accounts cannot be reached', async () => {
+    mockShared.account = null;
+    fetchMock.mockImplementation(() => jsonResponse({}, 404));
+    renderAt('/replay/abc');
+    expect(await screen.findByText('Replay unavailable')).toBeInTheDocument();
   });
 
   it('shows unavailable for a missing bundle', async () => {

@@ -42,6 +42,7 @@ import type {
   PlayerAction,
 } from '@/types';
 import { BOT_SPEED_LABELS } from '@/types';
+import { API } from '@/lib/paths';
 
 // --- Game Setup ---
 
@@ -80,7 +81,7 @@ function GameSetup({
   // Fetch saved genetic generations for the generation picker
   useEffect(() => {
     if (!strategies.includes('Genetic')) return;
-    fetch('/api/genetic/saved')
+    fetch(`${API}/genetic/saved`)
       .then(res => res.ok ? res.json() : [])
       .then(data => setSavedGens(data.map((sg: { name: string; generation: number; lineage_hash: string; best_fitness: number }) => ({
         name: sg.name, generation: sg.generation, lineage_hash: sg.lineage_hash, best_fitness: sg.best_fitness,

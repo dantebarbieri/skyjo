@@ -10,17 +10,83 @@ export function roomHeaders(bearer: string | null): HeadersInit {
   return headers;
 }
 
-/** The seat this tab plays online; `/play/online` picks it up. */
-export function storeOnlineSession({ room_code, session_token, player_index }: PartySeat) {
-  sessionStorage.setItem('skyjo-online-token', session_token);
-  sessionStorage.setItem('skyjo-online-room', room_code);
-  sessionStorage.setItem('skyjo-online-player', player_index.toString());
+const RETRIES = 5;
+const RETRY_MS = 2000;
+
+/**
+ * `fetch`, but asks again while the game server cannot check sign-ins, which is
+ * brief and says nothing about the player.
+ */
+export async function fetchAsPlayer(url: string, init?: RequestInit, fetchImpl: typeof fetch = fetch): Promise<Response> {
+  for (let retries = RETRIES; ; retries--) {
+    const res = await fetchImpl(url, init);
+    if (res.status !== 503 || retries === 0) return res;
+    const body = await res.clone().json().catch(() => null) as { error?: { code?: string } } | null;
+    if (body?.error?.code !== 'AccountsUnreachable') return res;
+    await new Promise(resolve => setTimeout(resolve, RETRY_MS));
+  }
+}
+
+const ERROR_TEXT: Record<string, string> = {
+  RoomFull: 'This game is full. You can try again if someone leaves.',
+  GameAlreadyStarted: 'This game has already started, so you can’t join it right now.',
+  PartyLinkInvalid: 'This party link is not valid. Ask for a new one.',
+};
+
+export async function responseError(res: Response): Promise<Error> {
+  const body = await res.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
+  return new Error(ERROR_TEXT[body?.error?.code ?? ''] ?? body?.error?.message ?? 'Something went wrong joining the game.');
+}
+
+/** The other games share this storage, so it can be full through no fault of ours. */
+function trySetItem(storage: Storage, key: string, value: string) {
+  try {
+    storage.setItem(key, value);
+  } catch { /* The page plays on; only a reload forgets this. */ }
+}
+
+const CURRENT_ROOM = 'skyjo-online-room';
+const seatKey = (roomCode: string) => `skyjo-online-seat-${roomCode}`;
+
+/** The seat this tab plays online; `/play/online` picks it up. Seats in other rooms are kept. */
+export function storeOnlineSession(seat: PartySeat) {
+  trySetItem(sessionStorage, seatKey(seat.room_code), JSON.stringify(seat));
+  setCurrentRoom(seat.room_code);
+}
+
+/** The room that `/play/online` goes back to. */
+export function setCurrentRoom(roomCode: string) {
+  trySetItem(sessionStorage, CURRENT_ROOM, roomCode);
+}
+
+/** This tab's seat in the given room, or in the one it played last. */
+export function loadOnlineSession(roomCode = sessionStorage.getItem(CURRENT_ROOM)): PartySeat | null {
+  return roomCode ? parseSeat(sessionStorage.getItem(seatKey(roomCode))) : null;
+}
+
+export function forgetOnlineSession(roomCode: string) {
+  sessionStorage.removeItem(seatKey(roomCode));
+  leaveCurrentRoom();
+}
+
+/** `/play/online` no longer goes back to the room, but its seat is kept. */
+export function leaveCurrentRoom() {
+  sessionStorage.removeItem(CURRENT_ROOM);
+}
+
+function parseSeat(json: string | null): PartySeat | null {
+  try {
+    const parsed = PartySeatSchema.safeParse(JSON.parse(json ?? 'null'));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Kept per tab for the online forms, and per browser for party links. */
 export function rememberPlayerName(name: string) {
-  sessionStorage.setItem('skyjo-online-name', name);
-  localStorage.setItem('skyjo-online-name', name);
+  trySetItem(sessionStorage, 'skyjo-online-name', name);
+  trySetItem(localStorage, 'skyjo-online-name', name);
 }
 
 export function lastPlayerName(): string {
@@ -34,16 +100,11 @@ const partyKey = (partyId: string) => `skyjo-party-${partyId}`;
  * again opens a new tab, which must return to the same seat.
  */
 export function loadPartySeat(partyId: string): PartySeat | null {
-  try {
-    const parsed = PartySeatSchema.safeParse(JSON.parse(localStorage.getItem(partyKey(partyId)) ?? 'null'));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return parseSeat(localStorage.getItem(partyKey(partyId)));
 }
 
 export function savePartySeat(partyId: string, seat: PartySeat) {
-  localStorage.setItem(partyKey(partyId), JSON.stringify(seat));
+  trySetItem(localStorage, partyKey(partyId), JSON.stringify(seat));
 }
 
 /** The party whose seat this browser holds in the given room, if any. */
