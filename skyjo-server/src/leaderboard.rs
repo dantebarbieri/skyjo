@@ -1,4 +1,5 @@
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::response::Json;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -66,6 +67,14 @@ pub struct GameSummaryWithScore {
     pub your_score: Option<i32>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct GameDetailApiResponse {
+    #[serde(flatten)]
+    pub game: GameDetail,
+    /// Whether this caller may load the full replay.
+    pub can_replay: bool,
+}
+
 // ── Handlers ────────────────────────────────────────────────────────
 
 /// `GET /api/games` — List completed games with optional auth annotation.
@@ -119,25 +128,46 @@ pub async fn list_games(
 /// `GET /api/games/:id` — Game detail with round-by-round scores.
 pub async fn get_game_detail(
     State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<GameDetail>, ServerError> {
-    let detail = state
+    Path(public_id): Path<Uuid>,
+    optional_auth: OptionalAuth,
+    headers: HeaderMap,
+) -> Result<Json<GameDetailApiResponse>, ServerError> {
+    let game_id = state
         .persistence
-        .get_game_detail(id)
+        .resolve_public_game_id(public_id)
         .await
         .map_err(persistence_error_to_server_error)?;
+    let game = state
+        .persistence
+        .get_game_detail(game_id)
+        .await
+        .map_err(persistence_error_to_server_error)?;
+    let can_replay = can_open_replay(&state, game_id, &headers, optional_auth).await?;
 
-    Ok(Json(detail))
+    Ok(Json(GameDetailApiResponse { game, can_replay }))
 }
 
 /// `GET /api/games/:id/replay` — Full game history for client-side replay.
+///
+/// Only for people who played in the game (bot-only games stay open). Anyone
+/// else gets the same 404 as for a missing game.
 pub async fn get_game_replay(
     State(state): State<AppState>,
-    Path(id): Path<Uuid>,
+    Path(public_id): Path<Uuid>,
+    optional_auth: OptionalAuth,
+    headers: HeaderMap,
 ) -> Result<Json<skyjo_core::history::GameHistory>, ServerError> {
+    let game_id = state
+        .persistence
+        .resolve_public_game_id(public_id)
+        .await
+        .map_err(persistence_error_to_server_error)?;
+    if !can_open_replay(&state, game_id, &headers, optional_auth).await? {
+        return Err(ServerError::GameNotFound);
+    }
     let history = state
         .persistence
-        .reconstruct_game_history(id)
+        .reconstruct_game_history(game_id)
         .await
         .map_err(persistence_error_to_server_error)?;
 
@@ -145,6 +175,25 @@ pub async fn get_game_replay(
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
+
+/// Whether the request's Bearer token (a shared-account game token or a legacy
+/// Skyjo token) belongs to someone who may open the game's full history.
+async fn can_open_replay(
+    state: &AppState,
+    game_id: Uuid,
+    headers: &HeaderMap,
+    legacy: OptionalAuth,
+) -> Result<bool, ServerError> {
+    let account = state
+        .persistence
+        .accounts()
+        .and_then(|accounts| accounts.verify_bearer(headers).ok().flatten());
+    state
+        .persistence
+        .can_open_replay(game_id, account.map(|p| p.id), legacy.0.map(|u| u.id))
+        .await
+        .map_err(persistence_error_to_server_error)
+}
 
 /// Convert `PersistenceError` to `ServerError`, mapping `NotFound` to 404.
 fn persistence_error_to_server_error(e: crate::persistence::PersistenceError) -> ServerError {
@@ -171,10 +220,10 @@ async fn annotate_games_with_scores(
             .collect();
     };
 
-    let game_ids: Vec<Uuid> = games.iter().map(|g| g.id).collect();
+    let public_ids: Vec<Uuid> = games.iter().map(|g| g.id).collect();
     let scores = state
         .persistence
-        .get_user_scores_for_games(&game_ids, uid)
+        .get_user_scores_for_games(&public_ids, uid)
         .await
         .unwrap_or_default();
 

@@ -392,7 +392,7 @@ pub struct HistoryGame<'a> {
     pub replay: game_accounts::ReplayRef,
 }
 
-fn is_human(seat: &SeatRecord) -> bool {
+pub(crate) fn is_human(seat: &SeatRecord) -> bool {
     !matches!(seat.slot_type, PlayerSlotType::Bot { .. })
 }
 

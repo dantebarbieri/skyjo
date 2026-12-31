@@ -200,6 +200,10 @@ impl Persistence {
                 "008_party_links",
                 include_str!("../../migrations/008_party_links.sql"),
             ),
+            (
+                "009_public_game_ids",
+                include_str!("../../migrations/009_public_game_ids.sql"),
+            ),
         ];
 
         for &(name, sql) in migrations {
@@ -1126,7 +1130,7 @@ impl Persistence {
             )
             .await?;
 
-        // Batch-fetch players and room codes for all games
+        // Batch-fetch players, public ids and room codes for all games
         let game_ids: Vec<Uuid> = games_rows.iter().map(|r| r.game_id).collect();
 
         let player_rows: Vec<BatchedPlayerRow> = if game_ids.is_empty() {
@@ -1151,10 +1155,10 @@ impl Persistence {
             .await?
         };
 
-        let room_code_rows: Vec<(Uuid, Option<String>)> = if game_ids.is_empty() {
+        let game_rows: Vec<(Uuid, Uuid, Option<String>)> = if game_ids.is_empty() {
             Vec::new()
         } else {
-            sqlx::query_as("SELECT id, room_code FROM games WHERE id = ANY($1)")
+            sqlx::query_as("SELECT id, public_id, room_code FROM games WHERE id = ANY($1)")
                 .bind(&game_ids)
                 .fetch_all(&self.pool)
                 .await?
@@ -1176,15 +1180,20 @@ impl Persistence {
                 });
         }
 
-        // Index room codes by game_id
-        let room_codes: std::collections::HashMap<Uuid, Option<String>> =
-            room_code_rows.into_iter().collect();
+        // Index public ids and room codes by game_id
+        let mut public_by_game: std::collections::HashMap<Uuid, (Uuid, Option<String>)> = game_rows
+            .into_iter()
+            .map(|(id, public_id, room_code)| (id, (public_id, room_code)))
+            .collect();
 
         let mut games = Vec::with_capacity(games_rows.len());
         for row in &games_rows {
+            let Some((public_id, room_code)) = public_by_game.remove(&row.game_id) else {
+                continue;
+            };
             games.push(GameSummary {
-                id: row.game_id,
-                room_code: room_codes.get(&row.game_id).cloned().unwrap_or_default(),
+                id: public_id,
+                room_code,
                 rules: row.rules_name.clone(),
                 num_players: row.num_players,
                 num_rounds: row.num_rounds,
@@ -1261,12 +1270,67 @@ impl Persistence {
         Ok(rows)
     }
 
-    /// Get detailed information about a single game.
+    /// The internal id (`local_ref` for room games) behind a public game id.
+    pub async fn resolve_public_game_id(&self, public_id: Uuid) -> Result<Uuid, PersistenceError> {
+        sqlx::query_scalar("SELECT id FROM games WHERE public_id = $1")
+            .bind(public_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| PersistenceError::NotFound(format!("game {public_id}")))
+    }
+
+    /// Whether a caller may open a game's full history: the game is finished
+    /// and the caller played in it, or only bots did. `account_id` is a shared
+    /// account and `user_id` a legacy Skyjo user; the two are only matched
+    /// through `legacy_account_map`.
+    pub async fn can_open_replay(
+        &self,
+        game_id: Uuid,
+        account_id: Option<Uuid>,
+        user_id: Option<Uuid>,
+    ) -> Result<bool, PersistenceError> {
+        let (finished, played, bots_only): (bool, bool, bool) = sqlx::query_as(
+            "SELECT
+                EXISTS (
+                    SELECT 1 FROM games g
+                    JOIN game_states gs ON gs.id = g.game_state_id
+                    WHERE g.id = $1 AND gs.name = 'completed'
+                ),
+                EXISTS (
+                    SELECT 1 FROM game_players gp
+                    LEFT JOIN legacy_account_map lam ON lam.legacy_user_id = gp.user_id
+                    WHERE gp.game_id = $1 AND gp.strategy_name IS NULL
+                      AND (gp.user_id = $3 OR lam.account_id = $2)
+                ),
+                COALESCE((
+                    SELECT bool_and(gp.strategy_name IS NOT NULL AND gp.user_id IS NULL)
+                    FROM game_players gp WHERE gp.game_id = $1
+                ), FALSE)",
+        )
+        .bind(game_id)
+        .bind(account_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        if !finished {
+            return Ok(false);
+        }
+        if played {
+            return Ok(true);
+        }
+        let seats = self.game_seats(game_id).await?;
+        if account_id.is_some_and(|id| crate::accounts::human_accounts(&seats).contains(&id)) {
+            return Ok(true);
+        }
+        Ok(bots_only && !seats.iter().any(crate::accounts::is_human))
+    }
+
+    /// Get detailed information about a single game, by its internal id.
     pub async fn get_game_detail(&self, game_id: Uuid) -> Result<GameDetail, PersistenceError> {
         // Game summary
         let summary: Option<GameDetailRow> = sqlx::query_as(
             "SELECT
-                g.id AS game_id,
+                g.public_id,
                 g.room_code,
                 g.rules_name,
                 gs.num_players::INT AS num_players,
@@ -1290,8 +1354,7 @@ impl Persistence {
                 gfs.final_score,
                 (gw.player_index IS NOT NULL) AS is_winner,
                 (gp.strategy_name IS NOT NULL) AS is_bot,
-                gp.strategy_name AS bot_strategy,
-                gp.user_id
+                gp.strategy_name AS bot_strategy
              FROM game_final_scores gfs
              JOIN game_players gp ON gp.game_id = gfs.game_id AND gp.player_index = gfs.player_index
              LEFT JOIN game_winners gw ON gw.game_id = gfs.game_id AND gw.player_index = gfs.player_index
@@ -1346,7 +1409,7 @@ impl Persistence {
             .collect();
 
         Ok(GameDetail {
-            id: summary.game_id,
+            id: summary.public_id,
             room_code: summary.room_code,
             rules: summary.rules_name,
             num_players: summary.num_players,
@@ -1360,7 +1423,6 @@ impl Persistence {
                     is_winner: p.is_winner,
                     is_bot: p.is_bot,
                     bot_strategy: p.bot_strategy,
-                    user_id: p.user_id,
                 })
                 .collect(),
             rounds,
@@ -1640,28 +1702,30 @@ impl Persistence {
         Ok(score.map(|s| s as i32))
     }
 
-    /// Get a user's final scores for multiple games in a single query.
+    /// Get a user's final scores for multiple games in a single query, keyed by
+    /// public game id.
     pub async fn get_user_scores_for_games(
         &self,
-        game_ids: &[Uuid],
+        public_ids: &[Uuid],
         user_id: Uuid,
     ) -> Result<std::collections::HashMap<Uuid, i32>, PersistenceError> {
-        if game_ids.is_empty() {
+        if public_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
 
         let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT game_id, final_score FROM game_final_scores
-             WHERE game_id = ANY($1) AND user_id = $2",
+            "SELECT g.public_id, gfs.final_score FROM game_final_scores gfs
+             JOIN games g ON g.id = gfs.game_id
+             WHERE g.public_id = ANY($1) AND gfs.user_id = $2",
         )
-        .bind(game_ids)
+        .bind(public_ids)
         .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
 
         Ok(rows
             .into_iter()
-            .map(|(game_id, score)| (game_id, score as i32))
+            .map(|(public_id, score)| (public_id, score as i32))
             .collect())
     }
 
@@ -2057,6 +2121,16 @@ impl Persistence {
         &self,
         local_ref: Uuid,
     ) -> Result<Vec<Uuid>, PersistenceError> {
+        Ok(crate::accounts::human_accounts(
+            &self.game_seats(local_ref).await?,
+        ))
+    }
+
+    /// The seats a room game started with. Empty for unknown games.
+    async fn game_seats(
+        &self,
+        local_ref: Uuid,
+    ) -> Result<Vec<crate::resume::SeatRecord>, PersistenceError> {
         let row: Option<(String,)> =
             sqlx::query_as("SELECT seats::text FROM game_rooms WHERE local_ref = $1")
                 .bind(local_ref)
@@ -2065,8 +2139,7 @@ impl Persistence {
         let Some((seats,)) = row else {
             return Ok(Vec::new());
         };
-        let seats: Vec<crate::resume::SeatRecord> = serde_json::from_str(&seats)?;
-        Ok(crate::accounts::human_accounts(&seats))
+        Ok(serde_json::from_str(&seats)?)
     }
 
     /// Record a rated seat's disconnect forfeit in the ledger (§9.3).
@@ -2315,6 +2388,7 @@ pub struct GameListResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameSummary {
+    /// `games.public_id`, never the internal id.
     pub id: Uuid,
     pub room_code: Option<String>,
     pub rules: String,
@@ -2336,6 +2410,7 @@ pub struct GamePlayerSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameDetail {
+    /// `games.public_id`, never the internal id.
     pub id: Uuid,
     pub room_code: Option<String>,
     pub rules: String,
@@ -2354,7 +2429,6 @@ pub struct GamePlayerDetail {
     pub is_bot: bool,
     /// The strategy of a bot seat.
     pub bot_strategy: Option<String>,
-    pub user_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2396,7 +2470,7 @@ struct BatchedPlayerRow {
 
 #[derive(Debug, sqlx::FromRow)]
 struct GameDetailRow {
-    game_id: Uuid,
+    public_id: Uuid,
     room_code: Option<String>,
     rules_name: String,
     num_players: i32,
@@ -2411,7 +2485,6 @@ struct GamePlayerDetailRow {
     is_winner: bool,
     is_bot: bool,
     bot_strategy: Option<String>,
-    user_id: Option<Uuid>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
