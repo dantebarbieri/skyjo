@@ -3,12 +3,15 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { SeatName } from '../seat-name';
 
 /** jsdom has no PointerEvent type; React reads these from a plain event. */
-function pointer(type: string, target: Element, pointerType: string) {
+function pointer(type: string, target: Element, pointerType: string, movementX = 0) {
   const event = new MouseEvent(type, { bubbles: true });
-  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  Object.defineProperties(event, { pointerType: { value: pointerType }, movementX: { value: movementX }, movementY: { value: 0 } });
   act(() => { target.dispatchEvent(event); });
 }
-const hover = (target: Element, pointerType: string) => pointer('pointerover', target, pointerType);
+const hover = (target: Element, pointerType: string) => {
+  pointer('pointerover', target, pointerType);
+  pointer('pointermove', target, pointerType, 1);
+};
 const badge = (name: string) => screen.getByRole('button', { name });
 const bubble = () => screen.queryByRole('dialog');
 
@@ -60,6 +63,21 @@ it('opens on mouse hover, and a click then keeps it open', () => {
   expect(bubble()).not.toBeNull();
   fireEvent.click(button);
   expect(bubble()).toBeNull();
+});
+
+it('stays closed under a still mouse, and after a click closes it until the mouse leaves', () => {
+  render(<SeatName name="Mia" bot={{ strategy: 'Greedy' }} />);
+  const button = badge('Mia is a bot: Greedy');
+  pointer('pointerover', button, 'mouse');
+  pointer('pointermove', button, 'mouse');
+  expect(bubble()).toBeNull();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  pointer('pointermove', button, 'mouse', 1);
+  expect(bubble()).toBeNull();
+  pointer('pointerout', button, 'mouse');
+  hover(button, 'mouse');
+  expect(bubble()).not.toBeNull();
 });
 
 it('closes on Escape, when another opens, and when the badge leaves the screen', () => {
