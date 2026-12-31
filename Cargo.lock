@@ -1023,7 +1023,7 @@ dependencies = [
 [[package]]
 name = "game-accounts"
 version = "0.2.0"
-source = "git+https://github.com/dantebarbieri/game-accounts?rev=088d23a2988a6d18aec16a9cf3ed69b741932c20#088d23a2988a6d18aec16a9cf3ed69b741932c20"
+source = "git+https://github.com/dantebarbieri/game-accounts?rev=034e1b1fdbc456c8c6b8033d6507c2153d09584d#034e1b1fdbc456c8c6b8033d6507c2153d09584d"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1046,7 +1046,7 @@ dependencies = [
 [[package]]
 name = "game-ratings"
 version = "0.1.0"
-source = "git+https://github.com/dantebarbieri/game-accounts?rev=088d23a2988a6d18aec16a9cf3ed69b741932c20#088d23a2988a6d18aec16a9cf3ed69b741932c20"
+source = "git+https://github.com/dantebarbieri/game-accounts?rev=034e1b1fdbc456c8c6b8033d6507c2153d09584d#034e1b1fdbc456c8c6b8033d6507c2153d09584d"
 dependencies = [
  "serde",
  "serde_json",
