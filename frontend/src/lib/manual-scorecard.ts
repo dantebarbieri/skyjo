@@ -10,7 +10,8 @@ export interface ManualPlayer {
   name: string;
 }
 
-export interface ManualRound {
+// A type, not an interface, so a sheet is a plain record for the accounts client.
+export type ManualRound = {
   /** Applied score per seat (after the going-out penalty); null while not entered. */
   scores: Record<string, number | null>;
   /** Score as counted from the cards. */
@@ -19,7 +20,7 @@ export interface ManualRound {
   wentOut: string | null;
   /** True when the going-out player's score was doubled. */
   doubled: boolean;
-}
+};
 
 export interface ManualStanding {
   seatId: string;
@@ -32,6 +33,20 @@ export interface ManualResult {
   winners: string[];
 }
 
+/**
+ * Where this sheet stands in the visitor's account. Optional, so sheets kept
+ * before accounts could save them still load as version 1.
+ */
+export interface ManualAccountSync {
+  /** History id Accounts gave the saved game. */
+  historyId: string | null;
+  /** The recorder's own seat, or null if they only kept score. */
+  recorderSeat: string | null;
+  /** The sheet changed since it was last saved, so it is saved again. */
+  dirty: boolean;
+  savedAt: string | null;
+}
+
 export interface ManualGame {
   version: 1;
   kind: 'manual';
@@ -42,6 +57,7 @@ export interface ManualGame {
   players: ManualPlayer[];
   rounds: ManualRound[];
   result: ManualResult | null;
+  account?: ManualAccountSync;
 }
 
 export function newId(): string {
@@ -199,4 +215,19 @@ export function saveGame(game: ManualGame, storage: Storage = localStorage): voi
 
 export function removeGame(id: string, storage: Storage = localStorage): void {
   storage.setItem(STORAGE_KEY, JSON.stringify(loadGames(storage).filter((g) => g.id !== id)));
+}
+
+/** The sheet as Accounts receives it: everything but this device's sync state. */
+export function accountSheet(game: ManualGame): Omit<ManualGame, 'account'> {
+  const { account: _account, ...sheet } = game;
+  return sheet;
+}
+
+export function sheetKey(game: ManualGame): string {
+  return JSON.stringify(accountSheet(game));
+}
+
+/** After an edit, a sheet saved to an account is saved again. */
+export function markEdited(game: ManualGame, account = game.account): ManualGame {
+  return account ? { ...game, account: { ...account, dirty: true } } : game;
 }

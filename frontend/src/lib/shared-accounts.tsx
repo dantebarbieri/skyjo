@@ -32,7 +32,9 @@ export interface SharedAccount {
   /** Short-lived game-scoped bearer token for the signed-in account. */
   getGameToken: (force?: boolean) => Promise<string>;
   /** The sign-in page, which comes back to the current one. */
-  loginUrl: () => string;
+  loginUrl: (mode?: 'login' | 'signup' | 'upgrade') => string;
+  /** The client itself, for account API calls; null when accounts are disabled. */
+  client: AccountsClient | null;
 }
 
 const disabled: SharedAccount = {
@@ -42,6 +44,7 @@ const disabled: SharedAccount = {
   account: null,
   getGameToken: () => Promise.reject(new Error('Shared accounts are not enabled')),
   loginUrl: () => '',
+  client: null,
 };
 
 export function SharedAccountsProvider({ children }: { children: ReactNode }) {
@@ -65,7 +68,8 @@ export const useSharedAccount: () => SharedAccount = accountsClient
         signedOut: status === 'ready' && !account,
         account,
         getGameToken: (force?: boolean) => client.getToken('game', force),
-        loginUrl: () => client.loginUrl(),
+        loginUrl: (mode?: 'login' | 'signup' | 'upgrade') => client.loginUrl(mode),
+        client,
       };
     }
   : () => disabled;

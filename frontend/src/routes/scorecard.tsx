@@ -7,10 +7,13 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { cn } from '@/lib/utils';
+import { accountErrorMessage } from '@danteb/accounts-client';
+import { ScorecardAccount } from '@/components/scorecard-account';
+import { useSharedAccount } from '@/lib/shared-accounts';
 import {
-  END_THRESHOLD, addRound, createGame, deleteRound, isRoundComplete, loadGames, parseScore,
-  rematch, removeGame, runningTotals, saveGame, setScore, setWentOut, standings,
-  type ManualGame,
+  END_THRESHOLD, addRound, createGame, deleteRound, isRoundComplete, loadGames, markEdited, parseScore,
+  rematch, removeGame, runningTotals, saveGame, setScore, setWentOut, sheetKey, standings,
+  type ManualAccountSync, type ManualGame,
 } from '@/lib/manual-scorecard';
 
 export default function ScorecardRoute() {
@@ -47,6 +50,32 @@ function GameList({ games, onNew, onRematch, onDelete }: {
   onRematch: (g: ManualGame) => void;
   onDelete: (g: ManualGame) => void;
 }) {
+  const shared = useSharedAccount();
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canDeleteRemote = !!shared.client && shared.account?.kind === 'full';
+
+  const askDelete = (g: ManualGame) => {
+    setError(null);
+    if (g.account) setDeleting(g.id);
+    else if (confirm('Delete this game?')) onDelete(g);
+  };
+  const deleteEverywhere = async (g: ManualGame) => {
+    if (!shared.client) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await shared.client.deleteManualGame(g.id);
+      setDeleting(null);
+      onDelete(g);
+    } catch (e) {
+      setError(accountErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="max-w-lg mx-auto space-y-6">
       <div className="text-center">
@@ -66,32 +95,52 @@ function GameList({ games, onNew, onRematch, onDelete }: {
               const st = standings(g);
               const names = Object.fromEntries(g.players.map((p) => [p.seatId, p.name]));
               return (
-                <div key={g.id} className="flex items-center gap-2 border rounded-md p-2">
-                  <Link to={`/scorecard?id=${g.id}`} className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline">Manual</Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(g.startedAt).toLocaleString()}
-                      </span>
+                <div key={g.id} className="border rounded-md p-2 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Link to={`/scorecard?id=${g.id}`} className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">Manual</Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(g.startedAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="text-sm truncate mt-1">
+                        {g.result
+                          ? `Won by ${g.result.winners.map((w) => names[w]).join(' & ')}`
+                          : `In progress · round ${g.rounds.length}`}
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">
+                        {st.map((s) => `${names[s.seatId]} ${s.total}`).join(' · ')}
+                      </div>
+                    </Link>
+                    <Button variant="ghost" size="icon" title="New game with same players" onClick={() => onRematch(g)}>
+                      <RotateCcw className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" title="Delete game" onClick={() => askDelete(g)}>
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  {deleting === g.id && (
+                    <div className="space-y-2 text-sm" role="group" aria-label="Delete saved game">
+                      <p>This game is saved to your account. Delete it from your account too?</p>
+                      {!canDeleteRemote && (
+                        <p className="text-xs text-muted-foreground">Sign in to your saved account to delete it there.</p>
+                      )}
+                      {error && <p className="text-destructive" role="alert">{error}</p>}
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm" variant="destructive" disabled={!canDeleteRemote || busy}
+                          onClick={() => void deleteEverywhere(g)}
+                        >
+                          Delete here and from my account
+                        </Button>
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => { setDeleting(null); onDelete(g); }}>
+                          Only on this device
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>
+                      </div>
                     </div>
-                    <div className="text-sm truncate mt-1">
-                      {g.result
-                        ? `Won by ${g.result.winners.map((w) => names[w]).join(' & ')}`
-                        : `In progress · round ${g.rounds.length}`}
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {st.map((s) => `${names[s.seatId]} ${s.total}`).join(' · ')}
-                    </div>
-                  </Link>
-                  <Button variant="ghost" size="icon" title="New game with same players" onClick={() => onRematch(g)}>
-                    <RotateCcw className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost" size="icon" title="Delete game"
-                    onClick={() => { if (confirm('Delete this game?')) onDelete(g); }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  )}
                 </div>
               );
             })}
@@ -211,7 +260,8 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
   const [history, setHistory] = useState<ManualGame[]>([]);
   const [pendingFocus, setPendingFocus] = useState<string | null>(null);
 
-  const apply = useCallback((next: ManualGame) => {
+  const apply = useCallback((edited: ManualGame) => {
+    const next = markEdited(edited);
     setHistory((h) => [...h.slice(-99), game]);
     setGame(next);
     saveGame(next);
@@ -219,13 +269,26 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
   }, [game, onSaved]);
 
   const undo = () => {
-    const prev = history[history.length - 1];
-    if (!prev) return;
+    const before = history[history.length - 1];
+    if (!before) return;
+    // Undo restores scores, not whether the sheet is saved to the account.
+    const prev = markEdited(before, game.account);
     setHistory((h) => h.slice(0, -1));
     setGame(prev);
     saveGame(prev);
     onSaved();
   };
+
+  const updateAccount = useCallback((account: ManualAccountSync | undefined, sentKey?: string) => {
+    setGame((current) => {
+      // A save that finishes after a further edit leaves the sheet to be saved again.
+      const stale = account && sentKey !== undefined && sentKey !== sheetKey(current);
+      const next = { ...current, account: account && { ...account, dirty: account.dirty || !!stale } };
+      saveGame(next);
+      return next;
+    });
+    onSaved();
+  }, [onSaved]);
 
   const running = useMemo(() => runningTotals(game), [game]);
   const final = running[running.length - 1] ?? {};
@@ -294,7 +357,9 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
             </div>
           </CardContent>
         </Card>
-      ) : (
+      ) : null}
+      <ScorecardAccount game={game} onAccount={updateAccount} />
+      {game.result ? null : (
         <p className="text-sm text-muted-foreground">
           {leaderTotal !== undefined && `Leading: ${st.filter((s) => s.total === leaderTotal).map((s) => names[s.seatId]).join(' & ')} (${leaderTotal}). `}
           The game ends after the round in which anyone reaches {END_THRESHOLD}.
