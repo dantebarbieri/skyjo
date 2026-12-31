@@ -423,6 +423,18 @@ impl Room {
         changed
     }
 
+    /// The finished game's `local_ref`, if this seat's account played in it and
+    /// so may share its replay.
+    pub fn replay_ref(&self, slot: usize) -> Option<uuid::Uuid> {
+        let (seats, _) = self.game_record.as_ref()?;
+        let account = self.players.get(slot)?.account_id;
+        let played = seats
+            .iter()
+            .any(|s| s.seat == slot && crate::accounts::is_human(s) && s.account_id == account);
+        self.game_id
+            .filter(|_| self.phase == RoomPhase::GameOver && account.is_some() && played)
+    }
+
     /// The bot playing each seat, for display during a game.
     pub fn seat_bots(&self) -> Vec<Option<SeatBot>> {
         self.players
@@ -1672,6 +1684,7 @@ impl Room {
                         state,
                         turn_deadline_secs: deadline,
                         round_ready: round_ready.clone(),
+                        replay_ref: self.replay_ref(i),
                         bots: self.seat_bots(),
                     },
                 ));
@@ -1722,6 +1735,7 @@ impl Room {
                         state,
                         turn_deadline_secs: deadline,
                         round_ready: round_ready.clone(),
+                        replay_ref: self.replay_ref(i),
                     }
                 } else {
                     ServerMessage::ActionApplied {
@@ -1730,6 +1744,7 @@ impl Room {
                         state,
                         turn_deadline_secs: deadline,
                         round_ready: round_ready.clone(),
+                        replay_ref: self.replay_ref(i),
                     }
                 };
                 let _ = self.broadcast_tx.send((i, msg));
@@ -1777,6 +1792,7 @@ impl Room {
                     state,
                     turn_deadline_secs: deadline,
                     round_ready: round_ready.clone(),
+                    replay_ref: self.replay_ref(i),
                 };
                 let _ = self.broadcast_tx.send((i, msg));
             }

@@ -43,6 +43,26 @@ for path in /play/online /scorecard '/scorecard?id=3f2b8c1e-7a4d-4e0b-9c55-0d1f6
   cached "$path" no-cache
 done
 
+# The page of a shared replay is private, and says where its data is.
+token=0123456789abcdef0123456789abcdef01234567
+header() {
+  curl -sSI "$host$1" | tr -d '\r' | sed -n "s/^$2: //Ip"
+}
+for path in "/shared/$token" "$base/shared/$token?x=1"; do
+  expect "$path" 200 text/html
+  cmp -s "$work/body" "$work/index.html" || fail "$path is not the app shell"
+  cached "$path" no-store
+  [ "$(header "$path" referrer-policy)" = no-referrer ] || fail "$path has no Referrer-Policy"
+  [ "$(header "$path" x-content-type-options)" = nosniff ] || fail "$path has no X-Content-Type-Options"
+  [ "$(header "$path" x-robots-tag)" = 'noindex, nofollow, noarchive' ] || fail "$path has no X-Robots-Tag"
+  got=$(header "$path" link)
+  [ "$got" = "<$base/api/shared/$token>; rel=\"alternate\"; type=\"application/json\"" ] || fail "$path has the Link '$got'"
+done
+for path in "/shared/${token}0" /shared/x "/shared/$token%0d%0aX-Evil:%20a" "/shared/$token/more"; do
+  expect "$path" 200 text/html
+  [ -z "$(header "$path" link)$(header "$path" x-evil)" ] || fail "$path has a header it should not have"
+done
+
 refs=$(grep -oE '(href|src)="/[^"]*' "$work/index.html" | sed -E 's/^[^"]*"//' | sort -u)
 [ -n "$refs" ] || fail "the app shell refers to no files"
 for ref in $refs; do
@@ -85,6 +105,7 @@ if [ $# -gt 0 ]; then
   answers 200 "$host/play?code=leak-query"
   answers 200 "$host/shared/leak-share?x=leak-query"
   answers 200 "$host$base/shared/leak-share"
+  answers 200 "$host/%73hared/leak-share"
   answers 404 "$host/assets/missing.js?token=leak-query"
   answers 502 "${socket[@]}" "$host/api/rooms/ABC234/ws?token=leak-query"
   answers 502 "$host/api/shared/leak-share"

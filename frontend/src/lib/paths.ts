@@ -9,3 +9,6 @@ export const ALL_GAMES_URL = '/';
 
 /** The page of an online room, within the app. Turn alerts and invitations open it too. */
 export const roomPath = (roomCode: string) => `/rooms/${roomCode}`;
+
+/** Whether this is the page of a public replay, where nobody is asked who they are. */
+export const isSharedReplay = (pathname: string) => pathname.startsWith('/shared/');

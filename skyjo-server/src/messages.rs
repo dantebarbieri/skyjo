@@ -70,6 +70,9 @@ pub enum ServerMessage {
         /// Per-player ready state for round continuation (present only during RoundOver).
         #[serde(skip_serializing_if = "Option::is_none")]
         round_ready: Option<Vec<bool>>,
+        /// The finished game's `local_ref`, for a seat whose account may share it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_ref: Option<uuid::Uuid>,
         /// The bot playing each seat (None for a human).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         bots: Vec<Option<SeatBot>>,
@@ -83,6 +86,8 @@ pub enum ServerMessage {
         turn_deadline_secs: Option<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         round_ready: Option<Vec<bool>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_ref: Option<uuid::Uuid>,
     },
     /// A bot action was applied.
     BotAction {
@@ -93,6 +98,8 @@ pub enum ServerMessage {
         turn_deadline_secs: Option<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         round_ready: Option<Vec<bool>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_ref: Option<uuid::Uuid>,
     },
     /// A timeout-triggered random action was applied.
     TimeoutAction {
@@ -103,6 +110,8 @@ pub enum ServerMessage {
         turn_deadline_secs: Option<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         round_ready: Option<Vec<bool>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_ref: Option<uuid::Uuid>,
     },
     /// A player joined the room.
     PlayerJoined { player_index: usize, name: String },
@@ -1018,6 +1027,7 @@ mod tests {
             state,
             turn_deadline_secs: None,
             round_ready: None,
+            replay_ref: None,
         };
 
         let json = serde_json::to_value(&msg).unwrap();
@@ -1117,6 +1127,7 @@ mod tests {
             state,
             turn_deadline_secs: None,
             round_ready: None,
+            replay_ref: None,
         };
 
         let json = serde_json::to_value(&msg).unwrap();
@@ -1188,6 +1199,7 @@ mod tests {
                 state: state.clone(),
                 turn_deadline_secs: None,
                 round_ready: None,
+                replay_ref: None,
             };
 
             // Serialize to JSON and verify it round-trips
@@ -1226,6 +1238,7 @@ mod tests {
             state: state.clone(),
             turn_deadline_secs: Some(30),
             round_ready: None,
+            replay_ref: None,
         };
         let val: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(val["type"], "TimeoutAction");
@@ -1256,6 +1269,7 @@ mod tests {
             state,
             turn_deadline_secs: None,
             round_ready: None,
+            replay_ref: None,
         };
         let val: serde_json::Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(val["type"], "TimeoutAction");

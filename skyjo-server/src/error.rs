@@ -18,6 +18,8 @@ pub enum ServerError {
 
     // Game/leaderboard errors
     GameNotFound,
+    /// A shared replay is there, but this version cannot read it.
+    ReplayUnreadable,
 
     // Slot/player errors
     InvalidSlot(usize),
@@ -86,6 +88,7 @@ impl ServerError {
             Self::RoomNotFound => StatusCode::NOT_FOUND,
             Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::GameNotFound => StatusCode::NOT_FOUND,
+            Self::ReplayUnreadable => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Banned | Self::Forbidden => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -100,6 +103,9 @@ impl ServerError {
             Self::RoomNotFound => "Room not found".into(),
             Self::UserNotFound => "User not found".into(),
             Self::GameNotFound => "Game not found".into(),
+            Self::ReplayUnreadable => {
+                "This replay was recorded by another version of the game".into()
+            }
             Self::RoomFull => "Room is full".into(),
             Self::RoomCodeInvalid => "Invalid room code format".into(),
             Self::MaxRoomsReached => "Maximum number of rooms reached".into(),

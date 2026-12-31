@@ -66,6 +66,12 @@ pub mod limits {
     /// WebSocket messages: 30 per second (burst 30)
     pub const WS_MESSAGE: RateLimitConfig = RateLimitConfig::new(30.0, 30.0);
 
+    /// Turning a replay link on or off: 120 in 10 minutes
+    pub const SHARE: RateLimitConfig = RateLimitConfig::new(120.0, 120.0 / 600.0);
+
+    /// Opening shared replays: 300 in 10 minutes
+    pub const SHARED_VIEW: RateLimitConfig = RateLimitConfig::new(300.0, 300.0 / 600.0);
+
     /// Genetic API: burst of 10, refill 10 per minute
     pub const GENETIC_API: RateLimitConfig = RateLimitConfig::new(10.0, 10.0 / 60.0);
 }

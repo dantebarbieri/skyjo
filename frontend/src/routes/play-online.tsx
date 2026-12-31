@@ -10,6 +10,7 @@ import { ActionButtons } from '@/components/action-buttons';
 import SkyjoCard from '@/components/skyjo-card';
 import { RoundScorecard } from '@/components/round-scorecard';
 import { SeatName } from '@/components/seat-name';
+import { ShareReplay } from '@/components/share-replay';
 import { GameErrorBoundary } from '@/components/game-error-boundary';
 import { useResponsiveCardSize } from '@/hooks/use-responsive-card-size';
 import { cn } from '@/lib/utils';
@@ -357,6 +358,7 @@ export default function PlayOnlineRoute() {
             pendingClearColumns={game.pendingClearColumns}
             roundReady={game.roundReady}
             seatBots={game.seatBots}
+            replayRef={game.replayRef}
           />
         </GameErrorBoundary>
       )}
@@ -1086,6 +1088,7 @@ function OnlinePlayBoard({
   pendingClearColumns,
   roundReady,
   seatBots,
+  replayRef,
 }: {
   state: InteractiveGameState;
   playerIndex: number;
@@ -1100,6 +1103,7 @@ function OnlinePlayBoard({
   pendingClearColumns: PendingColumnClear[] | null;
   roundReady: boolean[] | null;
   seatBots: (SeatBot | null)[];
+  replayRef: string | null;
 }) {
   const { action_needed, boards, num_rows, num_cols, current_player } = state;
   const [wantsFlip, setWantsFlip] = useState(false);
@@ -1155,6 +1159,7 @@ function OnlinePlayBoard({
         state={state}
         actionNeeded={action_needed}
         seatBots={seatBots}
+        replayRef={replayRef}
         onPlayAgain={onPlayAgain}
         onReturnToLobby={onReturnToLobby}
         onLeave={onLeave}
@@ -1665,6 +1670,7 @@ function OnlineGameOver({
   state,
   actionNeeded,
   seatBots,
+  replayRef,
   onPlayAgain,
   onReturnToLobby,
   onLeave,
@@ -1672,6 +1678,7 @@ function OnlineGameOver({
   state: InteractiveGameState;
   actionNeeded: ActionNeeded & { type: 'GameOver' };
   seatBots: (SeatBot | null)[];
+  replayRef: string | null;
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
   onLeave: () => void;
@@ -1710,6 +1717,7 @@ function OnlineGameOver({
           <Button variant="secondary" className="flex-1" onClick={onReturnToLobby}>Return to Lobby</Button>
           <Button className="flex-1" onClick={onPlayAgain}>Play Again</Button>
         </div>
+        {replayRef && <ShareReplay localRef={replayRef} className="w-full" />}
       </CardContent>
     </Card>
   );

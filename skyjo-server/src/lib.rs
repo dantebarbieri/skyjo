@@ -16,6 +16,7 @@ pub mod rate_limit;
 pub mod resume;
 pub mod room;
 pub mod session;
+pub mod shared;
 pub mod visitor;
 pub mod ws;
 

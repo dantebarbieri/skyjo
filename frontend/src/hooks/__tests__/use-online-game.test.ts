@@ -575,6 +575,19 @@ describe('useOnlineGame', () => {
       ]);
     });
 
+    it('knows the finished game only until the next one', async () => {
+      const { hook, ws } = await connectWs();
+      const receive = (message: object) => act(() => ws.onmessage?.({ data: JSON.stringify(message) }));
+      const action = { type: 'DiscardAndFlip', position: 0 };
+
+      receive({ type: 'ActionApplied', player: 0, action, state: makeGameState(0), replay_ref: 'finished' });
+      expect(hook.result.current.replayRef).toBe('finished');
+      receive({ type: 'PlayerLeft', player_index: 1 });
+      expect(hook.result.current.replayRef).toBe('finished');
+      receive({ type: 'GameState', state: makeGameState(0) });
+      expect(hook.result.current.replayRef).toBeNull();
+    });
+
     it('increments deadlineKey on ActionApplied', async () => {
       const { hook, ws } = await connectWs();
 

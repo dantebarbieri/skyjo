@@ -2320,6 +2320,31 @@ impl Persistence {
         Ok(out)
     }
 
+    /// A finished game with its stored bundle and who played it. `None` while
+    /// it is in progress and for unknown games.
+    pub async fn finished_game(
+        &self,
+        local_ref: Uuid,
+    ) -> Result<Option<FinishedGame>, PersistenceError> {
+        let row: Option<(Vec<u8>, String, String)> = sqlx::query_as(
+            "SELECT r.bundle, g.seats::text, (g.config->'player_names')::text
+             FROM game_replays r
+             JOIN game_rooms g ON g.local_ref = r.local_ref
+             WHERE r.local_ref = $1 AND g.status = 'finished'",
+        )
+        .bind(local_ref)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|(bundle, seats, player_names)| {
+            Ok(FinishedGame {
+                bundle,
+                seats: serde_json::from_str(&seats)?,
+                player_names: serde_json::from_str(&player_names)?,
+            })
+        })
+        .transpose()
+    }
+
     /// Load a finished game's replay bundle as JSON bytes. Returns `None` while
     /// the game is still in progress (full histories are only served after a
     /// game ends).
@@ -2340,6 +2365,14 @@ impl Persistence {
             None => Ok(None),
         }
     }
+}
+
+/// A finished game's stored bundle (compressed) and its own record of the seats.
+pub struct FinishedGame {
+    pub bundle: Vec<u8>,
+    pub seats: Vec<crate::resume::SeatRecord>,
+    /// The names in the game, by seat.
+    pub player_names: Vec<String>,
 }
 
 // ── Leaderboard response types ──────────────────────────────────────

@@ -65,8 +65,8 @@ export default defineConfig({
         // Every game on the shared host sees the same caches, so ours need a name.
         cacheId: 'skyjo',
         navigateFallback: `${BASE}/index.html`,
-        // Party links come from outside the app, so they always load the current deploy.
-        navigateFallbackDenylist: [/^\/skyjo\/api\//, /^\/skyjo\/party\//],
+        // Links to parties and shared replays come from outside the app, so they always load the current deploy.
+        navigateFallbackDenylist: [/^\/skyjo\/api\//, /^\/skyjo\/party\//, /^\/skyjo\/shared\//],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MB for WASM
       },
     }),

@@ -60,6 +60,15 @@
 
 html {
   scroll-behavior: smooth;
+  /* The "Share replay" dialog of every game, in this site's colors. */
+  --share-surface: var(--color-card);
+  --share-text: var(--color-card-foreground);
+  --share-muted: var(--color-muted-foreground);
+  --share-line: var(--color-border);
+  --share-accent: var(--color-primary);
+  --share-on-accent: var(--color-primary-foreground);
+  --share-error: var(--color-destructive);
+  --share-font: var(--font-sans);
 }
 
 /* Column-clear border pulse animation — uses CSS custom properties for color matching */

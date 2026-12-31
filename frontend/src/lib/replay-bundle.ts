@@ -35,7 +35,7 @@ export interface ReplayBundle {
   rules_rev: number;
   engine_build: string;
   header: {
-    seats: { seat: number; display_name: string; bot_strategy?: string }[];
+    seats: { seat: number; display_name: string; bot_strategy?: string; stand_in?: boolean }[];
     config: { rules_name: string; num_players: number };
     outcome: { final_scores: number[]; winners: number[]; rounds: number } | null;
   };
@@ -76,6 +76,36 @@ export async function loadReplay(
   if (!res.ok) return { status: 'unavailable' };
   const raw: unknown = await res.json();
   return isSupportedBundle(raw) ? { status: 'ok', bundle: raw } : { status: 'unsupported', raw };
+}
+
+/** A public copy: only the sharer and the bots have their own names in it. */
+export interface SharedBundle extends ReplayBundle {
+  /** The seat of whoever made the link. */
+  shared_by: number;
+}
+
+export type SharedLoad =
+  | { status: 'ok'; bundle: SharedBundle }
+  /** `data`: the server could still read it, so its JSON can be opened. */
+  | { status: 'unsupported'; data: boolean }
+  | { status: 'stopped' }
+  | { status: 'failed'; busy: boolean };
+
+/** Where a shared replay is as JSON, for the page and for programs. */
+export const sharedDataUrl = (token: string) => `${API}/shared/${encodeURIComponent(token)}`;
+
+/** Fetch a public replay. Needs no account, and sends none. */
+export async function loadShared(token: string): Promise<SharedLoad> {
+  try {
+    const res = await fetch(sharedDataUrl(token), { cache: 'no-store', credentials: 'omit' });
+    if (res.status === 404) return { status: 'stopped' };
+    if (res.status === 422) return { status: 'unsupported', data: false };
+    if (!res.ok) return { status: 'failed', busy: res.status === 429 };
+    const raw: unknown = await res.json();
+    return isSupportedBundle(raw) ? { status: 'ok', bundle: raw as SharedBundle } : { status: 'unsupported', data: true };
+  } catch {
+    return { status: 'failed', busy: false };
+  }
 }
 
 /** Board slot at (row, col); boards are column-major. */
