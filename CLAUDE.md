@@ -137,7 +137,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 
 **Room features:** 2–8 player rooms with 6-character codes, player slots (Human/Bot/Empty), IP banning (creator-only), optional turn timers, automatic cleanup (5min after game over, 10min after disconnect).
 
-**Bot names:** Bots get a short name unique at the table (`bot_names.rs`, same list in `frontend/src/lib/bot-names.ts`); `Room::name_bots` settles them in the lobby and the game record then keeps them. Never identify a bot or its strategy by name: use the slot type or `strategy_name`. `GameState.bots` tells clients which strategy plays each seat.
+**Bot names:** Bots get a short name unique at the table (`bot_names.rs`, same list in `frontend/src/lib/bot-names.ts`); `Room::name_bots` settles them in the lobby and the game record then keeps them. Never identify a bot or its strategy by name: use the slot type or `strategy_name`. `GameState.bots` tells clients which strategy plays each seat. The frontend shows bots through `SeatName`, whose `BotBadge` opens a bubble with the type, the `bots.json` description (copied in `bot-names.ts`) and who a stand-in plays for.
 
 **Genetic training:** Population of 50, 10 games per individual, 3-way tournament selection, 5% mutation rate (σ=0.3), 0.5% reset rate, parallel evaluation via `rayon`, persistent save/load with lineage tracking, max 10,000 generations per session (100,000 in `until_fitness` mode).
 

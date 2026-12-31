@@ -7,16 +7,22 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { SeatName } from '@/components/seat-name';
+import type { SeatBot } from '@/lib/bot-names';
 import { cn } from '@/lib/utils';
 import type { RoundRecord } from '@/hooks/use-interactive-game';
 
 export function RoundScorecard({
   roundHistory,
   playerNames,
+  seatBots = [],
+  live,
   currentCumulativeScores,
 }: {
   roundHistory: RoundRecord[];
   playerNames: string[];
+  seatBots?: (SeatBot | null)[];
+  live?: boolean;
   currentCumulativeScores: number[];
 }) {
   if (roundHistory.length === 0) return null;
@@ -32,7 +38,12 @@ export function RoundScorecard({
                 <TableHead className="w-14 sm:w-20 text-center">Round</TableHead>
                 {playerNames.map((name, i) => (
                   <TableHead key={i} className="text-center min-w-14 sm:min-w-20">
-                    {name}
+                    <SeatName
+                      name={name}
+                      bot={seatBots[i]}
+                      live={live}
+                      className="flex flex-col items-center gap-0.5 py-1"
+                    />
                   </TableHead>
                 ))}
               </TableRow>

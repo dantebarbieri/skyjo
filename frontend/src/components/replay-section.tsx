@@ -6,15 +6,18 @@ import { useReplay } from '@/hooks/use-replay';
 import ReplayControls from './replay-controls';
 import PlayerBoard from './player-board';
 import PileDisplay from './pile-display';
+import type { SeatBot } from '@/lib/bot-names';
 import type { GameHistory } from '../types';
 
 interface ReplaySectionProps {
   history: GameHistory;
   gameNumber?: number;
+  /** Who played, when known; simulated games only have strategies. */
+  seats?: { name: string; bot: SeatBot | null }[];
   onClose: () => void;
 }
 
-export default function ReplaySection({ history, gameNumber, onClose }: ReplaySectionProps) {
+export default function ReplaySection({ history, gameNumber, seats, onClose }: ReplaySectionProps) {
   const replay = useReplay(history);
   const sectionRef = useRef<HTMLDivElement>(null);
 
@@ -95,6 +98,7 @@ export default function ReplaySection({ history, gameNumber, onClose }: ReplaySe
               numCols={state.numCols}
               playerIndex={p}
               strategyName={history.strategy_names[p]}
+              seat={seats?.[p]}
               state={state}
               isRoundEnd={isRoundEnd}
               lowestRoundScore={lowestRoundScore}

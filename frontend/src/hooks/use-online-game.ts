@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SeatBot } from '@/lib/bot-names';
 import type { InteractiveGameState, PlayerAction } from '@/types';
 import {
   ServerMessageSchema,
@@ -78,8 +79,8 @@ interface UseOnlineGameReturn {
   sessionExpired: boolean;
   pendingClearColumns: PendingColumnClear[] | null;
   roundReady: boolean[] | null;
-  /** Per seat, the bot type to show (null for humans). */
-  botLabels: (string | null)[];
+  /** Per seat, the bot playing it (null for humans). */
+  seatBots: (SeatBot | null)[];
   reconnectAttempt: number;
   maxReconnectAttempts: number;
   applyAction: (action: PlayerAction) => void;
@@ -118,7 +119,7 @@ export function useOnlineGame(
   const [sessionExpired, setSessionExpired] = useState(false);
   const [pendingClearColumns, setPendingClearColumns] = useState<PendingColumnClear[] | null>(null);
   const [roundReady, setRoundReady] = useState<boolean[] | null>(null);
-  const [botLabels, setBotLabels] = useState<(string | null)[]>([]);
+  const [seatBots, setSeatBots] = useState<(SeatBot | null)[]>([]);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [updating, setUpdating] = useState(false);
   const lastResendableRef = useRef<{ type: string; [key: string]: unknown } | null>(null);
@@ -297,7 +298,7 @@ export function useOnlineGame(
               }
               setPendingClearColumns(null);
               setGameState(msg.state);
-              setBotLabels((msg.bots ?? []).map(b => b && (b.stand_in ? 'bot' : b.strategy)));
+              setSeatBots((msg.bots ?? []).map(b => b && { strategy: b.strategy, standIn: b.stand_in }));
               setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
               if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
               setRoundReady(msg.round_ready ?? null);
@@ -669,7 +670,7 @@ export function useOnlineGame(
     sessionExpired,
     pendingClearColumns,
     roundReady,
-    botLabels,
+    seatBots,
     reconnectAttempt,
     maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
     applyAction,

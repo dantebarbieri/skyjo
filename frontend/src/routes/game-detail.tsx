@@ -1,6 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGameDetail } from '@/hooks/use-game-detail';
-import { botNote } from '@/lib/bot-names';
+import { SeatName } from '@/components/seat-name';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -109,12 +109,11 @@ export default function GameDetailRoute() {
                   </TableHead>
                   {players.map((p, i) => (
                     <TableHead key={i} className="text-center min-w-16 sm:min-w-24">
-                      <div className="font-medium">{p.name}</div>
-                      {p.is_bot && (
-                        <div className="text-[10px] text-muted-foreground font-normal">
-                          {botNote(p.name, p.bot_strategy)}
-                        </div>
-                      )}
+                      <SeatName
+                        name={p.name}
+                        bot={p.is_bot ? { strategy: p.bot_strategy } : null}
+                        className="flex flex-col items-center gap-0.5 py-1"
+                      />
                     </TableHead>
                   ))}
                 </TableRow>
@@ -208,6 +207,10 @@ export default function GameDetailRoute() {
       {replay && (
         <ReplaySection
           history={replay}
+          seats={players.map((p) => ({
+            name: p.name,
+            bot: p.is_bot ? { strategy: p.bot_strategy } : null,
+          }))}
           onClose={() => navigate('/leaderboard')}
         />
       )}
