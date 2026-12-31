@@ -28,6 +28,8 @@ export function BotBadge({
   const [open, setOpen] = useState(false);
   // Opened or kept open by a click, so moving the mouse away doesn't close it.
   const pinned = useRef(false);
+  // Closed under the mouse, which has to leave before hovering opens it again.
+  const quiet = useRef(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -35,6 +37,7 @@ export function BotBadge({
   const close = useCallback(() => {
     clearTimeout(hoverTimer.current);
     pinned.current = false;
+    quiet.current = true;
     setOpen(false);
   }, []);
 
@@ -99,7 +102,14 @@ export function BotBadge({
             pinned.current = true;
           }
         }}
-        onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(); }}
+        onPointerEnter={(e) => {
+          quiet.current = false;
+          if (e.pointerType === 'mouse') clearTimeout(hoverTimer.current);
+        }}
+        onPointerMove={(e) => {
+          // The page can scroll or change under a mouse that isn't moving.
+          if (e.pointerType === 'mouse' && !open && !quiet.current && (e.movementX || e.movementY)) show();
+        }}
         onPointerLeave={closeAfterHover}
         className={cn(
           badgeVariants({ variant: 'secondary' }),
