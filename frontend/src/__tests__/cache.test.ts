@@ -1,4 +1,6 @@
 import {
+  MAX_CACHE_CHARS,
+  MAX_CACHE_ENTRIES,
   saveCacheEntry,
   getCacheEntry,
   getCacheHistories,
@@ -9,7 +11,7 @@ import {
   importCacheEntry,
   getCacheSizeEstimate,
 } from '@/cache';
-import type { ProgressStats, SimConfig } from '@/types';
+import type { GameHistory, ProgressStats, SimConfig } from '@/types';
 
 function makeConfig(overrides: Partial<SimConfig> = {}): SimConfig {
   return {
@@ -166,5 +168,65 @@ describe('deterministic cache key', () => {
     // Re-fetch with an identical (but separately constructed) config
     const entry2 = getCacheEntry(makeConfig())!;
     expect(entry1.key).toBe(entry2.key);
+  });
+});
+
+describe('limits', () => {
+  const histories = (size: number) => ['x'.repeat(size)] as unknown as GameHistory[];
+  const save = (seed: number, hist: GameHistory[] | null = null) =>
+    saveCacheEntry(makeConfig({ seed }), makeStats(), META, hist);
+  const seeds = () => listCacheEntries().map(entry => entry.config.seed);
+  const used = () => Object.keys(localStorage)
+    .filter(key => key !== 'other-game')
+    .reduce((sum, key) => sum + localStorage.getItem(key)!.length, 0);
+
+  /** Storage with room for `capacity` characters in all. */
+  function limitStorage(capacity: number) {
+    const { setItem } = Storage.prototype;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      const total = Object.keys(this).reduce((sum, k) => sum + (k === key ? 0 : this.getItem(k)!.length), 0);
+      if (total + value.length > capacity) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+  }
+
+  beforeEach(() => localStorage.setItem('other-game', 'x'.repeat(5000)));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    expect(localStorage.getItem('other-game')).toHaveLength(5000);
+  });
+
+  it('keeps a limited number of entries, newest first', () => {
+    for (let seed = 0; seed < MAX_CACHE_ENTRIES + 5; seed++) save(seed);
+    expect(seeds()).toHaveLength(MAX_CACHE_ENTRIES);
+    expect(seeds()[0]).toBe(MAX_CACHE_ENTRIES + 4);
+  });
+
+  it('stays within its share of the storage', () => {
+    for (let seed = 0; seed < 5; seed++) save(seed, histories(MAX_CACHE_CHARS / 3));
+    expect(used()).toBeLessThan(MAX_CACHE_CHARS + 1000);
+    expect(seeds()).toEqual([4, 3]);
+  });
+
+  it('keeps only the statistics when the histories are too large', () => {
+    save(1);
+    save(2, histories(MAX_CACHE_CHARS));
+    expect(seeds()).toEqual([2, 1]);
+    expect(getCacheEntry(makeConfig({ seed: 2 }))!.hasHistories).toBe(false);
+  });
+
+  it('gives up its own older entries when the storage is full', () => {
+    limitStorage(9000);
+    save(1, histories(2000));
+    save(2, histories(2000));
+    expect(seeds()).toEqual([2]);
+    expect(getCacheHistories(makeConfig({ seed: 2 }))).not.toBeNull();
+  });
+
+  it('does without the cache when other games fill the storage', () => {
+    limitStorage(5000);
+    expect(() => save(1, histories(100))).not.toThrow();
+    expect(seeds()).toEqual([]);
+    expect(() => clearCache()).not.toThrow();
   });
 });

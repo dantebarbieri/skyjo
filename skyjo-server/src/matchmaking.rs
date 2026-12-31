@@ -33,16 +33,20 @@ const MAX_OPEN_WAIT: Duration = Duration::from_secs(20);
 pub async fn config_handler(
     axum::extract::State(state): axum::extract::State<crate::AppState>,
 ) -> axum::Json<serde_json::Value> {
-    axum::Json(serde_json::json!({
-        "enabled": state.persistence.accounts().is_some(),
+    axum::Json(config(state.persistence.accounts().is_some()))
+}
+
+fn config(enabled: bool) -> serde_json::Value {
+    serde_json::json!({
+        "enabled": enabled,
         "game": "skyjo",
-        "rules_version": skyjo_core::RULES_REV,
+        "rules_version": skyjo_core::RULES_REV.to_string(),
         "variant": "",
         "pools": [
             { "pool": RATED_POOL, "rated": true },
             { "pool": ROOM_POOL, "rated": false },
         ],
-    }))
+    })
 }
 
 /// What a matchmade room remembers about its request. Stored in the game's
@@ -52,6 +56,7 @@ pub struct QueueInfo {
     pub request_id: Uuid,
     pub pool: String,
     pub rated: bool,
+    /// As queued: accounts opens the match only under the same name.
     pub variant: String,
     pub turn_secs: u32,
 }
@@ -214,7 +219,7 @@ pub fn plan_room(
             request_id: req.request_id,
             pool: req.pool.to_string(),
             rated: req.rated,
-            variant: rules_name.clone(),
+            variant: req.variant.to_string(),
             turn_secs,
         },
         rules_name,
@@ -644,6 +649,84 @@ mod tests {
         let g2 = bot("Random");
         let bots_only = [seat(0, g1.account_id), seat(1, g2.account_id)];
         assert!(plan_room(&request(&bots_only, ROOM_POOL, false), &[g1, g2], 1_000).is_err());
+    }
+
+    /// `Partition` in the accounts service's `server/src/queue.rs`: the body of
+    /// `POST /v1/matchmaking/queue`, which refuses any other type with a 422.
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Partition {
+        game: String,
+        variant: String,
+        pool: String,
+        rated: bool,
+        rules_version: String,
+    }
+
+    /// Accounts copies the queued partition into `CreateRoom`, and opens the
+    /// match only if the server names exactly the same one again.
+    #[test]
+    fn accounts_takes_the_queue_request_and_the_match_it_leads_to() {
+        let config = config(true);
+        for pool in config["pools"].as_array().unwrap() {
+            let mut body = pool.clone();
+            for field in ["game", "variant", "rules_version"] {
+                body[field] = config[field].clone();
+            }
+            let queued: Partition = serde_json::from_value(body).expect("accounts' types");
+            assert_eq!(queued.game, "skyjo");
+            assert_eq!(queued.rated, queued.pool == "skyjo:ffa");
+
+            let event = serde_json::from_value(serde_json::json!({
+                "type": "CreateRoom",
+                "request_id": Uuid::new_v4(),
+                "pool": queued.pool,
+                "variant": queued.variant,
+                "rated": queued.rated,
+                "rules_version": queued.rules_version,
+                "seats": [
+                    { "seat": 0, "account_id": Uuid::new_v4() },
+                    { "seat": 1, "account_id": Uuid::new_v4() },
+                ],
+                "join_deadline": "2026-12-31T00:02:00Z",
+                "start": "on_join",
+                "time_control": { "realtime": { "turn_secs": 60 } },
+            }));
+            let Ok(AccountsEvent::CreateRoom {
+                request_id,
+                seats,
+                pool,
+                rules_version,
+                variant,
+                rated,
+                time_control,
+                join_deadline,
+                ..
+            }) = event
+            else {
+                panic!("{event:?}");
+            };
+            let request = CreateRoomRequest {
+                request_id,
+                seats: &seats,
+                pool: &pool,
+                rules_version,
+                variant: &variant,
+                rated,
+                time_control: &time_control,
+                join_deadline,
+            };
+            let plan = plan_room(&request, &[], 1_000).unwrap();
+            let open = queue_open(Uuid::new_v4(), &build_room("ABCDEF".into(), &plan)).unwrap();
+            let opened = Partition {
+                game: "skyjo".into(),
+                variant: open.variant,
+                pool: open.pool,
+                rated: open.rated,
+                rules_version: open.rules_version,
+            };
+            assert_eq!(opened, queued);
+            assert_eq!(open.request_id, Some(request_id));
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.1.0.tgz
+  '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.3.1.tgz
   serialize-javascript: '>=7.0.5'
   workbox-build>glob: ^15.0.0
 
@@ -14,11 +14,11 @@ importers:
   .:
     dependencies:
       '@danteb/accounts-client':
-        specifier: file:vendor/danteb-accounts-client-0.1.0.tgz
-        version: file:vendor/danteb-accounts-client-0.1.0.tgz
+        specifier: file:vendor/danteb-accounts-client-0.3.1.tgz
+        version: file:vendor/danteb-accounts-client-0.3.1.tgz
       '@danteb/accounts-react':
-        specifier: file:vendor/danteb-accounts-react-0.1.0.tgz
-        version: file:vendor/danteb-accounts-react-0.1.0.tgz(react@19.3.1)
+        specifier: file:vendor/danteb-accounts-react-0.2.0.tgz
+        version: file:vendor/danteb-accounts-react-0.2.0.tgz(react@19.3.1)
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.2(jiti@2.7.0)(terser@5.51.4))
@@ -80,6 +80,9 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -612,13 +615,13 @@ packages:
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
 
-  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.1.0.tgz':
-    resolution: {integrity: sha512-9Daq0p3LCHfj3Q31AgQ4F2ZHw4OU7RA8T2TaX1Mr5UyvebM8z0OkOBD7ku6xF0/7qt4+rmbTNK9D+4onkwdz5g==, tarball: file:vendor/danteb-accounts-client-0.1.0.tgz}
-    version: 0.1.0
+  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.3.1.tgz':
+    resolution: {integrity: sha512-gINe38FS0JxHOJS6b7FTvjmVdREx7hhOSasqH7dlR2aFfBSaHP29+yuYnOJRgdQXoygXmyuFo/EvUVMKcr5tLQ==, tarball: file:vendor/danteb-accounts-client-0.3.1.tgz}
+    version: 0.3.1
 
-  '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.1.0.tgz':
-    resolution: {integrity: sha512-f2biZV/8vRySpbZlQC/p9JqT1w9N0v8crJB7a371tTd+8Adwf4YCDVW33uLKQhsotJwXkWlo3BseqDWNpIszEA==, tarball: file:vendor/danteb-accounts-react-0.1.0.tgz}
-    version: 0.1.0
+  '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.2.0.tgz':
+    resolution: {integrity: sha512-8SHdNniH/KX1uknzM8Nab22ImRbgKf9fF9xyINh+XUacBvM4TwmvRgjOFdBUfSTpAoNXGRfGDIn1dUp7My3dYQ==, tarball: file:vendor/danteb-accounts-react-0.2.0.tgz}
+    version: 0.2.0
     peerDependencies:
       react: '>=18'
 
@@ -2740,6 +2743,16 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   possible-typed-array-names@1.1.0:
     resolution: {integrity: sha512-/+5VFTchJDoVj3bhoqi6UeymcD00DAwb1nJwamzPvHEszJ4FpF6SNNbUbOS8yI56qHzdV8eK0qEfOSiodkTdxg==}
     engines: {node: '>= 0.4'}
@@ -4032,11 +4045,11 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.1.0.tgz': {}
+  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.3.1.tgz': {}
 
-  '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.1.0.tgz(react@19.3.1)':
+  '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.2.0.tgz(react@19.3.1)':
     dependencies:
-      '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.1.0.tgz
+      '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.3.1.tgz
       react: 19.3.1
 
   '@exodus/bytes@1.16.0': {}
@@ -6005,6 +6018,12 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
+
+  playwright@1.66.1:
+    dependencies:
+      playwright-core: 1.66.1
 
   possible-typed-array-names@1.1.0: {}
 

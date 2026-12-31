@@ -4,10 +4,9 @@ import { render } from '@testing-library/react';
 const fakeClient = vi.hoisted(() => ({
   getState: () => ({ status: 'ready', account: { id: 'a', name: 'Ada', kind: 'guest' } }),
   subscribe: () => () => {},
-  loginUrl: (mode: string) => `https://accounts.test/login?mode=${mode}`,
-  settingsUrl: () => 'https://accounts.test/settings',
+  loginUrl: (mode: string) => `/accounts/login?mode=${mode}`,
+  settingsUrl: () => '/accounts/settings',
   logout: () => Promise.resolve(),
-  openPopup: () => null,
 }));
 
 vi.mock('@/lib/shared-accounts', () => ({ accountsClient: fakeClient }));

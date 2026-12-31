@@ -7,7 +7,7 @@ import { SharedAccountsProvider } from '@/lib/shared-accounts';
 import App from './App';
 import SimulatorRoute from '@/routes/simulator';
 import PlayRoute from '@/routes/play';
-import PlayOnlineRoute, { RoomLinkRoute } from '@/routes/play-online';
+import PlayOnlineRoute, { OldRoomRoute } from '@/routes/play-online';
 import PartyRoute from '@/routes/party';
 import RulesRoute from '@/routes/rules';
 import StrategiesRoute from '@/routes/strategies';
@@ -25,7 +25,7 @@ import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <SharedAccountsProvider>
       <AuthProvider>
         <WasmProvider>
@@ -36,8 +36,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="play" element={<PlayMenuRoute />} />
               <Route path="play/local" element={<PlayRoute />} />
               <Route path="play/online" element={<PlayOnlineRoute />} />
-              <Route path="play/online/:roomCode" element={<PlayOnlineRoute />} />
-              <Route path="rooms/:roomCode" element={<RoomLinkRoute />} />
+              <Route path="play/online/:roomCode" element={<OldRoomRoute />} />
+              <Route path="rooms/:roomCode" element={<PlayOnlineRoute />} />
               <Route path="party/:partyId" element={<PartyRoute />} />
               <Route path="rules" element={<RulesRoute />} />
               <Route path="rules/strategies" element={<StrategiesRoute />} />

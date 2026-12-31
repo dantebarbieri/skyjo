@@ -18,7 +18,19 @@ import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
-import { partyForRoom, rememberPlayerName, roomHeaders, storeOnlineSession, type PartyReturn } from '@/lib/online-session';
+import {
+  fetchAsPlayer,
+  forgetOnlineSession,
+  leaveCurrentRoom,
+  loadOnlineSession,
+  partyForRoom,
+  rememberPlayerName,
+  responseError,
+  roomHeaders,
+  setCurrentRoom,
+  storeOnlineSession,
+  type PartyReturn,
+} from '@/lib/online-session';
 import { FindMatch } from '@/components/find-match';
 import {
   useOnlineGame,
@@ -26,48 +38,48 @@ import {
   type ConnectionStatus,
 } from '@/hooks/use-online-game';
 import type { RoundRecord, PendingColumnClear } from '@/hooks/use-interactive-game';
-import type { InteractiveGameState, PlayerAction, ActionNeeded } from '@/types';
+import type { InteractiveGameState, PlayerAction, ActionNeeded, PartySeat } from '@/types';
+import { API, BASE, roomPath } from '@/lib/paths';
 
 // --- API helpers ---
 
 /** With a shared-account bearer the server binds the seat to the account and mints no session token. */
 async function createRoom(playerName: string, numPlayers: number, rules: string, bearer: string | null = null) {
-  const res = await fetch('/api/rooms', {
+  const res = await fetchAsPlayer(`${API}/rooms`, {
     method: 'POST',
     headers: roomHeaders(bearer),
     body: JSON.stringify({ player_name: playerName, num_players: numPlayers, rules }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw await responseError(res);
   return res.json() as Promise<{ room_code: string; session_token: string | null; player_index: number }>;
 }
 
 async function joinRoom(code: string, playerName: string, bearer: string | null = null) {
-  const res = await fetch(`/api/rooms/${code}/join`, {
+  const res = await fetchAsPlayer(`${API}/rooms/${code}/join`, {
     method: 'POST',
     headers: roomHeaders(bearer),
     body: JSON.stringify({ player_name: playerName }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw await responseError(res);
   return res.json() as Promise<{ session_token: string | null; player_index: number }>;
 }
 
 // --- Main Route ---
 
-/**
- * `/rooms/:roomCode`: the room link the accounts service hands out for a
- * matched game. A stored session for a different room is dropped so the
- * link joins this one.
- */
-export function RoomLinkRoute() {
-  const { roomCode } = useParams<{ roomCode: string }>();
-  if (roomCode && sessionStorage.getItem('skyjo-online-room') !== roomCode) {
-    sessionStorage.removeItem('skyjo-online-token');
-    sessionStorage.removeItem('skyjo-online-room');
-    sessionStorage.removeItem('skyjo-online-player');
-  }
-  return <Navigate to={roomCode ? `/play/online/${roomCode}` : '/play/online'} replace />;
+/** `/play/online/:roomCode`: where rooms used to be. */
+export function OldRoomRoute() {
+  const { roomCode = '' } = useParams<{ roomCode: string }>();
+  return <Navigate to={roomPath(roomCode)} replace />;
 }
 
+/** How long a room link waits to learn who is signed in. */
+const ACCOUNT_WAIT_MS = 2000;
+
+/**
+ * `/play/online`, and `/rooms/:roomCode` for one room. The accounts service
+ * links to rooms from turn alerts and matched games, and its alerts look for
+ * exactly that address among the open pages, so a room stays on it.
+ */
 export default function PlayOnlineRoute() {
   const { roomCode: urlRoomCode } = useParams<{ roomCode?: string }>();
   const navigate = useNavigate();
@@ -81,128 +93,130 @@ export default function PlayOnlineRoute() {
     [sharedSignedIn],
   );
 
-  const [sessionToken, setSessionToken] = useState<string | null>(() =>
-    sessionStorage.getItem('skyjo-online-token')
+  const [taken, setTaken] = useState<PartySeat | null>(null);
+  const seat = useMemo(
+    () => (taken && (!urlRoomCode || taken.room_code === urlRoomCode) ? taken : loadOnlineSession(urlRoomCode)),
+    [taken, urlRoomCode],
   );
-  const [roomCode, setRoomCode] = useState<string | null>(() =>
-    urlRoomCode || sessionStorage.getItem('skyjo-online-room')
-  );
-  const [playerIndex, setPlayerIndex] = useState<number | null>(() => {
-    const stored = sessionStorage.getItem('skyjo-online-player');
-    return stored ? parseInt(stored, 10) : null;
-  });
+  const roomCode = seat?.room_code ?? null;
+  const playerIndex = seat?.player_index ?? null;
+
+  const takeSeat = useCallback((room_code: string, joined: { session_token?: string | null; player_index: number }) => {
+    const seat = {
+      room_code,
+      session_token: joined.session_token ?? ACCOUNT_SESSION,
+      player_index: joined.player_index,
+    };
+    storeOnlineSession(seat);
+    setTaken(seat);
+    navigate(roomPath(room_code), { replace: true });
+  }, [navigate]);
 
   const partyId = useMemo(() => partyForRoom(roomCode), [roomCode]);
-  const game = useOnlineGame(roomCode, sessionToken, playerIndex, partyId != null);
+  const game = useOnlineGame(roomCode, seat?.session_token ?? null, playerIndex, partyId != null);
 
   // A party player whose seat was released while they were away joins again.
   const { pathname, state: locationState } = useLocation();
   const rejoined = (locationState as PartyReturn | null)?.rejoined ?? false;
-  const seated = game.roomState != null || game.gameState != null;
+  const inRoom = game.roomState != null || game.gameState != null;
   const seatLost = partyId != null && game.sessionExpired;
   useEffect(() => {
     if (seatLost) {
       const state: PartyReturn = { rejoin: rejoined ? 'failed' : 'auto' };
       navigate(`/party/${partyId}`, { replace: true, state });
-    } else if (rejoined && seated) {
+    } else if (rejoined && inRoom) {
       navigate(pathname, { replace: true, state: null });
     }
-  }, [seatLost, rejoined, seated, partyId, pathname, navigate]);
+  }, [seatLost, rejoined, inRoom, partyId, pathname, navigate]);
 
-  // Persist session info
+  // Opening a room makes it the one that `/play/online` goes back to.
   useEffect(() => {
-    if (sessionToken && roomCode && playerIndex != null) {
-      storeOnlineSession({ room_code: roomCode, session_token: sessionToken, player_index: playerIndex });
-    }
-  }, [sessionToken, roomCode, playerIndex]);
-
-  // Update URL when room code changes
-  useEffect(() => {
-    if (roomCode && !urlRoomCode) {
-      navigate(`/play/online/${roomCode}`, { replace: true });
-    }
+    if (!roomCode) return;
+    setCurrentRoom(roomCode);
+    if (!urlRoomCode) navigate(roomPath(roomCode), { replace: true });
   }, [roomCode, urlRoomCode, navigate]);
 
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Validate room exists when landing on a URL with a room code but no session.
-  // A matchmade room is joined automatically with the signed-in account.
+  // A room link without a seat in this tab. The signed-in account may have one,
+  // from another device or tab, and goes straight back to it.
+  const [waited, setWaited] = useState(false);
+  const [looked, setLooked] = useState(false);
+  const accountKnown = shared.settled || waited;
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), ACCOUNT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const seated = seat != null;
   const sharedName = shared.account?.name ?? null;
   useEffect(() => {
-    if (urlRoomCode && !sessionToken) {
-      let canceled = false;
-      const joinMatched = async () => {
-        if (!sharedName) {
-          setFormError('This is a matched game. Sign in with the account that was matched to join.');
-          return;
-        }
-        try {
-          const result = await joinRoom(urlRoomCode, sharedName, await accountBearer());
-          if (canceled) return;
-          rememberPlayerName(sharedName);
-          setRoomCode(urlRoomCode);
-          setSessionToken(result.session_token ?? ACCOUNT_SESSION);
-          setPlayerIndex(result.player_index);
-        } catch (e) {
-          if (!canceled) setFormError(e instanceof Error ? e.message : 'Failed to join room');
-        }
-      };
-      fetch(`/api/rooms/${urlRoomCode}`)
-        .then(async res => {
-          if (canceled) return;
-          if (!res.ok) {
-            setFormError(`Room "${urlRoomCode}" does not exist.`);
-            navigate('/play/online', { replace: true });
-            return;
-          }
-          const info = await res.json().catch(() => ({})) as { matchmade?: boolean };
-          if (!canceled && info.matchmade) await joinMatched();
-        })
-        .catch(() => {
-          if (canceled) return;
-          setFormError('Could not reach the server. Are you online?');
-          navigate('/play/online', { replace: true });
-        });
-      return () => { canceled = true; };
-    }
-  }, [urlRoomCode, sessionToken, navigate, sharedName, accountBearer]);
+    if (!urlRoomCode || seated || !accountKnown) return;
+    let canceled = false;
+    const look = async (): Promise<string | null> => {
+      const res = await fetch(`${API}/rooms/${encodeURIComponent(urlRoomCode)}`);
+      if (res.status === 404) return `Room "${urlRoomCode}" does not exist. The game may be over.`;
+      if (!res.ok) return (await responseError(res)).message;
+      const { matchmade } = await res.json() as { matchmade?: boolean };
+      if (!sharedName) {
+        return matchmade ? 'This is a matched game. Sign in with the account that was matched to join.' : null;
+      }
+      const bearer = await accountBearer();
+      if (matchmade) {
+        const joined = await joinRoom(urlRoomCode, sharedName, bearer);
+        if (!canceled) takeSeat(urlRoomCode, joined);
+        return null;
+      }
+      const mine = await fetchAsPlayer(`${API}/me/rooms`, { headers: roomHeaders(bearer) });
+      if (mine.status === 503) return (await responseError(mine)).message;
+      const rooms = mine.ok ? await mine.json() as { room_code: string; player_index: number }[] : [];
+      const own = rooms.find(room => room.room_code === urlRoomCode);
+      if (own && !canceled) takeSeat(urlRoomCode, { player_index: own.player_index });
+      return null;
+    };
+    look()
+      .catch((e: unknown) => (e instanceof TypeError || !(e instanceof Error)
+        ? 'Could not reach the server. Are you online?'
+        : e.message))
+      .then(error => {
+        if (canceled) return;
+        setFormError(error);
+        setLooked(true);
+      });
+    return () => { canceled = true; };
+  }, [urlRoomCode, seated, accountKnown, sharedName, accountBearer, takeSeat]);
 
   const handleCreate = useCallback(async (playerName: string, numPlayers: number, rules: string) => {
     setFormError(null);
     try {
       const result = await createRoom(playerName, numPlayers, rules, await accountBearer());
       rememberPlayerName(playerName);
-      setRoomCode(result.room_code);
-      setSessionToken(result.session_token ?? ACCOUNT_SESSION);
-      setPlayerIndex(result.player_index);
+      takeSeat(result.room_code, result);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Failed to create room');
     }
-  }, [accountBearer]);
+  }, [accountBearer, takeSeat]);
 
   const handleJoin = useCallback(async (code: string, playerName: string) => {
     setFormError(null);
     try {
       const result = await joinRoom(code, playerName, await accountBearer());
       rememberPlayerName(playerName);
-      setRoomCode(code);
-      setSessionToken(result.session_token ?? ACCOUNT_SESSION);
-      setPlayerIndex(result.player_index);
+      takeSeat(code, result);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Failed to join room');
     }
-  }, []);
+  }, [accountBearer, takeSeat]);
+
+  const backToOnlinePlay = useCallback(() => {
+    setTaken(null);
+    navigate('/play/online', { replace: true });
+  }, [navigate]);
 
   const handleLeave = useCallback(() => {
     game.disconnect();
-    sessionStorage.removeItem('skyjo-online-token');
-    sessionStorage.removeItem('skyjo-online-room');
-    sessionStorage.removeItem('skyjo-online-player');
-    setRoomCode(null);
-    setSessionToken(null);
-    setPlayerIndex(null);
-    navigate('/play/online', { replace: true });
-  }, [game, navigate]);
+    if (roomCode) forgetOnlineSession(roomCode);
+    backToOnlinePlay();
+  }, [game, roomCode, backToOnlinePlay]);
 
   // Kicked
   if (game.kicked) {
@@ -211,6 +225,29 @@ export default function PlayOnlineRoute() {
         <h1 className="text-2xl font-bold">Kicked from Room</h1>
         <p className="text-muted-foreground">{game.lastError || 'You were removed from the room by the host.'}</p>
         <Button onClick={handleLeave}>Back to Online Play</Button>
+      </div>
+    );
+  }
+
+  if (game.signInNeeded) {
+    return (
+      <div className="max-w-md mx-auto space-y-4 text-center">
+        <h1 className="text-2xl font-bold">Sign In to Continue</h1>
+        <p className="text-muted-foreground">
+          Your seat in room {roomCode} belongs to an account. Sign in to go back to it.
+        </p>
+        <div className="flex gap-2 justify-center">
+          <Button asChild><a href={shared.loginUrl()}>Sign in</a></Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              leaveCurrentRoom();
+              backToOnlinePlay();
+            }}
+          >
+            Back to Online Play
+          </Button>
+        </div>
       </div>
     );
   }
@@ -247,9 +284,13 @@ export default function PlayOnlineRoute() {
     );
   }
 
-  if (!roomCode || !sessionToken) {
+  if (!roomCode) {
+    if (urlRoomCode && shared.enabled && !looked) {
+      return <p className="text-center text-muted-foreground" role="status">Opening the game…</p>;
+    }
     return (
       <JoinOrCreate
+        key={urlRoomCode}
         initialRoomCode={urlRoomCode || ''}
         onCreate={handleCreate}
         onJoin={handleJoin}
@@ -364,8 +405,17 @@ function JoinOrCreate({
         <div className="text-sm text-center text-muted-foreground">
           {shared.account ? (
             <>Playing as <span className="font-medium text-foreground">{shared.account.name}</span></>
+          ) : shared.signedOut ? (
+            <>
+              {initialRoomCode
+                ? 'You can join with just a name. If your account already has a seat here, '
+                : 'You can play with just a name. To keep your games and stats, '}
+              <a href={shared.loginUrl()} className="underline">sign in</a>.
+            </>
+          ) : shared.settled ? (
+            <>Accounts is unavailable right now. You can still play with just a name.</>
           ) : (
-            <>Playing as a guest. Save your account at the top of the page to keep your games and stats.</>
+            <>Connecting account…</>
           )}
         </div>
       )}
@@ -469,7 +519,7 @@ function JoinOrCreate({
 
       <p className="text-center text-sm text-muted-foreground">
         Online play requires an internet connection.{' '}
-        <a href="/play" className="underline">Play locally</a> for offline mode.
+        <Link to="/play" className="underline">Play locally</Link> for offline mode.
       </p>
     </div>
   );
@@ -632,7 +682,7 @@ function ConnectionIndicator({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => navigator.clipboard.writeText(`${window.location.origin}/play/online/${roomCode}`)}
+          onClick={() => navigator.clipboard.writeText(`${window.location.origin}${BASE}${roomPath(roomCode)}`)}
         >
           Copy Link
         </Button>

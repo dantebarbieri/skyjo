@@ -20,6 +20,7 @@ use skyjo_server::lobby::Lobby;
 use skyjo_server::messages::ServerMessage;
 use skyjo_server::persistence::Persistence;
 use skyjo_server::room::RoomPhase;
+use skyjo_server::visitor::Visitor;
 use skyjo_server::ws;
 use skyjo_server::{AppState, AppStateInner};
 
@@ -395,7 +396,7 @@ async fn main() {
             }),
         );
 
-        Router::new()
+        let site = Router::new()
             .nest("/api", api_routes)
             .route_service("/party/{party_id}", party_page)
             .fallback_service(static_service)
@@ -404,7 +405,10 @@ async fn main() {
                 skyjo_server::rate_limit_middleware,
             ))
             .layer(CompressionLayer::new())
-            .with_state(app_state.clone())
+            .with_state(app_state.clone());
+        Router::new()
+            .fallback_service(site)
+            .layer(axum::middleware::map_request(remove_base_path))
     } else {
         Router::new()
             .nest("/api", api_routes)
@@ -583,15 +587,30 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     })
 }
 
+/// The shared host's proxy removes `/skyjo`. Without it the pages, which are
+/// built for that path, still ask for it.
+async fn remove_base_path(mut request: axum::extract::Request) -> axum::extract::Request {
+    let uri = request.uri();
+    let path = uri.path_and_query().map_or("/", |p| p.as_str());
+    if let Some(rest) = path.strip_prefix("/skyjo")
+        && rest.starts_with('/')
+        && let Ok(rest) = rest.parse()
+    {
+        *request.uri_mut() = rest;
+    }
+    request
+}
+
 async fn ws_upgrade(
     State(state): State<AppState>,
     Path(code): Path<String>,
     Query(query): Query<WsQuery>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Visitor(ip): Visitor,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ServerError> {
+    let client_ip = ip.to_string();
     let Some(token) = query.token.as_deref() else {
-        return ws_upgrade_hello(state, code, query, addr, ws).await;
+        return ws_upgrade_hello(state, code, query, client_ip, ws).await;
     };
     // Authenticate session token
     let (room_code, player_index) = state
@@ -611,13 +630,11 @@ async fn ws_upgrade(
     // Check IP ban
     {
         let room_guard = room.lock().await;
-        let ip = addr.ip().to_string();
-        if room_guard.is_ip_banned(&ip) {
+        if room_guard.is_ip_banned(&client_ip) {
             return Err(ServerError::Banned);
         }
     }
 
-    let client_ip = addr.ip().to_string();
     let initial_format = wire_format(&query);
 
     // Optionally extract authenticated user_id from JWT access token
@@ -656,7 +673,7 @@ async fn ws_upgrade_hello(
     state: AppState,
     code: String,
     query: WsQuery,
-    addr: SocketAddr,
+    client_ip: String,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ServerError> {
     let Some(accounts) = state.persistence.accounts().cloned() else {
@@ -671,7 +688,6 @@ async fn ws_upgrade_hello(
         .lobby
         .get_room(&code)
         .ok_or(ServerError::RoomNotFound)?;
-    let client_ip = addr.ip().to_string();
     if room.lock().await.is_ip_banned(&client_ip) {
         return Err(ServerError::Banned);
     }
@@ -693,10 +709,15 @@ async fn ws_upgrade_hello(
             Ok(admitted) => admitted,
             Err(e) => {
                 tracing::info!(room = %code, "Accounts Hello rejected: {e}");
+                let (code, reason) = if e == ServerError::AccountsUnreachable {
+                    (ws::WS_CLOSE_TRY_AGAIN, "Accounts is reconnecting")
+                } else {
+                    (game_accounts::auth::REVOKED_CLOSE_CODE, "Unauthorized")
+                };
                 let _ = socket
                     .send(Message::Close(Some(CloseFrame {
-                        code: game_accounts::auth::REVOKED_CLOSE_CODE,
-                        reason: "Unauthorized".into(),
+                        code,
+                        reason: reason.into(),
                     })))
                     .await;
                 return;
@@ -760,6 +781,7 @@ enum TrainRequest {
 async fn genetic_train(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Visitor(ip): Visitor,
     Json(req): Json<TrainRequest>,
 ) -> Result<Json<genetic::TrainingStatus>, (StatusCode, String)> {
     let mut s = state.genetic.lock().await;
@@ -768,7 +790,7 @@ async fn genetic_train(
     }
 
     // Only allow unlimited training from localhost
-    let is_local = addr.ip().is_loopback();
+    let is_local = addr.ip().is_loopback() && ip.is_loopback();
 
     let (generations, mode, target_fitness) = match req {
         TrainRequest::ForGenerations {

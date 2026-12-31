@@ -189,7 +189,7 @@ describe('Mobile responsiveness regression tests', () => {
       const user = userEvent.setup();
       renderWithRouter(<NavBar />);
       const link = screen.getByRole('link', { name: 'All games' });
-      expect(link).toHaveAttribute('href', 'https://accounts.danteb.com/');
+      expect(link).toHaveAttribute('href', '/');
       expect(link).not.toHaveAttribute('target');
       await user.click(screen.getByRole('button', { name: /open menu/i }));
       const dialog = await screen.findByRole('dialog');

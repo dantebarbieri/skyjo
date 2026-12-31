@@ -12,8 +12,9 @@ vi.mock('@/contexts/auth-context', () => ({
 
 const mockShared = {
   enabled: false,
+  signedOut: false,
   account: null as { id: string; name: string; kind: 'full' } | null,
-  getGameToken: vi.fn(() => Promise.resolve('game-token')),
+  getGameToken: vi.fn((_force?: boolean) => Promise.resolve('game-token')),
 };
 vi.mock('@/lib/shared-accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/shared-accounts')>()),
@@ -80,8 +81,10 @@ beforeEach(() => {
   fetchResponses = [];
   mockAuth.accessToken = null;
   mockShared.enabled = false;
+  mockShared.signedOut = false;
   mockShared.account = null;
   mockFetch.mockClear();
+  mockShared.getGameToken.mockReset().mockResolvedValue('game-token');
 });
 
 afterEach(() => {
@@ -324,7 +327,57 @@ describe('useOnlineGame', () => {
       await waitFor(() => expect(mockWsInstances.length).toBe(1));
 
       act(() => mockWsInstances[0].onclose?.({ code: 4401, reason: '' }));
+      expect(result.current.sessionExpired).toBe(false);
+      await waitFor(() => expect(mockWsInstances.length).toBe(2));
+      expect(mockShared.getGameToken).toHaveBeenCalledWith(true);
+
+      act(() => mockWsInstances[1].onclose?.({ code: 4401, reason: '' }));
       expect(result.current.sessionExpired).toBe(true);
+    });
+
+    it('waits for a sign-in instead of giving up an account seat', async () => {
+      mockShared.enabled = true;
+      mockShared.signedOut = true;
+      const { result, rerender } = renderHook(() => useOnlineGame('ABCDEF', 'account', 0));
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(result.current.signInNeeded).toBe(true);
+      expect(result.current.sessionExpired).toBe(false);
+      expect(mockWsInstances.length).toBe(0);
+
+      mockShared.signedOut = false;
+      mockShared.account = { id: 'a1', name: 'Ada', kind: 'full' };
+      rerender();
+      await waitFor(() => expect(mockWsInstances.length).toBe(1));
+      expect(result.current.signInNeeded).toBe(false);
+    });
+
+    it('tries again, ever less often, while the server cannot check sign-ins', async () => {
+      mockShared.enabled = true;
+      mockShared.account = { id: 'a1', name: 'Ada', kind: 'full' };
+      const { result } = renderHook(() => useOnlineGame('ABCDEF', 'account', 0));
+      for (const [tries, wait] of [[1, 1100], [2, 2100], [3, 4100]]) {
+        await waitFor(() => expect(mockWsInstances.length).toBe(tries));
+        const ws = mockWsInstances[tries - 1];
+        act(() => ws.onopen?.());
+        act(() => ws.onclose?.({ code: 1013, reason: '' }));
+        expect(result.current.sessionExpired).toBe(false);
+        await act(async () => { await vi.advanceTimersByTimeAsync(wait); });
+      }
+      expect(mockShared.getGameToken).toHaveBeenLastCalledWith(true);
+
+      await waitFor(() => expect(mockWsInstances.length).toBe(4));
+      act(() => mockWsInstances[3].onmessage?.({ data: JSON.stringify({ type: 'Welcome', seat: 0 }) }));
+      expect(result.current.reconnectAttempt).toBe(0);
+    });
+
+    it('spaces out its attempts while no token can be had', async () => {
+      mockShared.enabled = true;
+      mockShared.getGameToken.mockRejectedValue(new Error('network'));
+      const { result } = renderHook(() => useOnlineGame('ABCDEF', 'account', 0));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(mockWsInstances.length).toBe(0);
+      expect(result.current.reconnectAttempt).toBeGreaterThan(1);
+      expect(mockShared.getGameToken.mock.calls.length).toBeLessThan(6);
     });
   });
 

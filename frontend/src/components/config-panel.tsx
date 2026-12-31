@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import RulesInfo from './rules-info';
 import type { SimConfig } from '../types';
 import type { SimStatus } from '@/hooks/use-simulation';
+import { API } from '@/lib/paths';
 
 const DEFAULTS: { numGames: number; seed: number; maxTurns: number; playerCount: number } = {
   numGames: 100,
@@ -49,7 +50,7 @@ export default function ConfigPanel({
   // Fetch saved genetic generations
   useEffect(() => {
     if (!strategies.includes('Genetic')) return;
-    fetch('/api/genetic/saved')
+    fetch(`${API}/genetic/saved`)
       .then(res => res.ok ? res.json() : [])
       .then(data => setSavedGens(data.map((sg: { name: string; generation: number; lineage_hash: string; best_fitness: number }) => ({
         name: sg.name, generation: sg.generation, lineage_hash: sg.lineage_hash, best_fitness: sg.best_fitness,

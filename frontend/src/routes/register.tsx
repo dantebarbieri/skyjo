@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
+import { API } from '@/lib/paths';
 
 export default function RegisterRoute() {
   const { refresh, registrationEnabled, isAuthenticated, isLoading, backendAvailable } = useAuth();
@@ -57,7 +58,7 @@ export default function RegisterRoute() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await fetch(`${API}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',

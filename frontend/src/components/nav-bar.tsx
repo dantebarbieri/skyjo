@@ -4,7 +4,8 @@ import { Menu, Trophy } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
-import { ALL_GAMES_URL, useSharedAccount } from '@/lib/shared-accounts';
+import { ALL_GAMES_URL } from '@/lib/paths';
+import { useSharedAccount } from '@/lib/shared-accounts';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,

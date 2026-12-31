@@ -20,6 +20,13 @@ const INDEX_KEY = 'skyjo_cache_index';
 const SIM_PREFIX = 'skyjo_sim_';
 const HIST_PREFIX = 'skyjo_hist_';
 
+/**
+ * Every game on the shared host keeps its saves in the same storage, about five
+ * million characters in all, so this cache takes a small part of it.
+ */
+export const MAX_CACHE_CHARS = 1_000_000;
+export const MAX_CACHE_ENTRIES = 20;
+
 function djb2Hash(str: string): string {
   let hash = 5381;
   for (let i = 0; i < str.length; i++) {
@@ -48,14 +55,13 @@ function getIndex(): string[] {
   }
 }
 
-function setIndex(index: string[]): void {
-  localStorage.setItem(INDEX_KEY, JSON.stringify(index));
+function setIndex(index: string[]): boolean {
+  return trySetItem(INDEX_KEY, JSON.stringify(index));
 }
 
 function touchIndex(key: string): void {
-  const index = getIndex().filter(k => k !== key);
-  index.unshift(key);
-  setIndex(index);
+  const index = getIndex();
+  if (index[0] !== key) setIndex([key, ...index.filter(k => k !== key)]);
 }
 
 export function getCacheEntry(config: SimConfig): CacheEntry | null {
@@ -91,14 +97,39 @@ function trySetItem(key: string, value: string): boolean {
   }
 }
 
-function evictOldest(): boolean {
+function removeEntry(key: string): void {
+  localStorage.removeItem(SIM_PREFIX + key);
+  localStorage.removeItem(HIST_PREFIX + key);
+}
+
+/** Drops the entry used longest ago, but never `keep`. */
+function evictOldest(keep: string): boolean {
   const index = getIndex();
-  if (index.length === 0) return false;
-  const oldest = index[index.length - 1];
-  localStorage.removeItem(SIM_PREFIX + oldest);
-  localStorage.removeItem(HIST_PREFIX + oldest);
-  index.pop();
-  setIndex(index);
+  const oldest = index.findLast(k => k !== keep);
+  if (oldest === undefined) return false;
+  removeEntry(oldest);
+  setIndex(index.filter(k => k !== oldest));
+  return true;
+}
+
+function removeUnlisted(): void {
+  const index = new Set(getIndex());
+  for (const name of Object.keys(localStorage)) {
+    const prefix = [SIM_PREFIX, HIST_PREFIX].find(p => name.startsWith(p));
+    if (prefix && !index.has(name.slice(prefix.length))) localStorage.removeItem(name);
+  }
+}
+
+/** Stores a value of the entry `key`, dropping older entries as far as needed. */
+function store(prefix: string, key: string, value: string): boolean {
+  if (value.length > MAX_CACHE_CHARS) return false;
+  localStorage.removeItem(prefix + key);
+  while (getCacheSizeEstimate().used / 2 + value.length > MAX_CACHE_CHARS) {
+    if (!evictOldest(key)) return false;
+  }
+  while (!trySetItem(prefix + key, value)) {
+    if (!evictOldest(key)) return false;
+  }
   return true;
 }
 
@@ -121,38 +152,25 @@ export function saveCacheEntry(
     savedAt: Date.now(),
   };
 
-  const entryJson = JSON.stringify(entry);
-
-  // Try to save stats entry, evicting oldest on failure
-  let saved = false;
-  for (let i = 0; i < 4; i++) {
-    if (trySetItem(SIM_PREFIX + key, entryJson)) {
-      saved = true;
-      break;
-    }
-    if (!evictOldest()) break;
-  }
-  if (!saved) return;
-
-  // Try to save histories separately
-  if (histories && histories.length > 0) {
-    const histJson = JSON.stringify(histories);
-    let histSaved = false;
-    for (let i = 0; i < 4; i++) {
-      if (trySetItem(HIST_PREFIX + key, histJson)) {
-        histSaved = true;
-        break;
-      }
-      if (!evictOldest()) break;
-    }
-    if (!histSaved) {
-      // Save stats-only version
-      entry.hasHistories = false;
-      trySetItem(SIM_PREFIX + key, JSON.stringify(entry));
-    }
+  removeUnlisted();
+  removeEntry(key);
+  const others = getIndex().filter(k => k !== key);
+  others.splice(MAX_CACHE_ENTRIES - 1).forEach(removeEntry);
+  while (!setIndex([key, ...others])) {
+    const oldest = others.pop();
+    if (oldest === undefined) return;
+    removeEntry(oldest);
   }
 
-  touchIndex(key);
+  // The statistics matter more than the histories, so make sure of them first.
+  const statsOnly = JSON.stringify({ ...entry, hasHistories: false });
+  if (!store(SIM_PREFIX, key, statsOnly)) {
+    deleteCacheEntry(key);
+    return;
+  }
+  if (entry.hasHistories && store(HIST_PREFIX, key, JSON.stringify(histories))) {
+    if (!trySetItem(SIM_PREFIX + key, JSON.stringify(entry))) localStorage.removeItem(HIST_PREFIX + key);
+  }
 }
 
 export function listCacheEntries(): CacheEntry[] {
@@ -173,18 +191,14 @@ export function listCacheEntries(): CacheEntry[] {
 }
 
 export function deleteCacheEntry(key: string): void {
-  localStorage.removeItem(SIM_PREFIX + key);
-  localStorage.removeItem(HIST_PREFIX + key);
+  removeEntry(key);
   const index = getIndex().filter(k => k !== key);
   setIndex(index);
 }
 
 export function clearCache(): void {
   const index = getIndex();
-  for (const key of index) {
-    localStorage.removeItem(SIM_PREFIX + key);
-    localStorage.removeItem(HIST_PREFIX + key);
-  }
+  index.forEach(removeEntry);
   setIndex([]);
 }
 

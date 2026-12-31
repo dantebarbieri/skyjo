@@ -5,8 +5,9 @@
  */
 
 import type { PlayConfig, PlayerAction } from '@/types';
+import { API } from '@/lib/paths';
 
-export const LOCAL_HISTORY_URL = '/api/history/local';
+export const LOCAL_HISTORY_URL = `${API}/history/local`;
 export const QUEUE_KEY = 'skyjo-local-history-queue';
 export const MAX_QUEUED = 50;
 const BASE_BACKOFF_MS = 30_000;
@@ -99,7 +100,7 @@ async function send(deps: FlushDeps, submission: LocalSubmission): Promise<Outco
     res = await post(await deps.getToken(false));
     if (res.status === 401) res = await post(await deps.getToken(true));
   } catch {
-    // A network error, or no token (signed out): try again later.
+    // A network error, or no token: try again later.
     return 'retry';
   }
   if (res.status === 401) return 'keep';

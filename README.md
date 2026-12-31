@@ -8,7 +8,7 @@
 
 A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play it in your browser or simulate thousands of games in seconds. Powered by a Rust engine compiled to WebAssembly.
 
-**[Live Demo →](https://skyjo.danteb.com)**
+**[Live Demo →](https://games.danteb.com/skyjo/)**
 
 ## Features
 
@@ -84,7 +84,7 @@ Deploy-gate commands (design §8.5):
 
 ### Shared accounts
 
-Skyjo can use the shared accounts service (`accounts.danteb.com`, from
+Skyjo can use the shared accounts service (from
 [dantebarbieri/game-accounts](https://github.com/dantebarbieri/game-accounts)).
 It is **off unless `ACCOUNTS_INTERNAL_URL` is set**; without it the server and
 frontend behave exactly as before.
@@ -95,9 +95,20 @@ frontend behave exactly as before.
 | `ACCOUNTS_PUBLIC_URL` | server | Public issuer origin used to verify tokens (required when enabled) |
 | `ACCOUNTS_GAME_ID` | server | Game id registered with the accounts service (default `skyjo`) |
 | `ACCOUNTS_CREDENTIAL_FILE` / `ACCOUNTS_CREDENTIAL` | server | Game credential (secret); prefer the file form |
-| `VITE_ACCOUNTS_URL` | frontend build arg | Accounts origin for the browser client; empty keeps the UI unchanged |
+| `VITE_ACCOUNTS` | frontend build arg | `1` turns the browser client on; anything else keeps the UI unchanged |
+
+The pages find accounts at `/accounts` on their own address, so the frontend needs
+no URL. The server crates and the browser packages in `frontend/vendor/` share
+one pin, in the root `Cargo.toml`: after changing it, run
+`node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
 
 When enabled:
+- people without an account play casual rooms and party links by name, and are
+  never made guests by opening a page. Matched rooms, `/api/me/rooms` and history
+  need an account, and a bad token is refused, not treated as no account;
+- while the server can't check tokens because accounts is unreachable, it answers
+  503 `AccountsUnreachable` and closes the WebSocket with **1013**. The page
+  tries again;
 - room create/join accept `Authorization: Bearer <game token>` and bind the seat
   to the account, so no room session token is returned;
 - account seats open the WebSocket without `?token=` and send
@@ -109,7 +120,7 @@ When enabled:
   answer 410 Gone, while `password_hash` is kept for the rollback window;
 - every page shows the shared `<accounts-header>` widget in a strip under the
   nav bar (`src/components/account-header.tsx`). It shows the account and offers
-  Save account / Sign in, Sign out and Account settings, and it replaces the
+  Sign in, Continue as guest, Save account, Sign out and Account settings, and it replaces the
   nav bar's own sign-in controls.
 
 #### Legacy account migration (§14)
@@ -147,14 +158,18 @@ party again under the same name.
 #### Matchmaking
 
 With accounts enabled, signed-in players get a **Find match** panel on
-`/play/online` that queues them through the accounts service for the
-`skyjo:ffa` (rated) or `skyjo:casual` pool. `GET /api/matchmaking/config`
-reports whether queueing is available and lists the pools.
+`/play/online` that queues them through the accounts service. **Rated** uses the
+`skyjo:ffa` pool. **Casual** uses the games portal's own queue
+(`/v1/matchmaking/casual`), so players find each other from either page, and the
+match meets at a party link. `GET /api/matchmaking/config` reports whether
+queueing is available and what to send: accounts pairs only identical requests,
+and opens a rated match only under the same `variant` and `rules_version`.
 
-The server listens for the service's `CreateRoom` events and creates a
+For rated matches the server listens for the service's `CreateRoom` events and creates a
 *matchmade* room with a reserved seat per account. Match links have the form
-`/rooms/:code`, which redirects to `/play/online/:code` and joins the reserved
-seat automatically. Matchmade lobbies have no host: slot, rules and kick
+`/rooms/:code`, which is every room's page, and join the reserved seat
+automatically. Turn alerts open the same page: a signed-in player with a seat
+goes straight back to it on any device. Matchmade lobbies have no host: slot, rules and kick
 controls are rejected, the game starts as soon as every seat has joined, and the
 room is closed if seats are still empty at the join deadline.
 
@@ -212,6 +227,19 @@ The accounts service needs `ACCOUNTS_ENGINE_BUILD_SKYJO=$GIT_SHA` and
 engine change, run `cargo run --release -p skyjo-calibrate -- run
 --engine-build <sha>` and commit both files.
 
+### Address
+
+The site lives at `https://games.danteb.com/skyjo/`, beside the other games. The
+proxy there removes `/skyjo`, so the server and nginx keep their root routes, and
+the frontend adds it (`base` in `frontend/vite.config.ts`, `src/lib/paths.ts`).
+All the games share one browser storage: names must start with `skyjo`, and a
+full storage must not stop play.
+
+Rate limits and room bans use the address in `X-Real-IP`, which `docker/nginx.conf`
+sets and the server believes only from a private network. nginx never logs query
+strings, since WebSocket URLs carry seat tokens. `scripts/smoke-frontend.sh`
+checks a running nginx.
+
 ## Getting Started
 
 ### Docker (recommended)
@@ -223,7 +251,7 @@ docker build -t skyjo .
 docker run -p 8080:8080 skyjo
 ```
 
-Then open [http://localhost:8080](http://localhost:8080).
+Then open [http://localhost:8080/skyjo/](http://localhost:8080/skyjo/).
 
 ### Docker Compose
 
@@ -231,7 +259,7 @@ Then open [http://localhost:8080](http://localhost:8080).
 docker compose up --build
 ```
 
-The app is served on port **8080** by default. Override with `PORT=3000 docker compose up --build`.
+The app is served at `/skyjo/` on port **8080** by default. Override with `PORT=3000 docker compose up --build`.
 
 ### Backup restore test
 
@@ -284,7 +312,7 @@ Prerequisites: [Rust](https://rustup.rs/), [wasm-pack](https://rustwasm.github.i
    pnpm dev
    ```
 
-   Vite will start at [http://localhost:5173](http://localhost:5173) with hot-module replacement. API requests are proxied to the game server on port 3001.
+   Vite will start at [http://localhost:5173/skyjo/](http://localhost:5173/skyjo/) with hot-module replacement. API requests are proxied to the game server on port 3001.
 
 To rebuild WASM after Rust changes, re-run the `wasm-pack build` command above, or use `pnpm dev` from the repo root if the [dev skill](.copilot/skills/dev.md) is configured (it watches for Rust changes automatically).
 
@@ -301,6 +329,17 @@ cargo test --manifest-path skyjo-server/Cargo.toml
 # Frontend
 cd frontend && pnpm lint                       # tsc --noEmit
 cd frontend && pnpm test                       # Vitest
+```
+
+To play through the production build in a real browser, at `/skyjo/` behind a
+stand-in for the shared host, with an empty Postgres database:
+
+```bash
+cargo build -p skyjo-server
+cd frontend
+pnpm exec playwright install chromium webkit
+VITE_ACCOUNTS=1 pnpm build
+DATABASE_URL=postgres://... pnpm check:browser                    # or --browser webkit
 ```
 
 ## License

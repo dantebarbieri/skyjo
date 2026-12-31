@@ -4,6 +4,8 @@ import { useAuth } from '@/contexts/auth-context';
 import { useSharedAccount } from '@/lib/shared-accounts';
 import { GameDetailSchema, GameHistorySchema } from '@/schemas';
 import type { GameDetail, GameHistory } from '@/types';
+import { fetchAsPlayer } from '@/lib/online-session';
+import { API } from '@/lib/paths';
 
 export function useGameDetail(gameId: string) {
   const { accessToken } = useAuth();
@@ -33,7 +35,7 @@ export function useGameDetail(gameId: string) {
       setReplay(null);
 
       try {
-        const res = await fetch(`/api/games/${gameId}`, {
+        const res = await fetch(`${API}/games/${gameId}`, {
           headers: await authHeaders(),
         });
         if (!res.ok) {
@@ -72,7 +74,7 @@ export function useGameDetail(gameId: string) {
 
     setReplayLoading(true);
     try {
-      const res = await fetch(`/api/games/${gameId}/replay`, {
+      const res = await fetchAsPlayer(`${API}/games/${gameId}/replay`, {
         headers: await authHeaders(),
       });
       if (!res.ok) {

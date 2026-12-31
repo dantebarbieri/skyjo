@@ -8,45 +8,37 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import {
   MAX_PLAYER_NAME_LENGTH,
   clearPartySeat,
+  fetchAsPlayer,
   lastPlayerName,
   loadPartySeat,
   rememberPlayerName,
+  responseError,
   roomHeaders,
   savePartySeat,
   storeOnlineSession,
   type PartyReturn,
 } from '@/lib/online-session';
-import { ACCOUNT_SESSION, ALL_GAMES_URL, useSharedAccount } from '@/lib/shared-accounts';
+import { ACCOUNT_SESSION, useSharedAccount } from '@/lib/shared-accounts';
 import { PartyResponseSchema } from '@/schemas';
 import type { PartySeat } from '@/types';
+import { ALL_GAMES_URL, API, roomPath } from '@/lib/paths';
 
 const ACCOUNT_WAIT_MS = 2000;
 
-const ERROR_TEXT: Record<string, string> = {
-  RoomFull: 'This game is full. You can try again if someone leaves.',
-  GameAlreadyStarted: 'This game has already started, so you can’t join it right now.',
-  PartyLinkInvalid: 'This party link is not valid. Ask for a new one.',
-};
-
 async function request(url: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init);
+    return await fetchAsPlayer(url, init);
   } catch {
     throw new Error('Could not reach the server. Are you online?');
   }
-}
-
-async function responseError(res: Response): Promise<Error> {
-  const body = await res.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
-  return new Error(ERROR_TEXT[body?.error?.code ?? ''] ?? body?.error?.message ?? 'Something went wrong joining the game.');
 }
 
 /** Whether a stored seat's room is still there and still ours. */
 async function seatIsLive({ room_code, session_token }: PartySeat): Promise<boolean> {
   const res = await request(
     session_token === ACCOUNT_SESSION
-      ? `/api/rooms/${room_code}`
-      : `/api/rooms/${room_code}/validate-session?token=${encodeURIComponent(session_token)}`,
+      ? `${API}/rooms/${room_code}`
+      : `${API}/rooms/${room_code}/validate-session?token=${encodeURIComponent(session_token)}`,
   );
   if (res.ok) return true;
   if (res.status === 401 || res.status === 404) return false;
@@ -112,7 +104,7 @@ export default function PartyRoute() {
           setStep('name');
           return;
         }
-        const res = await request(`/api/party/${encodeURIComponent(partyId)}`, {
+        const res = await request(`${API}/party/${encodeURIComponent(partyId)}`, {
           method: 'POST',
           headers: roomHeaders(bearer),
           body: JSON.stringify({ player_name: playerName }),
@@ -126,7 +118,7 @@ export default function PartyRoute() {
 
       if (!mounted.current) return;
       storeOnlineSession(seat);
-      navigate(`/play/online/${seat.room_code}`, {
+      navigate(roomPath(seat.room_code), {
         replace: true,
         state: rejoin ? { rejoined: true } satisfies PartyReturn : null,
       });

@@ -3,16 +3,11 @@ import { AccountsClient, type Account } from '@danteb/accounts-client';
 import { AccountsProvider, useAccount } from '@danteb/accounts-react';
 
 /**
- * Shared accounts (accounts.danteb.com). Entirely inert unless the build sets
- * `VITE_ACCOUNTS_URL`; without it the app behaves exactly as before.
+ * Shared accounts, which the shared host serves beside this game. Entirely
+ * inert unless the build sets `VITE_ACCOUNTS=1`.
  */
-const ACCOUNTS_URL = import.meta.env.VITE_ACCOUNTS_URL as string | undefined;
-
-/** The portal that lists every game. */
-export const ALL_GAMES_URL = 'https://accounts.danteb.com/';
-
-export const accountsClient: AccountsClient | null = ACCOUNTS_URL
-  ? new AccountsClient({ origin: ACCOUNTS_URL })
+export const accountsClient: AccountsClient | null = import.meta.env.VITE_ACCOUNTS === '1'
+  ? new AccountsClient({ game: 'skyjo' })
   : null;
 
 /**
@@ -29,16 +24,22 @@ export interface SharedAccount {
   enabled: boolean;
   /** Whether the accounts service has answered, or is known to be unavailable. */
   settled: boolean;
+  /** Known to have no account, which is not an outage: people play by name. */
+  signedOut: boolean;
   account: Account | null;
   /** Short-lived game-scoped bearer token for the signed-in account. */
   getGameToken: (force?: boolean) => Promise<string>;
+  /** The sign-in page, which comes back to the current one. */
+  loginUrl: () => string;
 }
 
 const disabled: SharedAccount = {
   enabled: false,
   settled: true,
+  signedOut: false,
   account: null,
   getGameToken: () => Promise.reject(new Error('Shared accounts are not enabled')),
+  loginUrl: () => '',
 };
 
 export function SharedAccountsProvider({ children }: { children: ReactNode }) {
@@ -53,8 +54,10 @@ export const useSharedAccount: () => SharedAccount = accountsClient
       return {
         enabled: true,
         settled: status === 'ready' || status === 'unavailable',
+        signedOut: status === 'ready' && !account,
         account,
         getGameToken: (force?: boolean) => client.getToken('game', force),
+        loginUrl: () => client.loginUrl(),
       };
     }
   : () => disabled;

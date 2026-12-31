@@ -1,4 +1,6 @@
 import type { Slot } from '../types';
+import { fetchAsPlayer } from '@/lib/online-session';
+import { API } from '@/lib/paths';
 
 /** Replay bundle layouts this build can render (`skyjo-server` `REPLAY_FORMAT`). */
 export const SUPPORTED_REPLAY_FORMATS = [1];
@@ -68,9 +70,9 @@ export async function loadReplay(
   token: string | null,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ReplayLoad> {
-  const res = await fetchImpl(`/api/replays/${encodeURIComponent(localRef)}`, {
+  const res = await fetchAsPlayer(`${API}/replays/${encodeURIComponent(localRef)}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  }, fetchImpl);
   if (!res.ok) return { status: 'unavailable' };
   const raw: unknown = await res.json();
   return isSupportedBundle(raw) ? { status: 'ok', bundle: raw } : { status: 'unsupported', raw };

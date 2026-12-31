@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { API } from '@/lib/paths';
 
 // --- Types ---
 
@@ -98,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(`${API}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
@@ -117,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await fetch('/api/auth/logout', {
+      await fetch(`${API}/auth/logout`, {
         method: 'POST',
         credentials: 'same-origin',
       });
@@ -129,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await fetch('/api/auth/refresh', {
+      const res = await fetch(`${API}/auth/refresh`, {
         method: 'POST',
         credentials: 'same-origin',
       });
@@ -158,7 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const healthRes = await fetch('/api/health');
+      const healthRes = await fetch(`${API}/health`);
       if (!healthRes.ok) {
         setConnectivityStatus('server-unreachable');
         return;
@@ -176,7 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (runFullInit) {
         // Re-run setup status and session restoration
         try {
-          const setupRes = await fetch('/api/auth/setup-status');
+          const setupRes = await fetch(`${API}/auth/setup-status`);
           if (setupRes.ok) {
             const { needs_setup, registration_enabled } = await setupRes.json();
             setNeedsSetup(needs_setup);
@@ -212,7 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const healthRes = await fetch('/api/health');
+        const healthRes = await fetch(`${API}/health`);
         if (!healthRes.ok) {
           setConnectivityStatus('server-unreachable');
           setIsLoading(false);
@@ -237,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Server + DB healthy — proceed with setup-status and session restore
       try {
-        const setupRes = await fetch('/api/auth/setup-status');
+        const setupRes = await fetch(`${API}/auth/setup-status`);
         if (setupRes.ok) {
           const { needs_setup, registration_enabled } = await setupRes.json();
           setNeedsSetup(needs_setup);

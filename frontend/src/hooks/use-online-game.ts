@@ -11,6 +11,7 @@ import type { PendingColumnClear } from './use-interactive-game';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, WS_CLOSE_ACCOUNT_REVOKED, useSharedAccount } from '@/lib/shared-accounts';
 import type { z } from 'zod';
+import { API } from '@/lib/paths';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected';
 
@@ -26,6 +27,9 @@ const WS_CLOSE_SESSION_EXPIRED = 4001;
 /** RFC 6455 "Service Restart": the server is redeploying; reconnect promptly. */
 const WS_CLOSE_SERVICE_RESTART = 1012;
 const SERVICE_RESTART_RECONNECT_MS = 1000;
+
+/** The server cannot check sign-ins right now; the seat is still there. */
+const WS_CLOSE_TRY_AGAIN = 1013;
 
 /** The same seat connected from another tab or device; reconnecting would take it back. */
 const WS_CLOSE_REPLACED = 4002;
@@ -77,6 +81,8 @@ interface UseOnlineGameReturn {
   updating: boolean;
   kicked: boolean;
   sessionExpired: boolean;
+  /** The seat belongs to an account and nobody is signed in. Signing in goes back to it. */
+  signInNeeded: boolean;
   pendingClearColumns: PendingColumnClear[] | null;
   roundReady: boolean[] | null;
   /** Per seat, the bot playing it (null for humans). */
@@ -136,6 +142,12 @@ export function useOnlineGame(
   // Account-bound seats have no room session token; they authenticate the
   // socket with a first-frame Hello carrying a game-scoped accounts token.
   const accountSession = shared.enabled && sessionToken === ACCOUNT_SESSION;
+  const accountId = accountSession ? shared.account?.id : undefined;
+  const signInNeeded = accountSession && shared.signedOut;
+  /** The server refused the account once; a second time in a row is final. */
+  const refusedRef = useRef(false);
+  /** The next attempt needs a new token: the server could not check the last one. */
+  const renewTokenRef = useRef(false);
   const getGameTokenRef = useRef(shared.getGameToken);
   getGameTokenRef.current = shared.getGameToken;
 
@@ -171,10 +183,10 @@ export function useOnlineGame(
     // browser WebSocket error codes, which don't expose HTTP status.
     const encodedToken = encodeURIComponent(sessionToken);
     const validated = accountSession
-      ? (isParty
-        ? fetch(`/api/rooms/${roomCode}`, { signal: abortController.signal })
-        : Promise.resolve(new Response(null, { status: 200 })))
-      : fetch(`/api/rooms/${roomCode}/validate-session?token=${encodedToken}`, {
+      ? getGameTokenRef.current(renewTokenRef.current).then(() => (isParty
+        ? fetch(`${API}/rooms/${roomCode}`, { signal: abortController.signal })
+        : new Response(null, { status: 200 })))
+      : fetch(`${API}/rooms/${roomCode}/validate-session?token=${encodedToken}`, {
         signal: abortController.signal,
       });
     validated
@@ -209,8 +221,8 @@ export function useOnlineGame(
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         let wsUrl = accountSession
-          ? `${protocol}//${window.location.host}/api/rooms/${roomCode}/ws`
-          : `${protocol}//${window.location.host}/api/rooms/${roomCode}/ws?token=${encodedToken}`;
+          ? `${protocol}//${window.location.host}${API}/rooms/${roomCode}/ws`
+          : `${protocol}//${window.location.host}${API}/rooms/${roomCode}/ws?token=${encodedToken}`;
         if (accessToken && !accountSession) {
           wsUrl += `&access_token=${encodeURIComponent(accessToken)}`;
         }
@@ -226,8 +238,11 @@ export function useOnlineGame(
           }
           setConnectionStatus('connected');
           setLastError(null);
-          reconnectAttemptRef.current = 0;
-          setReconnectAttempt(0);
+          // An account's seat is only connected once the server says Welcome.
+          if (!accountSession) {
+            reconnectAttemptRef.current = 0;
+            setReconnectAttempt(0);
+          }
         };
 
         ws.onmessage = (event) => {
@@ -423,6 +438,10 @@ export function useOnlineGame(
               });
               break;
             case 'Welcome':
+              refusedRef.current = false;
+              renewTokenRef.current = false;
+              reconnectAttemptRef.current = 0;
+              setReconnectAttempt(0);
               break;
             case 'ServerShutdown':
               setLastError('Server is shutting down. Please reconnect shortly.');
@@ -431,9 +450,20 @@ export function useOnlineGame(
         };
 
         ws.onclose = (event) => {
+          // Closed from this side: whatever closed it decides what comes next.
+          if (abortController.signal.aborted) return;
           setConnectionStatus('disconnected');
           wsRef.current = null;
           clearPaused();
+
+          // The account may only have signed out, or its token may be outdated.
+          if (event.code === WS_CLOSE_ACCOUNT_REVOKED && accountSession && !refusedRef.current) {
+            refusedRef.current = true;
+            void getGameTokenRef.current(true).catch(() => {}).then(() => {
+              if (connectAbortRef.current === abortController && !abortController.signal.aborted) connect();
+            });
+            return;
+          }
 
           // Session expired close code — stop reconnecting immediately
           if (event.code === WS_CLOSE_SESSION_EXPIRED || event.code === WS_CLOSE_ACCOUNT_REVOKED) {
@@ -456,6 +486,8 @@ export function useOnlineGame(
             reconnectTimeoutRef.current = setTimeout(connect, SERVICE_RESTART_RECONNECT_MS);
             return;
           }
+
+          if (event.code === WS_CLOSE_TRY_AGAIN) renewTokenRef.current = true;
 
           // Exponential backoff reconnection for network failures
           const attempt = reconnectAttemptRef.current;
@@ -494,7 +526,15 @@ export function useOnlineGame(
 
   // Connect when we have room code and token
   useEffect(() => {
-    if (roomCode && sessionToken) {
+    if (signInNeeded) {
+      setConnectionStatus('disconnected');
+    } else if (roomCode && sessionToken) {
+      if (accountSession) {
+        refusedRef.current = false;
+        reconnectAttemptRef.current = 0;
+        setReconnectAttempt(0);
+        setSessionExpired(false);
+      }
       connect();
     }
     return () => {
@@ -515,7 +555,7 @@ export function useOnlineGame(
         wsRef.current = null;
       }
     };
-  }, [roomCode, sessionToken, connect]);
+  }, [roomCode, sessionToken, connect, accountSession, accountId, signInNeeded]);
 
   // Keepalive ping every 30 seconds
   useEffect(() => {
@@ -622,7 +662,7 @@ export function useOnlineGame(
   // Phones suspend the page while the player is in another app: on return,
   // reconnect at once instead of waiting out the backoff (or after it gave up).
   useEffect(() => {
-    if (!isParty || !roomCode || !sessionToken) return;
+    if (!isParty || !roomCode || !sessionToken || signInNeeded) return;
     let pingTimeout: ReturnType<typeof setTimeout> | undefined;
     const wake = () => {
       // Above the maximum: kicked, expired or left, so there is nothing to resume.
@@ -654,7 +694,7 @@ export function useOnlineGame(
       window.removeEventListener('online', wake);
       window.removeEventListener('pageshow', wake);
     };
-  }, [isParty, roomCode, sessionToken, retryConnect, send]);
+  }, [isParty, roomCode, sessionToken, signInNeeded, retryConnect, send]);
 
   return {
     connectionStatus,
@@ -668,6 +708,7 @@ export function useOnlineGame(
     updating,
     kicked,
     sessionExpired,
+    signInNeeded,
     pendingClearColumns,
     roundReady,
     seatBots,

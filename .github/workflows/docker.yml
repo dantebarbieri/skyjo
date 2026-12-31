@@ -5,9 +5,10 @@ on:
     branches: [main]
     paths:
       - "Dockerfile"
+      - "scripts/smoke-frontend.sh"
       - ".dockerignore"
       - "docker-compose.yml"
-      - "frontend/nginx.conf"
+      - "docker/nginx.conf"
       - "frontend/src/**"
       - "frontend/package.json"
       - "frontend/pnpm-lock.yaml"
@@ -34,5 +35,16 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: skyjo:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # As in production: nginx with docker/nginx.conf and the image's files. Its backend is down.
+      - name: Smoke test nginx
+        run: |
+          docker create --name app skyjo:ci
+          docker cp app:/var/www/static "$RUNNER_TEMP/static"
+          docker run -d --name frontend -p 8090:80 --add-host backend:127.0.0.1 \
+            -v "$PWD/docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$RUNNER_TEMP/static:/usr/share/nginx/html:ro" nginx:alpine
+          bash scripts/smoke-frontend.sh http://127.0.0.1:8090 docker logs frontend

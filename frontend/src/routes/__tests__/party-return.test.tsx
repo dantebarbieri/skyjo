@@ -11,7 +11,7 @@ vi.mock('@/contexts/auth-context', () => ({
 
 import PartyRoute from '@/routes/party';
 import PlayOnlineRoute from '@/routes/play-online';
-import { loadPartySeat, rememberPlayerName, savePartySeat, storeOnlineSession } from '@/lib/online-session';
+import { loadOnlineSession, loadPartySeat, rememberPlayerName, savePartySeat, storeOnlineSession } from '@/lib/online-session';
 
 const PARTY = '0b5e7f0e-6a51-4c39-9f0b-6f2f3c1d2e4a';
 const oldSeat = { room_code: 'ABC234', session_token: 'old', player_index: 1 };
@@ -59,10 +59,10 @@ async function openRoom() {
   storeOnlineSession(oldSeat);
   rememberPlayerName('Mom');
   render(
-    <MemoryRouter initialEntries={['/play/online/ABC234']}>
+    <MemoryRouter initialEntries={['/rooms/ABC234']}>
       <Routes>
         <Route path="party/:partyId" element={<PartyRoute />} />
-        <Route path="play/online/:roomCode" element={<PlayOnlineRoute />} />
+        <Route path="rooms/:roomCode" element={<PlayOnlineRoute />} />
         <Route path="play/online" element={<p>Online home</p>} />
       </Routes>
     </MemoryRouter>,
@@ -117,10 +117,10 @@ describe('returning to a party lobby after the seat was released', () => {
     for (const times of [1, 2]) {
       await goAwayAndReturn();
       await waitFor(() => expect(posts).toHaveBeenCalledTimes(times));
-      expect(posts).toHaveBeenLastCalledWith(`/api/party/${PARTY}`, { player_name: 'Mom' });
+      expect(posts).toHaveBeenLastCalledWith(`/skyjo/api/party/${PARTY}`, { player_name: 'Mom' });
       expect(await screen.findByText('Room ABC234')).toBeInTheDocument();
       expect(loadPartySeat(PARTY)?.session_token).toBe('new');
-      expect(sessionStorage.getItem('skyjo-online-token')).toBe('new');
+      expect(loadOnlineSession()?.session_token).toBe('new');
     }
   });
 
@@ -147,10 +147,10 @@ describe('returning to a party lobby after the seat was released', () => {
     localStorage.clear();
     // Reloading the room page without a party seat.
     live.clear();
-    sessionStorage.setItem('skyjo-online-token', 'old');
+    storeOnlineSession(oldSeat);
     render(
-      <MemoryRouter initialEntries={['/play/online/ABC234']}>
-        <Routes><Route path="play/online/:roomCode" element={<PlayOnlineRoute />} /></Routes>
+      <MemoryRouter initialEntries={['/rooms/ABC234']}>
+        <Routes><Route path="rooms/:roomCode" element={<PlayOnlineRoute />} /></Routes>
       </MemoryRouter>,
     );
     expect(await screen.findByText('Session Expired')).toBeInTheDocument();

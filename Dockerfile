@@ -30,9 +30,9 @@ RUN pnpm install --frozen-lockfile
 
 COPY frontend/ .
 COPY --from=wasm-build /app/frontend/pkg/ pkg/
-# Shared accounts origin; empty keeps them disabled (see README).
-ARG VITE_ACCOUNTS_URL=""
-ENV VITE_ACCOUNTS_URL=$VITE_ACCOUNTS_URL
+# 1 turns shared accounts on; anything else keeps them disabled (see README).
+ARG VITE_ACCOUNTS=""
+ENV VITE_ACCOUNTS=$VITE_ACCOUNTS
 RUN pnpm build
 
 # Stage 3: Build server binary

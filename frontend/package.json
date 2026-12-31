@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "lint": "tsc --noEmit",
+    "check:browser": "node scripts/browser-check.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
@@ -16,6 +17,7 @@
     "@testing-library/user-event": "^14.6.14",
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.0.1",
+    "playwright": "^1.66.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vite-plugin-pwa": "^2.0.0",
@@ -23,8 +25,8 @@
     "workbox-window": "^7.4.1"
   },
   "dependencies": {
-    "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.1.0.tgz",
-    "@danteb/accounts-react": "file:vendor/danteb-accounts-react-0.1.0.tgz",
+    "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.3.1.tgz",
+    "@danteb/accounts-react": "file:vendor/danteb-accounts-react-0.2.0.tgz",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

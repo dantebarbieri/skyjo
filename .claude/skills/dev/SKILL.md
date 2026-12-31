@@ -57,7 +57,7 @@ Run this in the background too using `run_in_background: true`.
 
 ### 5. Confirm
 
-After launching all three processes, report the Vite URL (usually http://localhost:5173) and confirm that:
+After launching all three processes, report the Vite URL (usually http://localhost:5173/skyjo/) and confirm that:
 - Vite is serving the frontend with HMR
 - Vite proxies `/api` requests to the game server on port 3001
 - cargo-watch is monitoring `skyjo-core/src/` and `skyjo-wasm/src/` for Rust changes

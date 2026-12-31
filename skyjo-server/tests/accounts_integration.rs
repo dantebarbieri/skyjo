@@ -1142,3 +1142,249 @@ async fn public_id_migration_gives_existing_and_new_games_their_own_id() {
     assert_eq!((distinct, same), (51, 0));
     tx.rollback().await.unwrap();
 }
+
+// ── Playing without an account ─────────────────────────────────────
+
+/// The seat routes of a server with accounts on.
+fn seat_router(persistence: &Persistence) -> (Arc<skyjo_server::AppStateInner>, axum::Router) {
+    use axum::routing::{get, post};
+    let state = Arc::new(skyjo_server::AppStateInner {
+        lobby: Lobby::new(20),
+        genetic: Arc::new(Mutex::new(
+            skyjo_server::genetic::GeneticTrainingState::load_or_new(
+                std::env::temp_dir().join("skyjo_history_test_model.json"),
+            ),
+        )),
+        persistence: persistence.clone(),
+        rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
+        jwt_secret: "test-secret".to_string(),
+    });
+    let router = axum::Router::new()
+        .route("/api/rooms", post(skyjo_server::create_room))
+        .route("/api/rooms/{code}/join", post(skyjo_server::join_room))
+        .route("/api/party/{party_id}", post(skyjo_server::open_party))
+        .route("/api/me/rooms", get(skyjo_server::my_rooms))
+        .with_state(state.clone());
+    (state, router)
+}
+
+async fn ask(
+    router: &axum::Router,
+    method: &str,
+    uri: &str,
+    authorization: Option<&str>,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut req = axum::http::Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(value) = authorization {
+        req = req.header("Authorization", value);
+    }
+    let body = r#"{"player_name":"Mom","num_players":2}"#;
+    let response = router
+        .clone()
+        .oneshot(req.body(axum::body::Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+#[tokio::test]
+async fn a_name_is_enough_for_casual_play() {
+    use axum::http::StatusCode;
+    let Some((persistence, _accounts, _fake)) = postgres().await else {
+        return;
+    };
+    let (state, router) = seat_router(&persistence);
+    let (status, room) = ask(&router, "POST", "/api/rooms", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(room["session_token"].is_string());
+    let code = room["room_code"].as_str().unwrap();
+
+    let (status, seat) = ask(&router, "POST", &format!("/api/rooms/{code}/join"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(seat["session_token"].is_string());
+
+    let party = format!("/api/party/{}", Uuid::new_v4());
+    for _ in 0..2 {
+        let (status, seat) = ask(&router, "POST", &party, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(seat["session_token"].is_string());
+    }
+
+    let room = state.lobby.get_room(code).unwrap();
+    let room = room.lock().await;
+    assert!(room.players.iter().all(|p| p.account_id.is_none()));
+}
+
+#[tokio::test]
+async fn a_bad_token_is_refused_not_treated_as_no_account() {
+    use axum::http::StatusCode;
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let (state, router) = seat_router(&persistence);
+    let (code, _, _) = state
+        .lobby
+        .create_room("Alice".into(), 4, None, 0, 0)
+        .unwrap();
+    let now = unix_now();
+    let expired = fake.issuer.issue(&AccessClaims {
+        iss: fake.issuer.issuer.clone(),
+        sub: Uuid::new_v4(),
+        sid: Uuid::new_v4(),
+        aud: GAME_ID.into(),
+        kind: AccountKind::Full,
+        name: "Alice".into(),
+        flag: None,
+        iat: now - 7200,
+        exp: now - 3600,
+        kv: 1,
+    });
+    let (join, party) = (
+        format!("/api/rooms/{code}/join"),
+        format!("/api/party/{}", Uuid::new_v4()),
+    );
+    for bad in [&format!("Bearer {expired}"), "Bearer nonsense", "Bearer "] {
+        for uri in ["/api/rooms", &join, &party] {
+            let (status, _) = ask(&router, "POST", uri, Some(bad)).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri} with {bad}");
+        }
+    }
+    let room = state.lobby.get_room(&code).unwrap();
+    let empty = |p: &skyjo_server::room::PlayerSlot| {
+        p.slot_type == skyjo_server::messages::PlayerSlotType::Empty
+    };
+    assert_eq!(
+        room.lock()
+            .await
+            .players
+            .iter()
+            .filter(|p| empty(p))
+            .count(),
+        3
+    );
+}
+
+#[tokio::test]
+async fn an_unreachable_accounts_service_is_not_held_against_the_player() {
+    use axum::http::StatusCode;
+    let Some((persistence, accounts, fake)) = postgres().await else {
+        return;
+    };
+    let (state, router) = seat_router(&persistence);
+    let alice = Uuid::new_v4();
+    let token = token(&fake, alice, Uuid::new_v4());
+    let bearer = format!("Bearer {token}");
+    let room = account_room(&state.lobby, alice);
+    let join = format!("/api/rooms/{}/join", room.lock().await.code);
+    let finished = started_room(&state.lobby, &persistence, Some(alice)).await;
+    let replay = finished.lock().await.game_id.unwrap();
+    let party = format!("/api/party/{}", Uuid::new_v4());
+
+    accounts.client().verifier().require_snapshot().unwrap();
+    for (method, uri) in [
+        ("POST", "/api/rooms"),
+        ("POST", &join),
+        ("POST", &party),
+        ("GET", "/api/me/rooms"),
+    ] {
+        let (status, body) = ask(&router, method, uri, Some(&bearer)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+        assert_eq!(body["error"]["code"], "AccountsUnreachable");
+    }
+    assert_eq!(
+        replay_status(&persistence, replay, Some(&bearer)).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let admitted = admit_hello(&accounts, &room, async { Some(hello(&token)) }).await;
+    assert!(matches!(admitted, Err(ServerError::AccountsUnreachable)));
+    assert_eq!(room.lock().await.players[0].account_id, Some(alice));
+    // Playing by name doesn't depend on accounts.
+    let (status, _) = ask(&router, "POST", "/api/rooms", None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_token_signed_with_a_new_key_is_tried_again() {
+    let (accounts, fake) = memory_accounts().await;
+    let lobby = Lobby::new(10);
+    let alice = Uuid::new_v4();
+    let room = account_room(&lobby, alice);
+    accounts
+        .client()
+        .verifier()
+        .replace_jwks(game_accounts::Jwks { keys: vec![] })
+        .unwrap();
+    let hello = hello(&token(&fake, alice, Uuid::new_v4()));
+    let admitted = admit_hello(&accounts, &room, async { Some(hello) }).await;
+    assert!(matches!(admitted, Err(ServerError::AccountsUnreachable)));
+}
+
+#[tokio::test]
+async fn account_seats_and_lists_need_the_account() {
+    use axum::http::StatusCode;
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let (state, router) = seat_router(&persistence);
+    let alice = Uuid::new_v4();
+    let room = account_room(&state.lobby, alice);
+    let code = room.lock().await.code.clone();
+    let bearer = format!("Bearer {}", token(&fake, alice, Uuid::new_v4()));
+
+    let (status, _) = ask(&router, "GET", "/api/me/rooms", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, mine) = ask(&router, "GET", "/api/me/rooms", Some(&bearer)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mine[0]["room_code"], code.as_str());
+    assert_eq!(mine[0]["player_index"], 0);
+
+    // Someone using the account's name gets another seat, not the account's.
+    let join = format!("/api/rooms/{code}/join");
+    let (status, seat) = ask(&router, "POST", &join, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(seat["player_index"], 0);
+    assert_eq!(room.lock().await.players[0].account_id, Some(alice));
+}
+
+#[tokio::test]
+async fn matched_rooms_are_closed_to_people_without_the_account() {
+    use axum::http::StatusCode;
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let (state, router) = seat_router(&persistence);
+    let alice = Uuid::new_v4();
+    let room = account_room(&state.lobby, alice);
+    let code = {
+        let mut room = room.lock().await;
+        room.matchmaking = Some(skyjo_server::matchmaking::Matchmade::resumed(
+            &skyjo_server::matchmaking::QueueInfo {
+                request_id: Uuid::new_v4(),
+                pool: "skyjo:ffa".into(),
+                rated: true,
+                variant: String::new(),
+                turn_secs: 60,
+            },
+        ));
+        room.code.clone()
+    };
+    let join = format!("/api/rooms/{code}/join");
+    let stranger = format!("Bearer {}", token(&fake, Uuid::new_v4(), Uuid::new_v4()));
+    for authorization in [None, Some(stranger.as_str())] {
+        let (status, body) = ask(&router, "POST", &join, authorization).await;
+        assert_ne!(status, StatusCode::OK);
+        assert_eq!(body["error"]["code"], "MatchmadeRoom");
+    }
+    let bearer = format!("Bearer {}", token(&fake, alice, Uuid::new_v4()));
+    let (status, seat) = ask(&router, "POST", &join, Some(&bearer)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(seat["player_index"], 0);
+    assert!(seat["session_token"].is_null());
+}

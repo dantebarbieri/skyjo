@@ -1,0 +1,11 @@
+/** Where this game lives on the shared host, without a trailing slash (`base` in vite.config.ts). */
+export const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+/** The game server. The proxy removes `BASE`, so its own routes still start at `/api`. */
+export const API = `${BASE}/api`;
+
+/** The portal that lists every game, at the root of the shared host. */
+export const ALL_GAMES_URL = '/';
+
+/** The page of an online room, within the app. Turn alerts and invitations open it too. */
+export const roomPath = (roomCode: string) => `/rooms/${roomCode}`;

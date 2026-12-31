@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
+import { API } from '@/lib/paths';
 
 export default function SetupRoute() {
   const { refresh, needsSetup, isLoading, backendAvailable } = useAuth();
@@ -44,7 +45,7 @@ export default function SetupRoute() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/setup', {
+      const res = await fetch(`${API}/auth/setup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
