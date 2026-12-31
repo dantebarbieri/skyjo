@@ -70,6 +70,9 @@ pub enum ServerMessage {
         /// Per-player ready state for round continuation (present only during RoundOver).
         #[serde(skip_serializing_if = "Option::is_none")]
         round_ready: Option<Vec<bool>>,
+        /// The bot playing each seat (None for a human).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bots: Vec<Option<SeatBot>>,
     },
     /// A player's action was applied (includes who and what for animation).
     ActionApplied {
@@ -185,6 +188,14 @@ pub struct RoomLobbyState {
 
 fn is_zero(v: &u32) -> bool {
     *v == 0
+}
+
+/// The bot playing a seat, shown next to its name during a game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SeatBot {
+    pub strategy: String,
+    /// Playing for someone who left; the seat keeps that person's name.
+    pub stand_in: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

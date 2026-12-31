@@ -12,9 +12,10 @@ use skyjo_core::{
     SurvivorStrategy,
 };
 
+use crate::bot_names::{pick_bot_name, same_name};
 use crate::error::ServerError;
 use crate::messages::{
-    LobbyPlayer, PlayerSlotType, RoomLobbyState, ServerMessage, StateDelta, compute_delta,
+    LobbyPlayer, PlayerSlotType, RoomLobbyState, SeatBot, ServerMessage, StateDelta, compute_delta,
 };
 use crate::resume::{GameRoomConfig, LoggedAction, ResumeError, SeatRecord};
 use crate::session::SessionToken;
@@ -352,9 +353,15 @@ impl Room {
                 if !strategy.starts_with("Genetic") {
                     make_strategy(strategy, None, 0)?;
                 }
+                // A bot that only changes strategy keeps its name.
+                let name = if self.is_regular_bot(slot) {
+                    std::mem::take(&mut self.players[slot].name)
+                } else {
+                    String::new()
+                };
                 // If this slot had a human, disconnect them
                 self.players[slot] = PlayerSlot {
-                    name: format!("Bot ({})", strategy),
+                    name,
                     slot_type: PlayerSlotType::Bot {
                         strategy: strategy.to_string(),
                     },
@@ -377,8 +384,57 @@ impl Room {
             }
         }
 
+        self.name_bots();
         self.reset_ready();
         Ok(())
+    }
+
+    /// Whether this seat is a bot of its own, not one standing in for a player.
+    fn is_regular_bot(&self, slot: usize) -> bool {
+        let p = &self.players[slot];
+        matches!(p.slot_type, PlayerSlotType::Bot { .. }) && !p.was_human
+    }
+
+    /// Give every bot a name nobody else at the table has. Bots that already
+    /// have one keep it. Returns whether any name changed.
+    ///
+    /// Only for the lobby: a running game's record holds the names it started with.
+    pub fn name_bots(&mut self) -> bool {
+        let mut changed = false;
+        for i in 0..self.players.len() {
+            if !self.is_regular_bot(i) {
+                continue;
+            }
+            let name = &self.players[i].name;
+            // Rooms saved before bots had names use "Bot (<strategy>)".
+            let unnamed = name.is_empty() || name.starts_with("Bot (");
+            let others: Vec<&str> = self
+                .players
+                .iter()
+                .enumerate()
+                .filter(|&(j, _)| j != i)
+                .map(|(_, p)| p.name.as_str())
+                .collect();
+            if unnamed || others.iter().any(|o| same_name(o, name)) {
+                self.players[i].name = pick_bot_name(&others);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The bot playing each seat, for display during a game.
+    pub fn seat_bots(&self) -> Vec<Option<SeatBot>> {
+        self.players
+            .iter()
+            .map(|p| match &p.slot_type {
+                PlayerSlotType::Bot { strategy } => Some(SeatBot {
+                    strategy: strategy.clone(),
+                    stand_in: p.was_human,
+                }),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Change the rule set (lobby only).
@@ -657,6 +713,7 @@ impl Room {
         }
 
         let rules = make_rules(&self.rules_name)?;
+        self.name_bots();
         let player_names: Vec<String> = self.players.iter().map(|p| p.name.clone()).collect();
         let seed: u64 = rand::rng().random::<u64>() & (i64::MAX as u64);
 
@@ -1001,6 +1058,7 @@ impl Room {
     pub fn play_again(&mut self) -> Result<(), ServerError> {
         self.transition(RoomPhase::Lobby)?;
         self.game = None;
+        self.name_bots();
         Ok(())
     }
 
@@ -1009,6 +1067,7 @@ impl Room {
         // last_winners is already set by check_game_over
         self.transition(RoomPhase::Lobby)?;
         self.game = None;
+        self.name_bots();
         Ok(())
     }
 
@@ -1515,7 +1574,7 @@ impl Room {
             }
         }
 
-        Room {
+        let mut room = Room {
             code: snapshot.code,
             // Always restore to Lobby — game state isn't fully restorable
             phase: RoomPhase::Lobby,
@@ -1545,7 +1604,9 @@ impl Room {
             account_kinds: Default::default(),
             matchmaking: None,
             party_id: snapshot.party_id,
-        }
+        };
+        room.name_bots();
+        room
     }
 
     // -- Per-player targeted channel methods --
@@ -1611,6 +1672,7 @@ impl Room {
                         state,
                         turn_deadline_secs: deadline,
                         round_ready: round_ready.clone(),
+                        bots: self.seat_bots(),
                     },
                 ));
             }
@@ -1891,7 +1953,87 @@ mod tests {
                 strategy: "Greedy".to_string()
             }
         );
-        assert_eq!(room.players[1].name, "Bot (Greedy)");
+        assert_eq!(room.players[1].name, "Mia");
+    }
+
+    fn names(room: &Room) -> Vec<&str> {
+        room.players.iter().map(|p| p.name.as_str()).collect()
+    }
+
+    #[test]
+    fn bots_with_the_same_strategy_get_different_names() {
+        let mut room = Room::new("TEST1".to_string(), "mia".to_string(), 8, None, 0, 0);
+        for slot in 1..8 {
+            room.configure_slot(slot, "Bot:Greedy").unwrap();
+        }
+        assert_eq!(
+            names(&room),
+            ["mia", "Leo", "Zoe", "Max", "Eva", "Sam", "Ivy", "Kai"]
+        );
+    }
+
+    #[test]
+    fn bot_keeps_its_name_when_its_strategy_or_other_seats_change() {
+        let mut room = Room::new("TEST1".to_string(), "Alice".to_string(), 3, None, 0, 0);
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.configure_slot(2, "Bot:Greedy").unwrap();
+        room.configure_slot(1, "Empty").unwrap();
+        room.configure_slot(2, "Bot:Random").unwrap();
+        assert_eq!(names(&room), ["Alice", "", "Leo"]);
+    }
+
+    #[test]
+    fn bot_names_last_through_a_game_resume_and_rematch() {
+        let mut room = Room::new("TEST1".to_string(), "Alice".to_string(), 3, None, 0, 0);
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.configure_slot(2, "Bot:Greedy").unwrap();
+        room.start_game().unwrap();
+        let (seats, config) = room.game_record.clone().unwrap();
+        assert_eq!(config.player_names, ["Alice", "Mia", "Leo"]);
+        let mut resumed = Room::from_active_game(&crate::resume::ActiveGameRoom {
+            local_ref: room.game_id.unwrap(),
+            room_code: room.code.clone(),
+            rules_rev: skyjo_core::RULES_REV,
+            engine_build: String::new(),
+            seats,
+            config,
+            actions: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(names(&resumed), ["Alice", "Mia", "Leo"]);
+        assert_eq!(
+            resumed.get_player_state(0).unwrap().player_names,
+            ["Alice", "Mia", "Leo"]
+        );
+        resumed.phase = RoomPhase::GameOver;
+        resumed.play_again().unwrap();
+        assert_eq!(names(&resumed), ["Alice", "Mia", "Leo"]);
+    }
+
+    #[test]
+    fn a_seat_held_for_someone_who_left_keeps_their_name() {
+        let mut room = Room::new("TEST1".to_string(), "Mia".to_string(), 3, None, 0, 0);
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.convert_seat_to_bot(0, "Random");
+        room.configure_slot(2, "Bot:Greedy").unwrap();
+        assert_eq!(names(&room), ["Mia (Bot)", "Leo", "Zoe"]);
+        assert_eq!(
+            room.seat_bots()[0],
+            Some(SeatBot {
+                strategy: "Random".to_string(),
+                stand_in: true
+            })
+        );
+        room.reconnect_bot_to_human(0);
+        assert_eq!(names(&room), ["Mia", "Leo", "Zoe"]);
+    }
+
+    #[test]
+    fn saved_rooms_with_old_bot_names_get_new_ones() {
+        let mut room = filled_room();
+        room.players[1].name = "Bot (Random)".to_string();
+        let room = Room::from_snapshot(room.to_snapshot());
+        assert_eq!(names(&room), ["Alice", "Mia"]);
     }
 
     #[test]

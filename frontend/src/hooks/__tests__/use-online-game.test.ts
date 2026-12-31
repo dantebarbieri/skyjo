@@ -504,6 +504,20 @@ describe('useOnlineGame', () => {
       expect(hook.result.current.wasTimeout).toBe(true);
     });
 
+    it('labels bot seats from GameState', async () => {
+      const { hook, ws } = await connectWs();
+
+      act(() => {
+        ws.onmessage?.({ data: JSON.stringify({
+          type: 'GameState',
+          state: makeGameState(0),
+          bots: [null, { strategy: 'Greedy', stand_in: false }, { strategy: 'Random', stand_in: true }],
+        }) });
+      });
+
+      expect(hook.result.current.botLabels).toEqual([null, 'Greedy', 'bot']);
+    });
+
     it('increments deadlineKey on ActionApplied', async () => {
       const { hook, ws } = await connectWs();
 

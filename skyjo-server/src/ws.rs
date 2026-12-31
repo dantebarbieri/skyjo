@@ -111,6 +111,7 @@ pub async fn handle_ws(
                 .and_then(|a| crate::room::validate_player_name(&a.name).ok())
         {
             room_guard.players[player_index].name = name;
+            room_guard.name_bots();
             room_guard.broadcast_lobby_state();
         }
 
@@ -129,6 +130,7 @@ pub async fn handle_ws(
                         state,
                         turn_deadline_secs,
                         round_ready,
+                        bots: room_guard.seat_bots(),
                     }
                 }
                 Err(_) => ServerMessage::RoomState {
@@ -335,8 +337,9 @@ pub async fn handle_ws(
                         if let Ok(state) = room_guard.get_player_state(player_index) {
                             let turn_deadline_secs = room_guard.turn_deadline_secs();
                             let round_ready = room_guard.get_round_ready().cloned();
+                            let bots = room_guard.seat_bots();
                             drop(room_guard);
-                            send_msg(&mut ws_tx, &ServerMessage::GameState { state, turn_deadline_secs, round_ready }, wire_format).await;
+                            send_msg(&mut ws_tx, &ServerMessage::GameState { state, turn_deadline_secs, round_ready, bots }, wire_format).await;
                         }
                     }
                     Err(broadcast::error::RecvError::Closed) => {
@@ -487,6 +490,7 @@ async fn handle_parsed_message(
                         state,
                         turn_deadline_secs,
                         round_ready,
+                        bots: room_guard.seat_bots(),
                     })
                 }
                 Err(e) => Some(error_msg(e)),

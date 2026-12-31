@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/pagination';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Trophy } from 'lucide-react';
+import { botNote } from '@/lib/bot-names';
 import type { GameSummary } from '@/types';
 
 const PAGE_SIZES = [25, 50, 100];
@@ -251,7 +252,7 @@ export default function LeaderboardRoute() {
                             {p.name}
                             {p.is_bot && (
                               <span className="text-muted-foreground ml-0.5">
-                                (bot)
+                                ({botNote(p.name, p.bot_strategy)})
                               </span>
                             )}
                           </span>
