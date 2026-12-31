@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Monitor, Globe } from 'lucide-react';
+import { Monitor, Globe, ClipboardList } from 'lucide-react';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 
 export default function PlayMenuRoute() {
@@ -41,6 +41,21 @@ export default function PlayMenuRoute() {
                 <p className="text-sm text-muted-foreground mt-1">
                   Create or join a room — play with friends over the internet.
                   Supports 2–8 players with optional bots and turn timers.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+
+        <Link to="/scorecard">
+          <Card className="hover:border-primary transition-colors cursor-pointer">
+            <CardContent className="pt-6 flex items-start gap-4">
+              <ClipboardList className="h-8 w-8 text-primary shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-lg font-semibold">Score a table game</h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Playing with real cards? Keep score here instead of on paper.
+                  Works offline and saves on this device.
                 </p>
               </div>
             </CardContent>

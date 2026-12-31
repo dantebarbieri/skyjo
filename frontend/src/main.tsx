@@ -21,6 +21,7 @@ import SetupRoute from '@/routes/setup';
 import LeaderboardRoute from '@/routes/leaderboard';
 import GameDetailRoute from '@/routes/game-detail';
 import ReplayRoute from '@/routes/replay';
+import ScorecardRoute from '@/routes/scorecard';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
@@ -39,6 +40,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="play/online/:roomCode" element={<OldRoomRoute />} />
               <Route path="rooms/:roomCode" element={<PlayOnlineRoute />} />
               <Route path="party/:partyId" element={<PartyRoute />} />
+              <Route path="scorecard" element={<ScorecardRoute />} />
               <Route path="rules" element={<RulesRoute />} />
               <Route path="rules/strategies" element={<StrategiesRoute />} />
               <Route path="rules/strategies/Genetic/manage" element={<GeneticManageRoute />} />

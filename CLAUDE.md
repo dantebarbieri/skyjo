@@ -183,6 +183,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | `/play/online` | PlayOnlineRoute | Online multiplayer lobby |
 | `/rooms/:roomCode` | PlayOnlineRoute | An online room; turn alerts look for exactly this address |
 | `/play/online/:roomCode` | redirect | → `/rooms/:roomCode` |
+| `/scorecard` | ScorecardRoute | Manual scorecard for in-person games (localStorage, no replay; logic in `src/lib/manual-scorecard.ts`) |
 | `/party/:partyId` | PartyRoute | Party link: joins the party's room, then redirects to it |
 | `/replay/:id` | ReplayRoute | Online game replay from stored per-step views |
 

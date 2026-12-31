@@ -19,6 +19,7 @@ import {
 const links = [
   { to: '/rules', label: 'Rules' },
   { to: '/play', label: 'Play' },
+  { to: '/scorecard', label: 'Scorecard' },
   { to: '/simulator', label: 'Simulator' },
   { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
 ];
