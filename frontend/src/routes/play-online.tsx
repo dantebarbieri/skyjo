@@ -1655,7 +1655,7 @@ function OnlineGameOver({
           ))}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={onLeave}>Leave</Button>
           <Button variant="secondary" className="flex-1" onClick={onReturnToLobby}>Return to Lobby</Button>
           <Button className="flex-1" onClick={onPlayAgain}>Play Again</Button>
