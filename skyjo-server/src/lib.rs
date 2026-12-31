@@ -402,10 +402,10 @@ pub async fn get_replay_bundle(
         .await
         .map_err(|e| ServerError::InternalError(e.to_string()))?;
     if !seated.is_empty() {
-        let caller = state
-            .persistence
-            .accounts()
-            .and_then(|accounts| accounts.verify_bearer(&headers).ok().flatten());
+        let caller = match state.persistence.accounts() {
+            Some(accounts) => accounts.known_caller(&headers)?,
+            None => None,
+        };
         if !caller.is_some_and(|p| seated.contains(&p.id)) {
             return Err(ServerError::GameNotFound);
         }

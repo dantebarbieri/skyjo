@@ -172,6 +172,18 @@ impl Accounts {
         self.verify(token).map(Some)
     }
 
+    /// Like `verify_bearer`, for pages open to everyone: a bad token counts as
+    /// none, but one that can't be checked right now is an error.
+    pub fn known_caller(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<Option<Player>, ServerError> {
+        match self.verify_bearer(headers) {
+            Err(e @ ServerError::AccountsUnreachable) => Err(e),
+            caller => Ok(caller.unwrap_or(None)),
+        }
+    }
+
     /// Bot account for a room bot strategy (`Greedy`, `Genetic:<saved>`, ...).
     /// Reads the cached profiles, refreshing them on a miss (first boot, or a
     /// bot profiled since the last refresh).
@@ -248,7 +260,7 @@ impl Accounts {
 
 pub fn auth_error(e: AuthError) -> ServerError {
     match e {
-        AuthError::NeedsSnapshot => ServerError::Updating,
+        AuthError::NeedsSnapshot | AuthError::UnknownKey => ServerError::AccountsUnreachable,
         _ => ServerError::Unauthorized,
     }
 }
@@ -614,7 +626,7 @@ where
             tokio::spawn(async move {
                 let _ = client.refresh_jwks().await;
             });
-            return Err(ServerError::Unauthorized);
+            return Err(ServerError::AccountsUnreachable);
         }
         Err(e) => return Err(auth_error(e)),
     };

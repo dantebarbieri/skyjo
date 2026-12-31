@@ -16,6 +16,9 @@ use crate::room::{Room, SharedRoom};
 /// RFC 6455 close code "Service Restart": sent to every socket on SIGTERM.
 pub const WS_CLOSE_SERVICE_RESTART: u16 = 1012;
 
+/// "Try Again Later": the sign-in can't be checked while accounts is unreachable.
+pub const WS_CLOSE_TRY_AGAIN: u16 = 1013;
+
 /// Sent to a socket when the same seat connects from another tab or device; the
 /// client must not reconnect, or the two would keep replacing each other.
 pub const WS_CLOSE_REPLACED: u16 = 4002;

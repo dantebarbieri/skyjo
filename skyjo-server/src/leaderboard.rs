@@ -142,7 +142,11 @@ pub async fn get_game_detail(
         .get_game_detail(game_id)
         .await
         .map_err(persistence_error_to_server_error)?;
-    let can_replay = can_open_replay(&state, game_id, &headers, optional_auth).await?;
+    let can_replay = match can_open_replay(&state, game_id, &headers, optional_auth).await {
+        // The score sheet is public, so it doesn't wait for accounts.
+        Err(ServerError::AccountsUnreachable) => false,
+        result => result?,
+    };
 
     Ok(Json(GameDetailApiResponse { game, can_replay }))
 }
@@ -184,10 +188,10 @@ async fn can_open_replay(
     headers: &HeaderMap,
     legacy: OptionalAuth,
 ) -> Result<bool, ServerError> {
-    let account = state
-        .persistence
-        .accounts()
-        .and_then(|accounts| accounts.verify_bearer(headers).ok().flatten());
+    let account = match state.persistence.accounts() {
+        Some(accounts) => accounts.known_caller(headers)?,
+        None => None,
+    };
     state
         .persistence
         .can_open_replay(game_id, account.map(|p| p.id), legacy.0.map(|u| u.id))

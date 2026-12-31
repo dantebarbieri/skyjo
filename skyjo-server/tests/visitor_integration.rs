@@ -141,6 +141,10 @@ impl Drop for Server {
 impl Server {
     /// Starts the real server, which brings back the saved games.
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(env: &[(&str, &str)]) -> Self {
         let free = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
         let (port, admin) = (free().unwrap().port(), free().unwrap());
         let data = std::env::temp_dir().join(format!("skyjo_visitor_test_{port}"));
@@ -150,6 +154,7 @@ impl Server {
             .arg("--data-dir")
             .arg(data)
             .env_remove("ACCOUNTS_INTERNAL_URL")
+            .envs(env.iter().copied())
             .spawn()
             .unwrap();
         let server = Self(child, port);
@@ -164,15 +169,20 @@ impl Server {
 
     /// Status of a WebSocket upgrade that nginx passes on for `visitor`.
     fn upgrade(&self, code: &str, token: &str, visitor: &str) -> u16 {
+        self.open(&format!("{code}/ws?token={token}"), visitor).0
+    }
+
+    fn open(&self, socket: &str, visitor: &str) -> (u16, TcpStream) {
         let mut stream = TcpStream::connect(("127.0.0.1", self.1)).unwrap();
         write!(
             stream,
-            "GET /api/rooms/{code}/ws?token={token} HTTP/1.1\r\nHost: skyjo\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Real-IP: {visitor}\r\n\r\n"
+            "GET /api/rooms/{socket} HTTP/1.1\r\nHost: skyjo\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Real-IP: {visitor}\r\n\r\n"
         )
         .unwrap();
         let mut head = [0; 12];
         stream.read_exact(&mut head).unwrap();
-        String::from_utf8_lossy(&head[9..]).parse().unwrap()
+        let status = String::from_utf8_lossy(&head[9..]).parse().unwrap();
+        (status, stream)
     }
 }
 
@@ -216,4 +226,41 @@ async fn bans_of_the_proxy_are_forgotten() {
     let saved = saved.into_iter().find(|s| s.code == "BANMIG").unwrap();
     assert!(saved.banned_ips.is_empty());
     store.delete_room_snapshot("BANMIG").await.unwrap();
+}
+
+/// The server can't check a sign-in it has no keys for. That is not the
+/// player's fault, so the socket closes with "try again later", not "revoked".
+#[tokio::test]
+async fn an_account_is_asked_to_try_again_while_accounts_is_unreachable() {
+    let Some(state) = new_state().await else {
+        return;
+    };
+    let (_, code, _) = save_game(&state, &[]).await;
+    let server = Server::start_with(&[
+        ("ACCOUNTS_INTERNAL_URL", "http://127.0.0.1:9"),
+        ("ACCOUNTS_PUBLIC_URL", "https://games.example"),
+        ("ACCOUNTS_CREDENTIAL", "secret"),
+    ]);
+    // {"alg":"EdDSA","kid":"new-key"}
+    let token = "eyJhbGciOiJFZERTQSIsImtpZCI6Im5ldy1rZXkifQ.e30.AA";
+    let (status, mut socket) = server.open(&format!("{code}/ws"), ANN);
+    assert_eq!(status, 101);
+    // One text frame with an all-zero mask, as a browser would send it.
+    let hello = serde_json::json!({ "type": "Hello", "token": token }).to_string();
+    let length = u16::try_from(hello.len()).unwrap().to_be_bytes();
+    socket
+        .write_all(&[0x81, 0xfe, length[0], length[1], 0, 0, 0, 0])
+        .unwrap();
+    socket.write_all(hello.as_bytes()).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut answer = Vec::new();
+    let _ = socket.read_to_end(&mut answer);
+    let body = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    assert_eq!(answer[body], 0x88, "a close frame");
+    assert_eq!(
+        u16::from_be_bytes([answer[body + 2], answer[body + 3]]),
+        1013
+    );
 }

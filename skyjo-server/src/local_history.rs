@@ -322,6 +322,7 @@ pub async fn submit_local_game(
     };
     let player = match accounts.verify_bearer(&headers) {
         Ok(Some(player)) => player,
+        Err(e @ crate::error::ServerError::AccountsUnreachable) => return e.into_response(),
         _ => return unauthorized(),
     };
     if player.guest {

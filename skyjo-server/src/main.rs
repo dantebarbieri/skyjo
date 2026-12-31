@@ -396,7 +396,7 @@ async fn main() {
             }),
         );
 
-        Router::new()
+        let site = Router::new()
             .nest("/api", api_routes)
             .route_service("/party/{party_id}", party_page)
             .fallback_service(static_service)
@@ -405,7 +405,10 @@ async fn main() {
                 skyjo_server::rate_limit_middleware,
             ))
             .layer(CompressionLayer::new())
-            .with_state(app_state.clone())
+            .with_state(app_state.clone());
+        Router::new()
+            .fallback_service(site)
+            .layer(axum::middleware::map_request(remove_base_path))
     } else {
         Router::new()
             .nest("/api", api_routes)
@@ -584,6 +587,20 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     })
 }
 
+/// The shared host's proxy removes `/skyjo`. Without it the pages, which are
+/// built for that path, still ask for it.
+async fn remove_base_path(mut request: axum::extract::Request) -> axum::extract::Request {
+    let uri = request.uri();
+    let path = uri.path_and_query().map_or("/", |p| p.as_str());
+    if let Some(rest) = path.strip_prefix("/skyjo")
+        && rest.starts_with('/')
+        && let Ok(rest) = rest.parse()
+    {
+        *request.uri_mut() = rest;
+    }
+    request
+}
+
 async fn ws_upgrade(
     State(state): State<AppState>,
     Path(code): Path<String>,
@@ -692,10 +709,15 @@ async fn ws_upgrade_hello(
             Ok(admitted) => admitted,
             Err(e) => {
                 tracing::info!(room = %code, "Accounts Hello rejected: {e}");
+                let (code, reason) = if e == ServerError::AccountsUnreachable {
+                    (ws::WS_CLOSE_TRY_AGAIN, "Accounts is reconnecting")
+                } else {
+                    (game_accounts::auth::REVOKED_CLOSE_CODE, "Unauthorized")
+                };
                 let _ = socket
                     .send(Message::Close(Some(CloseFrame {
-                        code: game_accounts::auth::REVOKED_CLOSE_CODE,
-                        reason: "Unauthorized".into(),
+                        code,
+                        reason: reason.into(),
                     })))
                     .await;
                 return;
