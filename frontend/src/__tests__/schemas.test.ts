@@ -886,8 +886,8 @@ describe('Leaderboard schemas', () => {
       num_rounds: 2,
       created_at: '2025-01-15T12:00:00Z',
       players: [
-        { name: 'Alice', final_score: 30, is_winner: true, is_bot: false, user_id: 'user-1' },
-        { name: 'Bot 1', final_score: 50, is_winner: false, is_bot: true, user_id: null },
+        { name: 'Alice', final_score: 30, is_winner: true, is_bot: false },
+        { name: 'Bot 1', final_score: 50, is_winner: false, is_bot: true },
       ],
       rounds: [
         {
@@ -905,6 +905,7 @@ describe('Leaderboard schemas', () => {
           ],
         },
       ],
+      can_replay: true,
     };
     expect(GameDetailSchema.parse(data)).toEqual(data);
   });
