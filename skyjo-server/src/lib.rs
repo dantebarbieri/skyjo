@@ -16,13 +16,13 @@ pub mod rate_limit;
 pub mod resume;
 pub mod room;
 pub mod session;
+pub mod visitor;
 pub mod ws;
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{Path, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Json, Response};
 
@@ -33,6 +33,7 @@ use lobby::{
     RoomInfoResponse,
 };
 use persistence::Persistence;
+use visitor::Visitor;
 
 pub struct AppStateInner {
     pub lobby: Lobby,
@@ -278,7 +279,7 @@ const PARTY_NUM_PLAYERS: usize = 2;
 pub async fn open_party(
     State(state): State<AppState>,
     Path(party_id): Path<String>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Visitor(ip): Visitor,
     headers: axum::http::HeaderMap,
     Json(req): Json<JoinRoomRequest>,
 ) -> Result<Json<PartyResponse>, ServerError> {
@@ -296,7 +297,7 @@ pub async fn open_party(
         // against the creation limit.
         if !state
             .rate_limiter
-            .check(addr.ip(), "room_create", &rate_limit::limits::ROOM_CREATION)
+            .check(ip, "room_create", &rate_limit::limits::ROOM_CREATION)
         {
             return Err(ServerError::RateLimited);
         }
@@ -428,7 +429,7 @@ pub async fn genetic_status(State(state): State<AppState>) -> Json<genetic::Trai
 // --- Rate Limit Middleware ---
 
 pub async fn rate_limit_middleware(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Visitor(ip): Visitor,
     State(state): State<AppState>,
     req: axum::extract::Request,
     next: Next,
@@ -446,7 +447,7 @@ pub async fn rate_limit_middleware(
         _ => return next.run(req).await,
     };
 
-    if !state.rate_limiter.check(addr.ip(), resource, config) {
+    if !state.rate_limiter.check(ip, resource, config) {
         return error::ServerError::RateLimited.into_response();
     }
 

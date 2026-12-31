@@ -204,6 +204,10 @@ impl Persistence {
                 "009_public_game_ids",
                 include_str!("../../migrations/009_public_game_ids.sql"),
             ),
+            (
+                "010_visitor_bans",
+                include_str!("../../migrations/010_visitor_bans.sql"),
+            ),
         ];
 
         for &(name, sql) in migrations {

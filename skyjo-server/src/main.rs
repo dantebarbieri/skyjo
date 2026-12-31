@@ -20,6 +20,7 @@ use skyjo_server::lobby::Lobby;
 use skyjo_server::messages::ServerMessage;
 use skyjo_server::persistence::Persistence;
 use skyjo_server::room::RoomPhase;
+use skyjo_server::visitor::Visitor;
 use skyjo_server::ws;
 use skyjo_server::{AppState, AppStateInner};
 
@@ -587,11 +588,12 @@ async fn ws_upgrade(
     State(state): State<AppState>,
     Path(code): Path<String>,
     Query(query): Query<WsQuery>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Visitor(ip): Visitor,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ServerError> {
+    let client_ip = ip.to_string();
     let Some(token) = query.token.as_deref() else {
-        return ws_upgrade_hello(state, code, query, addr, ws).await;
+        return ws_upgrade_hello(state, code, query, client_ip, ws).await;
     };
     // Authenticate session token
     let (room_code, player_index) = state
@@ -611,13 +613,11 @@ async fn ws_upgrade(
     // Check IP ban
     {
         let room_guard = room.lock().await;
-        let ip = addr.ip().to_string();
-        if room_guard.is_ip_banned(&ip) {
+        if room_guard.is_ip_banned(&client_ip) {
             return Err(ServerError::Banned);
         }
     }
 
-    let client_ip = addr.ip().to_string();
     let initial_format = wire_format(&query);
 
     // Optionally extract authenticated user_id from JWT access token
@@ -656,7 +656,7 @@ async fn ws_upgrade_hello(
     state: AppState,
     code: String,
     query: WsQuery,
-    addr: SocketAddr,
+    client_ip: String,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ServerError> {
     let Some(accounts) = state.persistence.accounts().cloned() else {
@@ -671,7 +671,6 @@ async fn ws_upgrade_hello(
         .lobby
         .get_room(&code)
         .ok_or(ServerError::RoomNotFound)?;
-    let client_ip = addr.ip().to_string();
     if room.lock().await.is_ip_banned(&client_ip) {
         return Err(ServerError::Banned);
     }
@@ -760,6 +759,7 @@ enum TrainRequest {
 async fn genetic_train(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Visitor(ip): Visitor,
     Json(req): Json<TrainRequest>,
 ) -> Result<Json<genetic::TrainingStatus>, (StatusCode, String)> {
     let mut s = state.genetic.lock().await;
@@ -768,7 +768,7 @@ async fn genetic_train(
     }
 
     // Only allow unlimited training from localhost
-    let is_local = addr.ip().is_loopback();
+    let is_local = addr.ip().is_loopback() && ip.is_loopback();
 
     let (generations, mode, target_fitness) = match req {
         TrainRequest::ForGenerations {
