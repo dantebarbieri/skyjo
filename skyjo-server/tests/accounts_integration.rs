@@ -781,3 +781,364 @@ async fn replay_requires_a_seated_account() {
         StatusCode::OK
     );
 }
+
+// ── Leaderboard privacy ────────────────────────────────────────────
+
+const JWT_SECRET: &str = "test-secret";
+
+fn leaderboard_router(persistence: &Persistence) -> axum::Router {
+    use axum::routing::get;
+    let state = Arc::new(skyjo_server::AppStateInner {
+        lobby: Lobby::new(10),
+        genetic: Arc::new(Mutex::new(
+            skyjo_server::genetic::GeneticTrainingState::load_or_new(
+                std::env::temp_dir().join("skyjo_leaderboard_test_model.json"),
+            ),
+        )),
+        persistence: persistence.clone(),
+        rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
+        jwt_secret: JWT_SECRET.to_string(),
+    });
+    axum::Router::new()
+        .route("/api/games", get(skyjo_server::leaderboard::list_games))
+        .route(
+            "/api/games/{id}",
+            get(skyjo_server::leaderboard::get_game_detail),
+        )
+        .route(
+            "/api/games/{id}/replay",
+            get(skyjo_server::leaderboard::get_game_replay),
+        )
+        .with_state(state)
+}
+
+async fn get_text(
+    router: &axum::Router,
+    uri: &str,
+    bearer: Option<&str>,
+) -> (axum::http::StatusCode, String) {
+    use tower::ServiceExt;
+    let mut req = axum::http::Request::builder().uri(uri);
+    if let Some(token) = bearer {
+        req = req.header("Authorization", format!("Bearer {token}"));
+    }
+    let res = router
+        .clone()
+        .oneshot(req.body(axum::body::Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = res.status();
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+async fn public_id(persistence: &Persistence, game_id: Uuid) -> Uuid {
+    sqlx::query_scalar("SELECT public_id FROM games WHERE id = $1")
+        .bind(game_id)
+        .fetch_one(persistence.pool())
+        .await
+        .unwrap()
+}
+
+/// Whether `bearer` may open the replay; the detail's flag must agree with the
+/// replay endpoint, and a refusal must look like a missing game.
+async fn may_open(router: &axum::Router, public_id: Uuid, bearer: Option<&str>) -> bool {
+    use axum::http::StatusCode;
+    let (status, body) = get_text(router, &format!("/api/games/{public_id}"), bearer).await;
+    assert_eq!(status, StatusCode::OK, "the score sheet stays public");
+    let detail: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(!detail["rounds"].as_array().unwrap().is_empty());
+    let (status, body) = get_text(router, &format!("/api/games/{public_id}/replay"), bearer).await;
+    let opened = status == StatusCode::OK;
+    if !opened {
+        let missing = format!("/api/games/{}/replay", Uuid::new_v4());
+        assert_eq!((status, body), get_text(router, &missing, bearer).await);
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(detail["can_replay"], opened);
+    opened
+}
+
+/// Save a finished room game to the leaderboard, as the WebSocket handler does.
+async fn save_to_leaderboard(room: &Room, persistence: &Persistence) -> Uuid {
+    let game_id = room.game_id.unwrap();
+    let (seats, _) = room.game_record.as_ref().unwrap();
+    let players: Vec<_> = seats
+        .iter()
+        .map(|s| {
+            let strategy = match &s.slot_type {
+                skyjo_server::messages::PlayerSlotType::Bot { strategy } => Some(strategy.as_str()),
+                _ => None,
+            };
+            (s.seat, s.name.as_str(), s.user_id, strategy)
+        })
+        .collect();
+    let history = room.game.as_ref().unwrap().build_history();
+    persistence
+        .save_complete_game(game_id, &room.code, "Standard", Some(1), &history, &players)
+        .await
+        .unwrap();
+    public_id(persistence, game_id).await
+}
+
+fn bot_history() -> skyjo_core::GameHistory {
+    let mut room = Room::new("BOTS22".into(), "Alice".into(), 2, None, 0, 0);
+    room.configure_slot(1, "Bot:Greedy").unwrap();
+    room.start_game().unwrap();
+    while step(&mut room) {}
+    room.game.as_ref().unwrap().build_history()
+}
+
+/// A finished game without a `game_rooms` row, from before games had one.
+async fn save_old_game(
+    persistence: &Persistence,
+    players: &[(usize, &str, Option<Uuid>, Option<&str>)],
+) -> (Uuid, Uuid) {
+    let game_id = Uuid::new_v4();
+    persistence
+        .save_complete_game(
+            game_id,
+            "OLD234",
+            "Standard",
+            Some(1),
+            &bot_history(),
+            players,
+        )
+        .await
+        .unwrap();
+    (game_id, public_id(persistence, game_id).await)
+}
+
+async fn legacy_user(persistence: &Persistence) -> (Uuid, String) {
+    let user = skyjo_server::auth::create_user(
+        persistence.pool(),
+        &format!("lb_{}", Uuid::new_v4().simple()),
+        "password123",
+        "Legacy",
+        skyjo_server::auth::PermissionLevel::User,
+    )
+    .await
+    .unwrap();
+    let token = skyjo_server::auth::create_access_token(&user, JWT_SECRET).unwrap();
+    (user.id, token)
+}
+
+#[tokio::test]
+async fn leaderboard_replay_opens_only_for_seated_accounts() {
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let lobby = Lobby::new(10);
+    let stranger = token(&fake, Uuid::new_v4(), Uuid::new_v4());
+    let other_guest = guest_token(&fake, Uuid::new_v4());
+    for kind in [AccountKind::Full, AccountKind::Guest] {
+        let id = Uuid::new_v4();
+        let own = match kind {
+            AccountKind::Guest => guest_token(&fake, id),
+            _ => token(&fake, id, Uuid::new_v4()),
+        };
+        let room = mixed_room(&lobby, &persistence, Some((id, kind))).await;
+        let mut guard = room.lock().await;
+        play_out(&mut guard, &persistence).await;
+        let public_id = save_to_leaderboard(&guard, &persistence).await;
+
+        assert!(may_open(&router, public_id, Some(&own)).await);
+        assert!(!may_open(&router, public_id, None).await);
+        assert!(!may_open(&router, public_id, Some("not-a-token")).await);
+        assert!(!may_open(&router, public_id, Some(&stranger)).await);
+        assert!(!may_open(&router, public_id, Some(&other_guest)).await);
+
+        // The seed and deck of an unfinished game stay private to everyone.
+        persistence
+            .update_game_state(guard.game_id.unwrap(), "in_progress")
+            .await
+            .unwrap();
+        assert!(!may_open(&router, public_id, Some(&own)).await);
+    }
+}
+
+#[tokio::test]
+async fn leaderboard_replay_of_an_anonymous_game_is_closed_but_its_link_works() {
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let lobby = Lobby::new(10);
+    let room = mixed_room(&lobby, &persistence, None).await;
+    let mut guard = room.lock().await;
+    play_out(&mut guard, &persistence).await;
+    let public_id = save_to_leaderboard(&guard, &persistence).await;
+    let account = token(&fake, Uuid::new_v4(), Uuid::new_v4());
+    assert!(!may_open(&router, public_id, None).await);
+    assert!(!may_open(&router, public_id, Some(&account)).await);
+    assert_eq!(
+        replay_status(&persistence, guard.game_id.unwrap(), None).await,
+        axum::http::StatusCode::OK
+    );
+    assert_eq!(
+        replay_status(&persistence, public_id, None).await,
+        axum::http::StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn leaderboard_replay_of_a_bot_only_game_is_open() {
+    let Some((persistence, _accounts, _fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let players = [
+        (0, "Mia", None, Some("Greedy")),
+        (1, "Leo", None, Some("Clearer")),
+    ];
+    let (_, public_id) = save_old_game(&persistence, &players).await;
+    assert!(may_open(&router, public_id, None).await);
+
+    let players = [(0, "Ada", None, None), (1, "Leo", None, Some("Clearer"))];
+    let (_, public_id) = save_old_game(&persistence, &players).await;
+    assert!(!may_open(&router, public_id, None).await);
+}
+
+#[tokio::test]
+async fn leaderboard_replay_matches_legacy_users_only_through_the_account_map() {
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let (user, own) = legacy_user(&persistence).await;
+    let (_, other) = legacy_user(&persistence).await;
+    let players = [
+        (0, "Ada", Some(user), None),
+        (1, "Leo", None, Some("Greedy")),
+    ];
+    let (_, public_id) = save_old_game(&persistence, &players).await;
+    assert!(may_open(&router, public_id, Some(&own)).await);
+    assert!(!may_open(&router, public_id, Some(&other)).await);
+
+    // An account that happens to share the legacy id is not that person.
+    let same_id = token(&fake, user, Uuid::new_v4());
+    assert!(!may_open(&router, public_id, Some(&same_id)).await);
+
+    let account = Uuid::new_v4();
+    let mapped = token(&fake, account, Uuid::new_v4());
+    assert!(!may_open(&router, public_id, Some(&mapped)).await);
+    skyjo_server::legacy_sync::apply(
+        persistence.pool(),
+        &[skyjo_server::legacy_sync::Mapping {
+            legacy_user_id: user,
+            account_id: account,
+        }],
+    )
+    .await
+    .unwrap();
+    assert!(may_open(&router, public_id, Some(&mapped)).await);
+}
+
+#[tokio::test]
+async fn public_responses_contain_no_internal_ids() {
+    use axum::http::StatusCode;
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let lobby = Lobby::new(10);
+    let alice = Uuid::new_v4();
+    let room = mixed_room(&lobby, &persistence, Some((alice, AccountKind::Full))).await;
+    let mut guard = room.lock().await;
+    let game_id = guard.game_id.unwrap();
+    let live = serde_json::to_string(&guard.get_player_state(0).unwrap()).unwrap();
+    play_out(&mut guard, &persistence).await;
+    let public_id = save_to_leaderboard(&guard, &persistence).await;
+    assert_ne!(public_id, game_id);
+
+    let (user, legacy) = legacy_user(&persistence).await;
+    let players = [
+        (0, "Ada", Some(user), None),
+        (1, "Leo", None, Some("Greedy")),
+    ];
+    let (old_id, old_public) = save_old_game(&persistence, &players).await;
+
+    let own = token(&fake, alice, Uuid::new_v4());
+    let mut bodies = vec![
+        live,
+        serde_json::to_string(&guard.lobby_state()).unwrap(),
+        serde_json::to_string(&guard.get_player_state(0).unwrap()).unwrap(),
+    ];
+    for bearer in [None, Some(own.as_str()), Some(legacy.as_str())] {
+        let (status, list) = get_text(&router, "/api/games?per_page=100", bearer).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(list.contains(&public_id.to_string()));
+        assert!(list.contains(&old_public.to_string()));
+        bodies.push(list);
+        for id in [public_id, old_public] {
+            bodies.push(
+                get_text(&router, &format!("/api/games/{id}"), bearer)
+                    .await
+                    .1,
+            );
+        }
+    }
+    bodies.push(
+        get_text(
+            &router,
+            &format!("/api/games/{public_id}/replay"),
+            Some(&own),
+        )
+        .await
+        .1,
+    );
+    for body in &bodies {
+        for secret in [game_id, old_id, alice, user] {
+            assert!(!body.contains(&secret.to_string()), "{secret} in {body}");
+        }
+        assert!(!body.contains("user_id") && !body.contains("local_ref"));
+    }
+
+    // Scores are still matched to the caller, and internal ids are not accepted.
+    let (_, list) = get_text(&router, "/api/games?per_page=100", Some(&legacy)).await;
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let games = list["games"].as_array().unwrap();
+    let old = games
+        .iter()
+        .find(|g| g["id"] == old_public.to_string())
+        .unwrap();
+    assert_eq!(old["your_score"], old["players"][0]["final_score"]);
+    let (status, _) = get_text(&router, &format!("/api/games/{game_id}"), Some(&own)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn public_id_migration_gives_existing_and_new_games_their_own_id() {
+    let Some((persistence, _accounts, _fake)) = postgres().await else {
+        return;
+    };
+    // A temporary `games` table shadows the real one on this connection.
+    let mut tx = persistence.pool().begin().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE games (id UUID PRIMARY KEY DEFAULT gen_random_uuid()) ON COMMIT DROP;
+         INSERT INTO games SELECT gen_random_uuid() FROM generate_series(1, 50);",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../../migrations/009_public_game_ids.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // The previous build inserts without naming the column.
+    sqlx::query("INSERT INTO games (id) VALUES (gen_random_uuid())")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let (distinct, same): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(DISTINCT public_id), COUNT(*) FILTER (WHERE public_id = id) FROM games",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!((distinct, same), (51, 0));
+    tx.rollback().await.unwrap();
+}

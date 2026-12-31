@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ZodError } from 'zod';
 import { useAuth } from '@/contexts/auth-context';
+import { useSharedAccount } from '@/lib/shared-accounts';
 import { GameDetailSchema, GameHistorySchema } from '@/schemas';
 import type { GameDetail, GameHistory } from '@/types';
 
 export function useGameDetail(gameId: string) {
   const { accessToken } = useAuth();
+  const shared = useSharedAccount();
+  const accountId = shared.account?.id ?? null;
 
   const [game, setGame] = useState<GameDetail | null>(null);
   const [replay, setReplay] = useState<GameHistory | null>(null);
@@ -13,13 +16,13 @@ export function useGameDetail(gameId: string) {
   const [replayLoading, setReplayLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    const headers: Record<string, string> = {};
-    if (accessToken) {
-      headers['Authorization'] = `Bearer ${accessToken}`;
-    }
-    return headers;
-  }, [accessToken]);
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const token =
+      shared.enabled && accountId
+        ? await shared.getGameToken().catch(() => null)
+        : accessToken;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }, [accessToken, shared.enabled, accountId]);
 
   useEffect(() => {
     let canceled = false;
@@ -31,7 +34,7 @@ export function useGameDetail(gameId: string) {
 
       try {
         const res = await fetch(`/api/games/${gameId}`, {
-          headers: authHeaders(),
+          headers: await authHeaders(),
         });
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -70,7 +73,7 @@ export function useGameDetail(gameId: string) {
     setReplayLoading(true);
     try {
       const res = await fetch(`/api/games/${gameId}/replay`, {
-        headers: authHeaders(),
+        headers: await authHeaders(),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));

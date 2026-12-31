@@ -191,7 +191,12 @@ export default function GameDetailRoute() {
       </Card>
 
       {/* Replay section */}
-      {!replay && (
+      {!replay && !game.can_replay && (
+        <p className="text-center text-sm text-muted-foreground">
+          Only the people who played can open the full replay.
+        </p>
+      )}
+      {!replay && game.can_replay && (
         <Card>
           <CardContent className="flex items-center justify-center py-8">
             <Button onClick={loadReplay} disabled={replayLoading}>

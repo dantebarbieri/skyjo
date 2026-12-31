@@ -529,7 +529,6 @@ export const GamePlayerDetailSchema = z.object({
   is_winner: z.boolean(),
   is_bot: z.boolean(),
   bot_strategy: z.string().nullable().optional(),
-  user_id: z.string().nullable().optional(),
 });
 
 export const GameDetailSchema = z.object({
@@ -541,6 +540,7 @@ export const GameDetailSchema = z.object({
   created_at: z.string(),
   players: z.array(GamePlayerDetailSchema),
   rounds: z.array(RoundDetailSchema),
+  can_replay: z.boolean().optional(),
 });
 
 // ─── WASM Response Wrapper Schemas ──────────────────────────────────
