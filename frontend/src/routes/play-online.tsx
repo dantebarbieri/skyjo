@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { ActionButtons } from '@/components/action-buttons';
 import SkyjoCard from '@/components/skyjo-card';
 import { RoundScorecard } from '@/components/round-scorecard';
+import { SeatName } from '@/components/seat-name';
 import { GameErrorBoundary } from '@/components/game-error-boundary';
 import { useResponsiveCardSize } from '@/hooks/use-responsive-card-size';
 import { cn } from '@/lib/utils';
@@ -313,6 +314,7 @@ export default function PlayOnlineRoute() {
             onLeave={handleLeave}
             pendingClearColumns={game.pendingClearColumns}
             roundReady={game.roundReady}
+            botLabels={game.botLabels}
           />
         </GameErrorBoundary>
       )}
@@ -602,7 +604,7 @@ function ConnectionIndicator({
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         <div className={cn(
           'w-2 h-2 rounded-full',
           status === 'connected' && 'bg-green-500',
@@ -837,7 +839,7 @@ function Lobby({
                   }
                   onValueChange={v => onConfigureSlot(i, v)}
                 >
-                  <SelectTrigger className="w-32 h-8 text-xs shrink-0">
+                  <SelectTrigger className="w-36 h-8 text-xs shrink-0" aria-label={`Player type for ${player.name || `seat ${i + 1}`}`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1030,6 +1032,7 @@ function OnlinePlayBoard({
   onLeave,
   pendingClearColumns,
   roundReady,
+  botLabels,
 }: {
   state: InteractiveGameState;
   playerIndex: number;
@@ -1043,6 +1046,7 @@ function OnlinePlayBoard({
   onLeave: () => void;
   pendingClearColumns: PendingColumnClear[] | null;
   roundReady: boolean[] | null;
+  botLabels: (string | null)[];
 }) {
   const { action_needed, boards, num_rows, num_cols, current_player } = state;
   const [wantsFlip, setWantsFlip] = useState(false);
@@ -1086,6 +1090,7 @@ function OnlinePlayBoard({
         actionNeeded={action_needed}
         onContinue={onContinueRound}
         roundReady={roundReady}
+        botLabels={botLabels}
         playerIndex={playerIndex}
       />
     );
@@ -1096,6 +1101,7 @@ function OnlinePlayBoard({
       <OnlineGameOver
         state={state}
         actionNeeded={action_needed}
+        botLabels={botLabels}
         onPlayAgain={onPlayAgain}
         onReturnToLobby={onReturnToLobby}
         onLeave={onLeave}
@@ -1381,8 +1387,8 @@ function OnlinePlayBoard({
                 boardPlayerIdx === playerIndex && 'bg-primary/5',
               )}
             >
-              <h4 className="text-sm font-medium mb-2 flex items-center gap-1">
-                {getPlayerName(state, boardPlayerIdx)}
+              <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
+                <SeatName name={getPlayerName(state, boardPlayerIdx)} bot={botLabels[boardPlayerIdx]} />
                 {boardPlayerIdx === playerIndex && (
                   <Badge variant="outline" className="text-[10px] py-0">you</Badge>
                 )}
@@ -1477,12 +1483,14 @@ function OnlineRoundSummary({
   actionNeeded,
   onContinue,
   roundReady,
+  botLabels,
   playerIndex,
 }: {
   state: InteractiveGameState;
   actionNeeded: ActionNeeded & { type: 'RoundOver' };
   onContinue: () => void;
   roundReady: boolean[] | null;
+  botLabels: (string | null)[];
   playerIndex: number;
 }) {
   const { round_scores, raw_round_scores, cumulative_scores, going_out_player, end_of_round_clears } = actionNeeded;
@@ -1515,8 +1523,8 @@ function OnlineRoundSummary({
                 playerIdx === going_out_player && 'border-orange-400 border-2'
               )}
             >
-              <h4 className="text-sm font-medium mb-2 flex items-center gap-1">
-                {getPlayerName(state, playerIdx)}
+              <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
+                <SeatName name={getPlayerName(state, playerIdx)} bot={botLabels[playerIdx]} />
                 {playerIdx === going_out_player && (
                   <span className="text-xs text-orange-500">(went out)</span>
                 )}
@@ -1601,12 +1609,14 @@ function OnlineRoundSummary({
 function OnlineGameOver({
   state,
   actionNeeded,
+  botLabels,
   onPlayAgain,
   onReturnToLobby,
   onLeave,
 }: {
   state: InteractiveGameState;
   actionNeeded: ActionNeeded & { type: 'GameOver' };
+  botLabels: (string | null)[];
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
   onLeave: () => void;
@@ -1614,7 +1624,7 @@ function OnlineGameOver({
   const { final_scores, winners } = actionNeeded;
 
   const sorted = [...state.player_names]
-    .map((name, i) => ({ name, score: final_scores[i], isWinner: winners.includes(i) }))
+    .map((name, i) => ({ name, bot: botLabels[i], score: final_scores[i], isWinner: winners.includes(i) }))
     .sort((a, b) => a.score - b.score);
 
   return (
@@ -1632,7 +1642,7 @@ function OnlineGameOver({
               )}
             >
               <span className="font-medium">
-                {i + 1}. {p.name}
+                {i + 1}. <SeatName name={p.name} bot={p.bot} />
                 {p.isWinner && ' (Winner!)'}
               </span>
               <span className="font-bold">{p.score}</span>

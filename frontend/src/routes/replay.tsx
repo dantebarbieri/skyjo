@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { SeatName } from '@/components/seat-name';
 import SkyjoCard, { PileCard } from '@/components/skyjo-card';
 import { useSharedAccount } from '@/lib/shared-accounts';
 import { loadReplay, slotAt, type ReplayBundle, type ReplayLoad } from '@/lib/replay-bundle';
@@ -123,9 +124,12 @@ export function ReplayViewer({ bundle }: { bundle: ReplayBundle }) {
       <div className="grid gap-4 sm:grid-cols-2">
         {view.boards.map((_, p) => (
           <div key={p} className="rounded-lg border p-3">
-            <div className="mb-2 flex justify-between text-sm font-medium">
+            <div className="mb-2 flex justify-between gap-2 text-sm font-medium">
               <span>
-                {view.player_names[p]}
+                <SeatName
+                  name={view.player_names[p]}
+                  bot={bundle.header.seats.find((s) => s.seat === p)?.bot_strategy}
+                />
                 {outcome && index === last && outcome.winners.includes(p) ? ' 👑' : ''}
               </span>
               <span>Total {view.cumulative_scores[p]}</span>

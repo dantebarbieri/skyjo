@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -21,11 +21,13 @@ import {
 import { ActionButtons } from '@/components/action-buttons';
 import SkyjoCard from '@/components/skyjo-card';
 import { RoundScorecard } from '@/components/round-scorecard';
+import { SeatName } from '@/components/seat-name';
 import { useWasmContext } from '@/contexts/wasm-context';
 import { useInteractiveGame } from '@/hooks/use-interactive-game';
 import type { PendingColumnClear } from '@/hooks/use-interactive-game';
 import { useBotTurns } from '@/hooks/use-bot-turns';
 import { useLocalHistory } from '@/hooks/use-local-history';
+import { assignNames, typedNames } from '@/lib/bot-names';
 import { cn } from '@/lib/utils';
 import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
@@ -39,6 +41,11 @@ import type {
   PlayerAction,
 } from '@/types';
 import { BOT_SPEED_LABELS } from '@/types';
+
+/** The bot's type shown next to its name, or null for a human. */
+function botLabel(type: PlayerType | undefined): string | null {
+  return type?.startsWith('Bot:') ? type.slice(4) : null;
+}
 
 // --- Game Setup ---
 
@@ -63,16 +70,7 @@ function GameSetup({
   const [numPlayers, setNumPlayers] = useState(() => lastConfig?.num_players ?? 2);
   const [playerNames, setPlayerNames] = useState<string[]>(() => {
     if (!lastConfig) return ['', ''];
-    // Strip strategy suffix from bot names: "Name (Strategy)" → "Name"
-    // If the result is "Bot" (the default), use empty string so placeholder shows
-    return lastConfig.player_names.map((name, i) => {
-      if (lastConfig.player_types[i] !== 'Human') {
-        const stripped = name.replace(/\s*\([^)]*\)\s*$/, '');
-        return stripped === 'Bot' ? '' : stripped;
-      }
-      // For humans, clear default names like "Player 1" back to empty
-      return name.replace(/^Player \d+$/, '');
-    });
+    return typedNames(lastConfig.player_names, lastConfig.player_types);
   });
   const [playerTypes, setPlayerTypes] = useState<PlayerType[]>(
     () => lastConfig?.player_types ?? ['Human', 'Human']
@@ -134,27 +132,20 @@ function GameSetup({
     });
   }, []);
 
+  const seatNames = useMemo(
+    () => assignNames(playerNames, playerTypes),
+    [playerNames, playerTypes]
+  );
+
   const handleStart = useCallback(() => {
-    const names = playerNames.map((name, i) => {
-      const strategy = playerTypes[i]?.slice(4) || '';
-      if (name.trim()) {
-        // For bots with custom names, append strategy in parentheses
-        if (playerTypes[i] !== 'Human') {
-          return `${name.trim()} (${strategy})`;
-        }
-        return name.trim();
-      }
-      if (playerTypes[i] === 'Human') return `Player ${i + 1}`;
-      return `Bot (${strategy})`;
-    });
     onStart({
       num_players: numPlayers,
-      player_names: names,
+      player_names: seatNames,
       player_types: playerTypes.slice(0, numPlayers),
       rules: selectedRules,
       seed,
     });
-  }, [numPlayers, playerNames, playerTypes, selectedRules, seed, onStart]);
+  }, [numPlayers, seatNames, playerTypes, selectedRules, seed, onStart]);
 
   return (
     <Card>
@@ -200,13 +191,13 @@ function GameSetup({
           <div className="space-y-2">
             {Array.from({ length: numPlayers }, (_, i) => (
               <div key={i} className="flex flex-col sm:flex-row gap-2">
-                <div className="flex gap-2 items-center">
+                <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
                   <span className="text-sm text-muted-foreground w-6 shrink-0">{i + 1}.</span>
                   <Select
                     value={playerTypes[i] || 'Human'}
                     onValueChange={(v) => handleTypeChange(i, v as PlayerType)}
                   >
-                    <SelectTrigger className="w-28 sm:w-40 shrink-0">
+                    <SelectTrigger className="w-44 shrink-0">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -246,11 +237,8 @@ function GameSetup({
                 </div>
                 <div className="flex gap-2 items-center sm:flex-1 min-w-0 pl-8 sm:pl-0">
                   <Input
-                    placeholder={
-                      playerTypes[i] === 'Human'
-                        ? `Player ${i + 1}`
-                        : `Bot (${playerTypes[i]?.slice(4) || ''})`
-                    }
+                    placeholder={seatNames[i]}
+                    aria-label={`Name for player ${i + 1}`}
                     value={playerNames[i] || ''}
                     onChange={(e) => handleNameChange(i, e.target.value)}
                     className="min-w-0"
@@ -660,7 +648,7 @@ function PlayBoard({
               )}
             >
               <h4 className="text-sm font-medium mb-2">
-                {getPlayerName(state, playerIdx)}
+                <SeatName name={getPlayerName(state, playerIdx)} bot={botLabel(playerTypes[playerIdx])} />
                 {playerIdx === state.going_out_player && (
                   <span className="text-xs font-semibold text-orange-500 ml-1">✓ went out</span>
                 )}
@@ -745,9 +733,11 @@ function PlayBoard({
 function RoundSummary({
   state,
   actionNeeded,
+  playerTypes,
   onContinue,
 }: {
   state: InteractiveGameState;
+  playerTypes: PlayerType[];
   actionNeeded: ActionNeeded;
   onContinue: () => void;
 }) {
@@ -782,7 +772,7 @@ function RoundSummary({
               )}
             >
               <h4 className="text-sm font-medium mb-2">
-                {getPlayerName(state, playerIdx)}
+                <SeatName name={getPlayerName(state, playerIdx)} bot={botLabel(playerTypes[playerIdx])} />
                 {playerIdx === going_out_player && (
                   <span className="text-xs text-orange-500 ml-1">(went out)</span>
                 )}
@@ -859,10 +849,12 @@ function RoundSummary({
 function GameOver({
   state,
   actionNeeded,
+  playerTypes,
   onPlayAgain,
   replayUrl,
 }: {
   state: InteractiveGameState;
+  playerTypes: PlayerType[];
   actionNeeded: ActionNeeded;
   onPlayAgain: () => void;
   replayUrl?: string;
@@ -906,7 +898,7 @@ function GameOver({
                   >
                     <td className="py-2 pr-4">{rank + 1}</td>
                     <td className="py-2 pr-4 font-medium">
-                      {entry.name}
+                      <SeatName name={entry.name} bot={botLabel(playerTypes[entry.index])} />
                       {winners.includes(entry.index) && ' *'}
                     </td>
                     <td className="text-center py-2 px-2 font-bold">{entry.score}</td>
@@ -1031,6 +1023,7 @@ export default function PlayRoute() {
         <RoundSummary
           state={game.gameState}
           actionNeeded={game.actionNeeded}
+          playerTypes={game.playerTypes}
           onContinue={game.continueToNextRound}
         />
       )}
@@ -1039,6 +1032,7 @@ export default function PlayRoute() {
         <GameOver
           state={game.gameState}
           actionNeeded={game.actionNeeded}
+          playerTypes={game.playerTypes}
           onPlayAgain={game.resetGame}
           replayUrl={game.clientGameId ? history.saved[game.clientGameId] : undefined}
         />

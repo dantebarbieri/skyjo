@@ -247,7 +247,6 @@ pub fn build_room(code: String, plan: &RoomPlan) -> Room {
                 account_id,
                 strategy,
             } => {
-                slot.name = format!("Bot ({strategy})");
                 slot.slot_type = PlayerSlotType::Bot {
                     strategy: strategy.clone(),
                 };
@@ -267,6 +266,7 @@ pub fn build_room(code: String, plan: &RoomPlan) -> Room {
         deadline: Instant::now() + Duration::from_secs(plan.join_secs),
         starting: false,
     });
+    room.name_bots();
     room
 }
 

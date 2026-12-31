@@ -78,6 +78,8 @@ interface UseOnlineGameReturn {
   sessionExpired: boolean;
   pendingClearColumns: PendingColumnClear[] | null;
   roundReady: boolean[] | null;
+  /** Per seat, the bot type to show (null for humans). */
+  botLabels: (string | null)[];
   reconnectAttempt: number;
   maxReconnectAttempts: number;
   applyAction: (action: PlayerAction) => void;
@@ -116,6 +118,7 @@ export function useOnlineGame(
   const [sessionExpired, setSessionExpired] = useState(false);
   const [pendingClearColumns, setPendingClearColumns] = useState<PendingColumnClear[] | null>(null);
   const [roundReady, setRoundReady] = useState<boolean[] | null>(null);
+  const [botLabels, setBotLabels] = useState<(string | null)[]>([]);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [updating, setUpdating] = useState(false);
   const lastResendableRef = useRef<{ type: string; [key: string]: unknown } | null>(null);
@@ -294,6 +297,7 @@ export function useOnlineGame(
               }
               setPendingClearColumns(null);
               setGameState(msg.state);
+              setBotLabels((msg.bots ?? []).map(b => b && (b.stand_in ? 'bot' : b.strategy)));
               setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
               if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
               setRoundReady(msg.round_ready ?? null);
@@ -665,6 +669,7 @@ export function useOnlineGame(
     sessionExpired,
     pendingClearColumns,
     roundReady,
+    botLabels,
     reconnectAttempt,
     maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
     applyAction,

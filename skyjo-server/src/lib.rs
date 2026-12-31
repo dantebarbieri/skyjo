@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod admin;
 pub mod auth;
+pub mod bot_names;
 pub mod error;
 pub mod genetic;
 pub mod leaderboard;

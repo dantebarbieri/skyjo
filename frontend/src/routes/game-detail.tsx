@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGameDetail } from '@/hooks/use-game-detail';
+import { botNote } from '@/lib/bot-names';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -111,7 +112,7 @@ export default function GameDetailRoute() {
                       <div className="font-medium">{p.name}</div>
                       {p.is_bot && (
                         <div className="text-[10px] text-muted-foreground font-normal">
-                          bot
+                          {botNote(p.name, p.bot_strategy)}
                         </div>
                       )}
                     </TableHead>

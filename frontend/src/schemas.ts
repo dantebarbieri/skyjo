@@ -344,9 +344,12 @@ export const StateDeltaSchema = z.object({
   going_out_player: z.number().nullable().optional(),
 });
 
+/** The bot playing a seat; `stand_in` when it plays for someone who left. */
+export const SeatBotSchema = z.object({ strategy: z.string(), stand_in: z.boolean() });
+
 export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('RoomState'), state: RoomLobbyStateSchema }),
-  z.object({ type: z.literal('GameState'), state: InteractiveGameStateSchema, turn_deadline_secs: z.number().nullable().optional(), round_ready: z.array(z.boolean()).optional() }),
+  z.object({ type: z.literal('GameState'), state: InteractiveGameStateSchema, turn_deadline_secs: z.number().nullable().optional(), round_ready: z.array(z.boolean()).optional(), bots: z.array(SeatBotSchema.nullable()).optional() }),
   z.object({ type: z.literal('ActionApplied'), player: z.number(), action: PlayerActionSchema, state: InteractiveGameStateSchema, turn_deadline_secs: z.number().nullable().optional(), round_ready: z.array(z.boolean()).optional() }),
   z.object({ type: z.literal('ActionAppliedDelta'), player: z.number(), action: PlayerActionSchema, delta: StateDeltaSchema }),
   z.object({ type: z.literal('BotAction'), player: z.number(), action: PlayerActionSchema, state: InteractiveGameStateSchema, turn_deadline_secs: z.number().nullable().optional(), round_ready: z.array(z.boolean()).optional() }),
@@ -485,6 +488,7 @@ export const GamePlayerSummarySchema = z.object({
   final_score: z.number(),
   is_winner: z.boolean(),
   is_bot: z.boolean(),
+  bot_strategy: z.string().nullable().optional(),
 });
 
 export const GameSummarySchema = z.object({
@@ -524,6 +528,7 @@ export const GamePlayerDetailSchema = z.object({
   final_score: z.number(),
   is_winner: z.boolean(),
   is_bot: z.boolean(),
+  bot_strategy: z.string().nullable().optional(),
   user_id: z.string().nullable().optional(),
 });
 

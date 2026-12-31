@@ -237,6 +237,7 @@ impl Lobby {
                 .ok_or(ServerError::MatchmadeRoom)?;
             if room.phase == crate::room::RoomPhase::Lobby {
                 room.players[seat].name = player_name;
+                room.name_bots();
                 room.touch();
                 room.broadcast_lobby_state();
             }
@@ -261,6 +262,7 @@ impl Lobby {
         room.players[slot].slot_type = crate::messages::PlayerSlotType::Human;
         room.players[slot].session_token = token.clone();
         room.players[slot].account_id = account_id;
+        let bots_renamed = room.name_bots();
         room.touch();
 
         if let Some(token) = &token {
@@ -280,8 +282,8 @@ impl Lobby {
                 ));
             }
         }
-        // `PlayerJoined` only describes seats the clients already know.
-        if room.num_players != seats {
+        // `PlayerJoined` only describes the new player, in a seat the clients already know.
+        if bots_renamed || room.num_players != seats {
             room.broadcast_lobby_state();
         }
 
@@ -518,6 +520,67 @@ mod tests {
         assert_eq!(seat, 1);
         let room = lobby.get_room(&code).unwrap();
         assert_eq!(room.lock().await.players[1].name, "Bob");
+    }
+
+    #[tokio::test]
+    async fn matchmade_bot_makes_way_for_a_player_with_its_name() {
+        use crate::matchmaking::{QueueInfo, RoomPlan, SeatPlan};
+        let lobby = make_lobby(5);
+        let human = uuid::Uuid::new_v4();
+        let bot = || SeatPlan::Bot {
+            account_id: uuid::Uuid::new_v4(),
+            strategy: "Greedy".into(),
+        };
+        let plan = RoomPlan {
+            info: QueueInfo {
+                request_id: uuid::Uuid::new_v4(),
+                pool: "skyjo:casual".into(),
+                rated: false,
+                variant: String::new(),
+                turn_secs: 60,
+            },
+            rules_name: "Standard".into(),
+            seats: vec![SeatPlan::Human { account_id: human }, bot(), bot()],
+            join_secs: 60,
+        };
+        let code = lobby.create_matchmade_room(&plan).unwrap();
+        let room = lobby.get_room(&code).unwrap();
+        assert_eq!(room.lock().await.players[1].name, "Mia");
+        assert_eq!(room.lock().await.players[2].name, "Leo");
+        lobby
+            .join_room_as(&code, "MIA".into(), Some(human))
+            .await
+            .unwrap();
+        let room = room.lock().await;
+        assert_eq!(room.players[0].name, "MIA");
+        assert_eq!(room.players[1].name, "Zoe");
+        assert_eq!(room.players[2].name, "Leo");
+    }
+
+    #[tokio::test]
+    async fn joining_with_a_bots_name_renames_the_bot_for_everyone() {
+        let lobby = make_lobby(5);
+        let (code, _, _) = lobby.create_room("Alice".into(), 3, None, 0, 0).unwrap();
+        let room = lobby.get_room(&code).unwrap();
+        let mut rx = {
+            let mut room = room.lock().await;
+            room.players[0].connected = true;
+            room.configure_slot(1, "Bot:Greedy").unwrap();
+            room.broadcast_tx.subscribe()
+        };
+        lobby.join_room(&code, "mia".into()).await.unwrap();
+        let room = room.lock().await;
+        assert_eq!(room.players[1].name, "Leo");
+        assert_eq!(room.players[2].name, "mia");
+        let mut sent = Vec::new();
+        while let Ok((_, msg)) = rx.try_recv() {
+            sent.push(msg);
+        }
+        assert!(matches!(
+            sent.last(),
+            Some(crate::messages::ServerMessage::RoomState { state })
+                if state.players[1].name == "Leo"
+        ));
     }
 
     #[test]

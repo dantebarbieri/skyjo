@@ -1080,8 +1080,9 @@ impl Persistence {
 
         if params.player_name.is_some() {
             param_idx += 1;
+            // Bots were once named after their strategy, so that name still finds them.
             conditions.push(format!(
-                "EXISTS (SELECT 1 FROM game_players gp2 WHERE gp2.game_id = gs.game_id AND gp2.player_name = ${param_idx})"
+                "EXISTS (SELECT 1 FROM game_players gp2 WHERE gp2.game_id = gs.game_id AND (gp2.player_name = ${param_idx} OR 'Bot (' || gp2.strategy_name || ')' = ${param_idx}))"
             ));
         }
         if params.rules.is_some() {
@@ -1137,7 +1138,8 @@ impl Persistence {
                     gfs.player_name AS name,
                     gfs.final_score,
                     (gw.player_index IS NOT NULL) AS is_winner,
-                    (gp.strategy_name IS NOT NULL) AS is_bot
+                    (gp.strategy_name IS NOT NULL) AS is_bot,
+                    gp.strategy_name AS bot_strategy
                  FROM game_final_scores gfs
                  JOIN game_players gp ON gp.game_id = gfs.game_id AND gp.player_index = gfs.player_index
                  LEFT JOIN game_winners gw ON gw.game_id = gfs.game_id AND gw.player_index = gfs.player_index
@@ -1170,6 +1172,7 @@ impl Persistence {
                     final_score: p.final_score,
                     is_winner: p.is_winner,
                     is_bot: p.is_bot,
+                    bot_strategy: p.bot_strategy,
                 });
         }
 
@@ -1287,6 +1290,7 @@ impl Persistence {
                 gfs.final_score,
                 (gw.player_index IS NOT NULL) AS is_winner,
                 (gp.strategy_name IS NOT NULL) AS is_bot,
+                gp.strategy_name AS bot_strategy,
                 gp.user_id
              FROM game_final_scores gfs
              JOIN game_players gp ON gp.game_id = gfs.game_id AND gp.player_index = gfs.player_index
@@ -1355,6 +1359,7 @@ impl Persistence {
                     final_score: p.final_score,
                     is_winner: p.is_winner,
                     is_bot: p.is_bot,
+                    bot_strategy: p.bot_strategy,
                     user_id: p.user_id,
                 })
                 .collect(),
@@ -2325,6 +2330,8 @@ pub struct GamePlayerSummary {
     pub final_score: i64,
     pub is_winner: bool,
     pub is_bot: bool,
+    /// The strategy of a bot seat.
+    pub bot_strategy: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2345,6 +2352,8 @@ pub struct GamePlayerDetail {
     pub final_score: i64,
     pub is_winner: bool,
     pub is_bot: bool,
+    /// The strategy of a bot seat.
+    pub bot_strategy: Option<String>,
     pub user_id: Option<Uuid>,
 }
 
@@ -2382,6 +2391,7 @@ struct BatchedPlayerRow {
     final_score: i64,
     is_winner: bool,
     is_bot: bool,
+    bot_strategy: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -2400,6 +2410,7 @@ struct GamePlayerDetailRow {
     final_score: i64,
     is_winner: bool,
     is_bot: bool,
+    bot_strategy: Option<String>,
     user_id: Option<Uuid>,
 }
 
