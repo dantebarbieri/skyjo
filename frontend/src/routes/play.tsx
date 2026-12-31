@@ -21,13 +21,14 @@ import {
 import { ActionButtons } from '@/components/action-buttons';
 import SkyjoCard from '@/components/skyjo-card';
 import { RoundScorecard } from '@/components/round-scorecard';
+import { BotBadge } from '@/components/bot-badge';
 import { SeatName } from '@/components/seat-name';
 import { useWasmContext } from '@/contexts/wasm-context';
 import { useInteractiveGame } from '@/hooks/use-interactive-game';
 import type { PendingColumnClear } from '@/hooks/use-interactive-game';
 import { useBotTurns } from '@/hooks/use-bot-turns';
 import { useLocalHistory } from '@/hooks/use-local-history';
-import { assignNames, typedNames } from '@/lib/bot-names';
+import { assignNames, seatBot, typedNames } from '@/lib/bot-names';
 import { cn } from '@/lib/utils';
 import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
@@ -41,11 +42,6 @@ import type {
   PlayerAction,
 } from '@/types';
 import { BOT_SPEED_LABELS } from '@/types';
-
-/** The bot's type shown next to its name, or null for a human. */
-function botLabel(type: PlayerType | undefined): string | null {
-  return type?.startsWith('Bot:') ? type.slice(4) : null;
-}
 
 // --- Game Setup ---
 
@@ -243,6 +239,9 @@ function GameSetup({
                     onChange={(e) => handleNameChange(i, e.target.value)}
                     className="min-w-0"
                   />
+                  {playerTypes[i] !== 'Human' && (
+                    <BotBadge name={seatNames[i]} strategy={playerTypes[i].slice(4)} />
+                  )}
                   {playerTypes[i] !== 'Human' && (
                     <Link
                       to={`/rules/strategies/${playerTypes[i]?.slice(4) || ''}`}
@@ -648,7 +647,7 @@ function PlayBoard({
               )}
             >
               <h4 className="text-sm font-medium mb-2">
-                <SeatName name={getPlayerName(state, playerIdx)} bot={botLabel(playerTypes[playerIdx])} />
+                <SeatName name={getPlayerName(state, playerIdx)} bot={seatBot(playerTypes[playerIdx])} />
                 {playerIdx === state.going_out_player && (
                   <span className="text-xs font-semibold text-orange-500 ml-1">✓ went out</span>
                 )}
@@ -772,7 +771,7 @@ function RoundSummary({
               )}
             >
               <h4 className="text-sm font-medium mb-2">
-                <SeatName name={getPlayerName(state, playerIdx)} bot={botLabel(playerTypes[playerIdx])} />
+                <SeatName name={getPlayerName(state, playerIdx)} bot={seatBot(playerTypes[playerIdx])} />
                 {playerIdx === going_out_player && (
                   <span className="text-xs text-orange-500 ml-1">(went out)</span>
                 )}
@@ -813,8 +812,8 @@ function RoundSummary({
                 const wasPenalized = round_scores[i] !== raw_round_scores[i];
                 return (
                   <tr key={i} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-medium">
-                      {name}
+                    <td className="py-2 any-pointer-coarse:py-3.5 pr-4 font-medium">
+                      <SeatName name={name} bot={seatBot(playerTypes[i])} />
                       {i === going_out_player && ' *'}
                     </td>
                     <td className={cn(
@@ -897,8 +896,8 @@ function GameOver({
                     )}
                   >
                     <td className="py-2 pr-4">{rank + 1}</td>
-                    <td className="py-2 pr-4 font-medium">
-                      <SeatName name={entry.name} bot={botLabel(playerTypes[entry.index])} />
+                    <td className="py-2 any-pointer-coarse:py-3.5 pr-4 font-medium">
+                      <SeatName name={entry.name} bot={seatBot(playerTypes[entry.index])} />
                       {winners.includes(entry.index) && ' *'}
                     </td>
                     <td className="text-center py-2 px-2 font-bold">{entry.score}</td>
@@ -1070,6 +1069,7 @@ export default function PlayRoute() {
         <RoundScorecard
           roundHistory={game.roundHistory}
           playerNames={game.gameState.player_names}
+          seatBots={game.playerTypes.map(seatBot)}
           currentCumulativeScores={game.gameState.cumulative_scores}
         />
       )}

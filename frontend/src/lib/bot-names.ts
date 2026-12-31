@@ -36,9 +36,48 @@ export function nameHasStrategy(name: string, strategy: string): boolean {
   return name.endsWith(` (${strategy})`);
 }
 
-/** The note next to a bot's name in game history: "Greedy bot". */
-export function botNote(name: string, strategy?: string | null): string {
-  return strategy && !nameHasStrategy(name, strategy) ? `${strategy} bot` : 'bot';
+/** The bot playing a seat. */
+export interface SeatBot {
+  strategy?: string | null;
+  /** Playing for someone who left; the seat keeps that person's name. */
+  standIn?: boolean;
+}
+
+/** The bot in a seat of a local game, or null for a human. */
+export function seatBot(type: PlayerType | undefined): SeatBot | null {
+  return type?.startsWith('Bot:') ? { strategy: type.slice(4) } : null;
+}
+
+/** The server marks a seat held for someone who left as "Name (Bot)". */
+export function splitStandIn(name: string): { name: string; standIn: boolean } {
+  const standIn = name.endsWith(' (Bot)');
+  return { name: standIn ? name.slice(0, -' (Bot)'.length) : name, standIn };
+}
+
+/** How each strategy plays, in one sentence (same text as `bots.json`). */
+export const BOT_DESCRIPTIONS: Record<string, string> = {
+  Random: 'Makes every decision by pure chance; a control for the others.',
+  Greedy: 'Takes known-good cards and only keeps draws that strictly improve its board.',
+  Gambler: 'Always draws from the deck, replaces hidden cards and chases long-shot column clears.',
+  Rusher: 'Reveals everything as fast as possible to end the round early.',
+  Defensive: 'Improves its board while denying the next player useful discards.',
+  Clearer: 'Builds matching columns to clear them, even keeping high cards to do it.',
+  Mimic: 'Copies the board patterns of whoever is leading.',
+  Saboteur: 'Controls the discard pile so the next player never finds a useful card.',
+  Survivor: 'Adjusts its risk to its cumulative score: bold when safe, cautious near 100.',
+  Statistician: 'Counts cards and decides every move by expected value.',
+  Genetic: 'A neural network whose weights were evolved by a genetic algorithm.',
+};
+
+export function botDescription(strategy: string): string | null {
+  return BOT_DESCRIPTIONS[strategy.split(':')[0]] ?? null;
+}
+
+/** "Greedy", or "Genetic (gen-42)" for a saved generation ("Genetic:gen-42"). */
+export function botTypeLabel(strategy: string, generation = 0): string {
+  const [type, saved] = strategy.split(/:(.*)/);
+  if (saved) return `${type} (${saved})`;
+  return type === 'Genetic' && generation > 0 ? `Genetic (Gen ${generation})` : type;
 }
 
 /**

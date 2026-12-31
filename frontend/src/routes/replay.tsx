@@ -86,6 +86,7 @@ export function ReplayViewer({ bundle }: { bundle: ReplayBundle }) {
   const step = bundle.steps[Math.min(index, last)];
   const view = step.view_after;
   const outcome = bundle.header.outcome;
+  const strategyAt = (p: number) => bundle.header.seats.find((s) => s.seat === p)?.bot_strategy;
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
@@ -128,7 +129,7 @@ export function ReplayViewer({ bundle }: { bundle: ReplayBundle }) {
               <span>
                 <SeatName
                   name={view.player_names[p]}
-                  bot={bundle.header.seats.find((s) => s.seat === p)?.bot_strategy}
+                  bot={strategyAt(p) ? { strategy: strategyAt(p) } : null}
                 />
                 {outcome && index === last && outcome.winners.includes(p) ? ' 👑' : ''}
               </span>

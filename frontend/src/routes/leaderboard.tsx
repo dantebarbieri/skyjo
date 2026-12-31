@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/pagination';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Trophy } from 'lucide-react';
-import { botNote } from '@/lib/bot-names';
+import { SeatName } from '@/components/seat-name';
 import type { GameSummary } from '@/types';
 
 const PAGE_SIZES = [25, 50, 100];
@@ -247,14 +247,15 @@ export default function LeaderboardRoute() {
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {game.players.map((p, i) => (
-                          <span key={i} className="text-xs">
-                            {i > 0 && ', '}
-                            {p.name}
-                            {p.is_bot && (
-                              <span className="text-muted-foreground ml-0.5">
-                                ({botNote(p.name, p.bot_strategy)})
-                              </span>
+                          <span
+                            key={i}
+                            className={cn(
+                              'text-xs inline-flex items-center',
+                              p.is_bot && 'any-pointer-coarse:min-h-11',
                             )}
+                          >
+                            <SeatName name={p.name} bot={p.is_bot ? { strategy: p.bot_strategy } : null} />
+                            {i < game.players.length - 1 && ','}
                           </span>
                         ))}
                       </div>

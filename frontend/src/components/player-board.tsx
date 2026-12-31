@@ -1,4 +1,6 @@
 import SkyjoCard from './skyjo-card';
+import { SeatName } from './seat-name';
+import type { SeatBot } from '@/lib/bot-names';
 import { cn } from '@/lib/utils';
 import { computeKnownScore, computeTrueScore, type ReplayState } from '@/lib/replay-engine';
 import type { Slot } from '../types';
@@ -9,6 +11,8 @@ interface PlayerBoardProps {
   numCols: number;
   playerIndex: number;
   strategyName: string;
+  /** Who played the seat, when known. */
+  seat?: { name: string; bot: SeatBot | null };
   state: ReplayState;
   isRoundEnd: boolean;
   lowestRoundScore: number;
@@ -20,6 +24,7 @@ export default function PlayerBoard({
   numCols,
   playerIndex,
   strategyName,
+  seat,
   state,
   isRoundEnd,
   lowestRoundScore,
@@ -65,7 +70,11 @@ export default function PlayerBoard({
   return (
     <div className={cn('rounded-lg border p-3 transition-colors', borderClass)}>
       <h4 className="text-sm font-medium mb-2">
-        Player {p + 1} <span className="text-muted-foreground">({strategyName})</span>
+        {seat ? (
+          <SeatName name={seat.name} bot={seat.bot} />
+        ) : (
+          <>Player {p + 1} <span className="text-muted-foreground">({strategyName})</span></>
+        )}
       </h4>
 
       <div

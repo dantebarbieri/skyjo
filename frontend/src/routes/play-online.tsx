@@ -13,6 +13,7 @@ import { SeatName } from '@/components/seat-name';
 import { GameErrorBoundary } from '@/components/game-error-boundary';
 import { useResponsiveCardSize } from '@/hooks/use-responsive-card-size';
 import { cn } from '@/lib/utils';
+import type { SeatBot } from '@/lib/bot-names';
 import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
@@ -314,7 +315,7 @@ export default function PlayOnlineRoute() {
             onLeave={handleLeave}
             pendingClearColumns={game.pendingClearColumns}
             roundReady={game.roundReady}
-            botLabels={game.botLabels}
+            seatBots={game.seatBots}
           />
         </GameErrorBoundary>
       )}
@@ -813,7 +814,16 @@ function Lobby({
                     {state.last_winners.includes(i) && (
                       <span className="text-yellow-500" title="Winner of last game">👑</span>
                     )}
-                    <span className="truncate">{player.name}</span>
+                    {player.player_type.kind === 'Bot' ? (
+                      <SeatName
+                        name={player.name}
+                        bot={player.player_type}
+                        live
+                        generation={state.genetic_generation}
+                      />
+                    ) : (
+                      <span className="truncate">{player.name}</span>
+                    )}
                     {!matchmade && i === state.creator && (
                       <Badge className="bg-amber-500 text-white text-[10px] py-0 px-1">host</Badge>
                     )}
@@ -851,13 +861,6 @@ function Lobby({
                     ))}
                   </SelectContent>
                 </Select>
-              )}
-
-              {/* Non-creator sees bot badges */}
-              {!isCreator && player.player_type.kind === 'Bot' && (
-                <Badge variant="secondary" className="text-xs shrink-0">
-                  Bot: {player.player_type.strategy}{player.player_type.strategy === 'Genetic' && state.genetic_generation > 0 ? ` (Gen ${state.genetic_generation})` : ''}
-                </Badge>
               )}
 
               {/* Host actions for other humans */}
@@ -1032,7 +1035,7 @@ function OnlinePlayBoard({
   onLeave,
   pendingClearColumns,
   roundReady,
-  botLabels,
+  seatBots,
 }: {
   state: InteractiveGameState;
   playerIndex: number;
@@ -1046,7 +1049,7 @@ function OnlinePlayBoard({
   onLeave: () => void;
   pendingClearColumns: PendingColumnClear[] | null;
   roundReady: boolean[] | null;
-  botLabels: (string | null)[];
+  seatBots: (SeatBot | null)[];
 }) {
   const { action_needed, boards, num_rows, num_cols, current_player } = state;
   const [wantsFlip, setWantsFlip] = useState(false);
@@ -1090,7 +1093,7 @@ function OnlinePlayBoard({
         actionNeeded={action_needed}
         onContinue={onContinueRound}
         roundReady={roundReady}
-        botLabels={botLabels}
+        seatBots={seatBots}
         playerIndex={playerIndex}
       />
     );
@@ -1101,7 +1104,7 @@ function OnlinePlayBoard({
       <OnlineGameOver
         state={state}
         actionNeeded={action_needed}
-        botLabels={botLabels}
+        seatBots={seatBots}
         onPlayAgain={onPlayAgain}
         onReturnToLobby={onReturnToLobby}
         onLeave={onLeave}
@@ -1388,7 +1391,7 @@ function OnlinePlayBoard({
               )}
             >
               <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
-                <SeatName name={getPlayerName(state, boardPlayerIdx)} bot={botLabels[boardPlayerIdx]} />
+                <SeatName name={getPlayerName(state, boardPlayerIdx)} bot={seatBots[boardPlayerIdx]} live />
                 {boardPlayerIdx === playerIndex && (
                   <Badge variant="outline" className="text-[10px] py-0">you</Badge>
                 )}
@@ -1470,6 +1473,8 @@ function OnlinePlayBoard({
       <RoundScorecard
         roundHistory={roundHistory}
         playerNames={state.player_names}
+        seatBots={seatBots}
+        live
         currentCumulativeScores={state.cumulative_scores}
       />
     </div>
@@ -1483,14 +1488,14 @@ function OnlineRoundSummary({
   actionNeeded,
   onContinue,
   roundReady,
-  botLabels,
+  seatBots,
   playerIndex,
 }: {
   state: InteractiveGameState;
   actionNeeded: ActionNeeded & { type: 'RoundOver' };
   onContinue: () => void;
   roundReady: boolean[] | null;
-  botLabels: (string | null)[];
+  seatBots: (SeatBot | null)[];
   playerIndex: number;
 }) {
   const { round_scores, raw_round_scores, cumulative_scores, going_out_player, end_of_round_clears } = actionNeeded;
@@ -1524,7 +1529,7 @@ function OnlineRoundSummary({
               )}
             >
               <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
-                <SeatName name={getPlayerName(state, playerIdx)} bot={botLabels[playerIdx]} />
+                <SeatName name={getPlayerName(state, playerIdx)} bot={seatBots[playerIdx]} live />
                 {playerIdx === going_out_player && (
                   <span className="text-xs text-orange-500">(went out)</span>
                 )}
@@ -1568,8 +1573,8 @@ function OnlineRoundSummary({
                 const wasPenalized = round_scores[i] !== raw_round_scores[i];
                 return (
                   <tr key={i} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-medium">
-                      {name}
+                    <td className="py-2 any-pointer-coarse:py-3.5 pr-4 font-medium">
+                      <SeatName name={name} bot={seatBots[i]} live />
                       {i === going_out_player && ' *'}
                     </td>
                     <td className={cn('text-center py-2 px-2', wasPenalized && 'text-destructive')}>
@@ -1609,14 +1614,14 @@ function OnlineRoundSummary({
 function OnlineGameOver({
   state,
   actionNeeded,
-  botLabels,
+  seatBots,
   onPlayAgain,
   onReturnToLobby,
   onLeave,
 }: {
   state: InteractiveGameState;
   actionNeeded: ActionNeeded & { type: 'GameOver' };
-  botLabels: (string | null)[];
+  seatBots: (SeatBot | null)[];
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
   onLeave: () => void;
@@ -1624,7 +1629,7 @@ function OnlineGameOver({
   const { final_scores, winners } = actionNeeded;
 
   const sorted = [...state.player_names]
-    .map((name, i) => ({ name, bot: botLabels[i], score: final_scores[i], isWinner: winners.includes(i) }))
+    .map((name, i) => ({ name, bot: seatBots[i], score: final_scores[i], isWinner: winners.includes(i) }))
     .sort((a, b) => a.score - b.score);
 
   return (
@@ -1642,7 +1647,7 @@ function OnlineGameOver({
               )}
             >
               <span className="font-medium">
-                {i + 1}. <SeatName name={p.name} bot={p.bot} />
+                {i + 1}. <SeatName name={p.name} bot={p.bot} live />
                 {p.isWinner && ' (Winner!)'}
               </span>
               <span className="font-bold">{p.score}</span>
