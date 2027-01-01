@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::{self, AuthUser};
 use crate::error::ServerError;
-use crate::persistence::{GameDetail, GameListParams, GameSummary};
+use crate::persistence::{GameDetail, GameListParams, GameListResponse, Viewer};
 
 // ── Optional auth extractor ─────────────────────────────────────────
 
@@ -43,6 +43,10 @@ pub struct ListGamesQuery {
     pub sort_by: Option<String>,
     pub sort_order: Option<String>,
     pub player_name: Option<String>,
+    /// Only the caller's own games.
+    #[serde(default)]
+    pub mine: bool,
+    /// The older way to ask for them, with a legacy token.
     pub user_id: Option<Uuid>,
     pub min_players: Option<i32>,
     pub max_players: Option<i32>,
@@ -50,22 +54,6 @@ pub struct ListGamesQuery {
 }
 
 // ── Response types ──────────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct GameListApiResponse {
-    pub games: Vec<GameSummaryWithScore>,
-    pub total: i64,
-    pub page: i32,
-    pub per_page: i32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct GameSummaryWithScore {
-    #[serde(flatten)]
-    pub game: GameSummary,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub your_score: Option<i32>,
-}
 
 #[derive(Debug, Serialize)]
 pub struct GameDetailApiResponse {
@@ -77,23 +65,29 @@ pub struct GameDetailApiResponse {
 
 // ── Handlers ────────────────────────────────────────────────────────
 
-/// `GET /api/games` — List completed games with optional auth annotation.
+/// `GET /api/games` — List completed games. People have names only in the
+/// caller's own games.
 pub async fn list_games(
     State(state): State<AppState>,
     optional_auth: OptionalAuth,
+    headers: HeaderMap,
     Query(query): Query<ListGamesQuery>,
-) -> Result<Json<GameListApiResponse>, ServerError> {
+) -> Result<Json<GameListResponse>, ServerError> {
     // user_id filtering requires authentication and is restricted to the caller's own ID.
-    let user_id_filter = match query.user_id {
-        Some(requested_id) => {
-            let auth_user = optional_auth.0.as_ref().ok_or(ServerError::Unauthorized)?;
-            if auth_user.id != requested_id {
-                return Err(ServerError::Forbidden);
-            }
-            Some(requested_id)
+    if let Some(requested_id) = query.user_id {
+        let auth_user = optional_auth.0.as_ref().ok_or(ServerError::Unauthorized)?;
+        if auth_user.id != requested_id {
+            return Err(ServerError::Forbidden);
         }
-        None => None,
+    }
+    let mine = query.mine || query.user_id.is_some();
+    let viewer = match viewer(&state, &headers, &optional_auth) {
+        Err(ServerError::AccountsUnreachable) if !mine => Viewer::default(),
+        result => result?,
     };
+    if mine && viewer.account.is_none() && viewer.user.is_none() {
+        return Err(ServerError::Unauthorized);
+    }
 
     let params = GameListParams {
         page: query.page,
@@ -101,31 +95,21 @@ pub async fn list_games(
         sort_by: query.sort_by,
         sort_order: query.sort_order,
         player_name: query.player_name,
-        user_id: user_id_filter,
+        mine,
         min_players: query.min_players,
         max_players: query.max_players,
         rules: query.rules,
     };
-
     let response = state
         .persistence
-        .list_games(&params)
+        .list_games(&params, viewer)
         .await
-        .map_err(|e| ServerError::InternalError(format!("persistence error: {e}")))?;
-
-    let user_id = optional_auth.0.map(|u| u.id);
-
-    let games = annotate_games_with_scores(&state, response.games, user_id).await;
-
-    Ok(Json(GameListApiResponse {
-        games,
-        total: response.total,
-        page: response.page,
-        per_page: response.per_page,
-    }))
+        .map_err(persistence_error_to_server_error)?;
+    Ok(Json(response))
 }
 
-/// `GET /api/games/:id` — Game detail with round-by-round scores.
+/// `GET /api/games/:id` — Game detail with round-by-round scores. People have
+/// names only if the caller played too.
 pub async fn get_game_detail(
     State(state): State<AppState>,
     Path(public_id): Path<Uuid>,
@@ -137,16 +121,21 @@ pub async fn get_game_detail(
         .resolve_public_game_id(public_id)
         .await
         .map_err(persistence_error_to_server_error)?;
-    let game = state
-        .persistence
-        .get_game_detail(game_id)
-        .await
-        .map_err(persistence_error_to_server_error)?;
-    let can_replay = match can_open_replay(&state, game_id, &headers, optional_auth).await {
+    let viewer = match viewer(&state, &headers, &optional_auth) {
         // The score sheet is public, so it doesn't wait for accounts.
-        Err(ServerError::AccountsUnreachable) => false,
+        Err(ServerError::AccountsUnreachable) => Viewer::default(),
         result => result?,
     };
+    let game = state
+        .persistence
+        .get_game_detail(game_id, viewer)
+        .await
+        .map_err(persistence_error_to_server_error)?;
+    let can_replay = state
+        .persistence
+        .can_open_replay(game_id, viewer)
+        .await
+        .map_err(persistence_error_to_server_error)?;
 
     Ok(Json(GameDetailApiResponse { game, can_replay }))
 }
@@ -166,7 +155,13 @@ pub async fn get_game_replay(
         .resolve_public_game_id(public_id)
         .await
         .map_err(persistence_error_to_server_error)?;
-    if !can_open_replay(&state, game_id, &headers, optional_auth).await? {
+    let viewer = viewer(&state, &headers, &optional_auth)?;
+    let allowed = state
+        .persistence
+        .can_open_replay(game_id, viewer)
+        .await
+        .map_err(persistence_error_to_server_error)?;
+    if !allowed {
         return Err(ServerError::GameNotFound);
     }
     let history = state
@@ -180,23 +175,20 @@ pub async fn get_game_replay(
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-/// Whether the request's Bearer token (a shared-account game token or a legacy
-/// Skyjo token) belongs to someone who may open the game's full history.
-async fn can_open_replay(
+/// Whose Bearer token it is: a shared account's game token or a legacy Skyjo one.
+fn viewer(
     state: &AppState,
-    game_id: Uuid,
     headers: &HeaderMap,
-    legacy: OptionalAuth,
-) -> Result<bool, ServerError> {
+    legacy: &OptionalAuth,
+) -> Result<Viewer, ServerError> {
     let account = match state.persistence.accounts() {
         Some(accounts) => accounts.known_caller(headers)?,
         None => None,
     };
-    state
-        .persistence
-        .can_open_replay(game_id, account.map(|p| p.id), legacy.0.map(|u| u.id))
-        .await
-        .map_err(persistence_error_to_server_error)
+    Ok(Viewer {
+        account: account.map(|p| p.id),
+        user: legacy.0.as_ref().map(|u| u.id),
+    })
 }
 
 /// Convert `PersistenceError` to `ServerError`, mapping `NotFound` to 404.
@@ -205,39 +197,6 @@ fn persistence_error_to_server_error(e: crate::persistence::PersistenceError) ->
         crate::persistence::PersistenceError::NotFound(_) => ServerError::GameNotFound,
         other => ServerError::InternalError(format!("persistence error: {other}")),
     }
-}
-
-/// For each game in the list, look up the authenticated user's score
-/// (if any) and attach it as `your_score`.
-async fn annotate_games_with_scores(
-    state: &AppState,
-    games: Vec<GameSummary>,
-    user_id: Option<Uuid>,
-) -> Vec<GameSummaryWithScore> {
-    let Some(uid) = user_id else {
-        return games
-            .into_iter()
-            .map(|game| GameSummaryWithScore {
-                game,
-                your_score: None,
-            })
-            .collect();
-    };
-
-    let public_ids: Vec<Uuid> = games.iter().map(|g| g.id).collect();
-    let scores = state
-        .persistence
-        .get_user_scores_for_games(&public_ids, uid)
-        .await
-        .unwrap_or_default();
-
-    games
-        .into_iter()
-        .map(|game| {
-            let your_score = scores.get(&game.id).copied();
-            GameSummaryWithScore { game, your_score }
-        })
-        .collect()
 }
 
 #[cfg(test)]

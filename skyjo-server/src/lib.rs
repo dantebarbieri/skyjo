@@ -391,7 +391,8 @@ pub async fn validate_session(
 /// When any human seat was bound to a shared account, the caller must send
 /// `Authorization: Bearer <game token>` for one of those accounts; anyone
 /// else gets 404 so the replay's existence is not revealed. Games whose
-/// human seats were all anonymous stay open (the `local_ref` is the capability).
+/// human seats were all anonymous stay open, but without anyone's name: nobody
+/// can prove to have played, and their `local_ref` was once in public lists.
 pub async fn get_replay_bundle(
     State(state): State<AppState>,
     Path(local_ref): Path<uuid::Uuid>,
@@ -402,7 +403,20 @@ pub async fn get_replay_bundle(
         .human_seat_accounts(local_ref)
         .await
         .map_err(|e| ServerError::InternalError(e.to_string()))?;
-    if !seated.is_empty() {
+    if seated.is_empty() {
+        let failed = |e: String| ServerError::InternalError(e);
+        let game = state.persistence.finished_game(local_ref).await;
+        let game = game
+            .map_err(|e| failed(e.to_string()))?
+            .ok_or(ServerError::GameNotFound)?;
+        let copy = tokio::task::spawn_blocking(move || {
+            shared::build_nameless(&game).map(|copy| Json(copy).into_response())
+        });
+        return copy
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .ok_or(ServerError::GameNotFound);
+    } else {
         let caller = match state.persistence.accounts() {
             Some(accounts) => accounts.known_caller(&headers)?,
             None => None,

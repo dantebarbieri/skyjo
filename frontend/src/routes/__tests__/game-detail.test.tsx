@@ -91,6 +91,19 @@ describe('/leaderboard/:gameId', () => {
     expect(fetchMock.mock.calls[0][1]).toEqual({ headers: {} });
   });
 
+  it('gives only the day of other people’s games', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ ...detail(false), room_code: null, yours: false, created_at: '2026-03-05T00:00:00Z' }),
+        ),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText(/Mar.* 5.*2026$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Room:/)).not.toBeInTheDocument();
+  });
+
   it('loads the replay with the game token', async () => {
     mockShared.account = { id: 'a', name: 'Ada', kind: 'full' };
     respond(true);

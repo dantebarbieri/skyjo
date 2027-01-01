@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGameDetail } from '@/hooks/use-game-detail';
 import { SeatName } from '@/components/seat-name';
+import { formatGameDate } from '@/lib/game-date';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,18 +15,6 @@ import {
 } from '@/components/ui/table';
 import ReplaySection from '@/components/replay-section';
 import { ChevronLeft } from 'lucide-react';
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 export default function GameDetailRoute() {
   const { gameId } = useParams<{ gameId: string }>();
@@ -86,11 +75,11 @@ export default function GameDetailRoute() {
       <div>
         <h1 className="text-2xl font-bold">Game Detail</h1>
         <div className="flex flex-wrap gap-4 mt-1 text-sm text-muted-foreground">
-          <span>Room: {game.room_code}</span>
+          {game.room_code && <span>Room: {game.room_code}</span>}
           <span>Rules: {game.rules}</span>
           <span>{game.num_players} players</span>
           <span>{game.num_rounds} rounds</span>
-          <span>{formatDate(game.created_at)}</span>
+          <span>{formatGameDate(game, { weekday: 'short' })}</span>
         </div>
       </div>
 

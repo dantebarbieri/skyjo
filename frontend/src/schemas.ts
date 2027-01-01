@@ -498,6 +498,8 @@ export const GameSummarySchema = z.object({
   num_players: z.number().int().positive(),
   num_rounds: z.number().int().nonnegative(),
   created_at: z.string(),
+  /** Whether the caller played in it. If not, `created_at` is only the day. */
+  yours: z.boolean().optional(),
   players: z.array(GamePlayerSummarySchema),
   your_score: z.number().nullable().optional(),
 });
@@ -538,6 +540,8 @@ export const GameDetailSchema = z.object({
   num_players: z.number().int().positive(),
   num_rounds: z.number().int().nonnegative(),
   created_at: z.string(),
+  /** Whether the caller played in it. If not, `created_at` is only the day. */
+  yours: z.boolean().optional(),
   players: z.array(GamePlayerDetailSchema),
   rounds: z.array(RoundDetailSchema),
   can_replay: z.boolean().optional(),
