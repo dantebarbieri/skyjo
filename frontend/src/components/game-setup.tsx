@@ -46,7 +46,8 @@ export function GameSetup({ rules, strategies, onStart, hasSavedGame, onResume, 
   const add = (type: PlayerType) => setSeats((all) => [...all, { key: nextKey.current++, type, name: '' }]);
   const people = seats.filter(({ type }) => type === 'Human').length;
   const bots = seats.flatMap((seat, i) => (seat.type === 'Human' ? [] : [{ ...seat, called: names[i] }]));
-  const full = seats.length >= MAX_PLAYERS;
+  const grandmaster = seats.some(s => s.type === 'Bot:Grandmaster');
+  const full = seats.length >= MAX_PLAYERS || grandmaster;
 
   const start = (event: FormEvent) => {
     event.preventDefault();
@@ -112,6 +113,7 @@ export function GameSetup({ rules, strategies, onStart, hasSavedGame, onResume, 
           </Button>
         </div>
         {people > 1 && <p className="text-muted-foreground">You pass the device around. It turns to whoever plays next.</p>}
+        {grandmaster && <p>Grandmaster plays with two players. Change the bot to add a seat.</p>}
         {people === 0 && <p className="text-muted-foreground">Only bots: you can watch them play.</p>}
         <Button type="submit" size="lg" variant={hasSavedGame ? 'secondary' : 'default'} className="w-full">
           Start game
@@ -127,7 +129,7 @@ export function GameSetup({ rules, strategies, onStart, hasSavedGame, onResume, 
                 <span className="w-16 break-words">{called}</span>
                 <BotPicker
                   value={type.slice(4)}
-                  strategies={strategies}
+                  strategies={strategies.filter(s => seats.length === 2 || s !== 'Grandmaster')}
                   label={`How ${called} plays`}
                   onChange={(value) => change(key, { type: `Bot:${value}` })}
                 />

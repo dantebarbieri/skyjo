@@ -56,6 +56,11 @@ impl Room {
             }
             s if s.starts_with("Bot:") => {
                 let strategy = &s[4..];
+                if strategy == "Grandmaster" && self.num_players != 2 {
+                    return Err(ServerError::InvalidStrategy(
+                        "Grandmaster requires two players".into(),
+                    ));
+                }
                 // Validate strategy name (Genetic variants are valid even without genome at config time)
                 if !strategy.starts_with("Genetic") {
                     make_strategy(strategy, None, 0)?;
@@ -141,6 +146,13 @@ impl Room {
         }
 
         if num_players > self.num_players {
+            if self.players.iter().any(
+                |p| matches!(&p.slot_type,PlayerSlotType::Bot{strategy} if strategy=="Grandmaster"),
+            ) {
+                return Err(ServerError::InvalidStrategy(
+                    "Change Grandmaster before adding another seat".into(),
+                ));
+            }
             self.add_empty_seats(num_players);
         } else if num_players < self.num_players {
             // Remove slots from the end, but only if they're empty
@@ -399,6 +411,17 @@ mod tests {
     use crate::messages::SeatBot;
     use crate::session::SessionToken;
     use std::time::Instant;
+
+    #[test]
+    fn grandmaster_needs_two_seats() {
+        let mut room = test_room();
+        room.set_num_players(2).unwrap();
+        room.configure_slot(1, "Bot:Grandmaster").unwrap();
+        assert!(room.set_num_players(3).is_err());
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.set_num_players(3).unwrap();
+        assert!(room.configure_slot(1, "Bot:Grandmaster").is_err());
+    }
 
     #[test]
     fn configure_slot_to_bot() {

@@ -11,6 +11,7 @@
     { "strategy": "Saboteur", "version": "1", "name": "Saboteur-SJ", "description": "Controls the discard pile so the next player never finds a useful card." },
     { "strategy": "Survivor", "version": "1", "name": "Survivor-SJ", "description": "Adjusts its risk to its cumulative score: bold when safe, cautious near 100." },
     { "strategy": "Statistician", "version": "1", "name": "Statistician-SJ", "description": "Counts cards and decides every move by expected value." },
-    { "strategy": "Genetic", "version": "2", "name": "Genetic-SJ", "description": "A neural network that evolved by playing against itself, and no longer changes." }
+    { "strategy": "Genetic", "version": "2", "name": "Genetic-SJ", "description": "A neural network that evolved by playing against itself, and no longer changes." },
+    { "strategy": "Grandmaster", "version": "1", "name": "Grandmaster-SJ", "description": "Learned when to take a discard and when to finish a round in two-player games." }
   ]
 }

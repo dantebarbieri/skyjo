@@ -60,6 +60,9 @@ struct GameStats {
 }
 
 fn make_strategies(names: &[String]) -> Result<Vec<Box<dyn Strategy>>, String> {
+    if names.len() != 2 && names.iter().any(|n| n == "Grandmaster") {
+        return Err("Grandmaster requires two players".into());
+    }
     names.iter().map(|name| make_strategy(name)).collect()
 }
 
@@ -70,6 +73,7 @@ fn make_strategy(name: &str) -> Result<Box<dyn Strategy>, String> {
         "Defensive" => Ok(Box::new(DefensiveStrategy)),
         "Clearer" => Ok(Box::new(ClearerStrategy)),
         "Statistician" => Ok(Box::new(StatisticianStrategy)),
+        "Grandmaster" => Ok(Box::new(skyjo_core::strategies::Grandmaster)),
         "Rusher" => Ok(Box::new(RusherStrategy)),
         "Gambler" => Ok(Box::new(GamblerStrategy)),
         "Survivor" => Ok(Box::new(SurvivorStrategy)),
@@ -149,6 +153,7 @@ pub fn get_available_strategies() -> String {
         "Survivor",
         "Statistician",
         "Genetic",
+        "Grandmaster",
     ])
     .unwrap()
 }
@@ -176,6 +181,7 @@ pub fn get_strategy_descriptions() -> String {
             "Survivor",
             "Statistician",
             "Genetic",
+            "Grandmaster",
         ];
         let descriptions: Vec<_> = names
             .iter()
@@ -303,6 +309,9 @@ pub fn apply_bot_action(game_id: u32, strategy_name: &str) -> String {
         INTERACTIVE_GAMES.with(|games| {
             let mut games = games.borrow_mut();
             let game = games.get_mut(&game_id).ok_or("Game not found")?;
+            if strategy_name == "Grandmaster" && game.snapshot().num_players != 2 {
+                return Err("Grandmaster requires two players".into());
+            }
             let BotMove { action, replaced } = game
                 .get_bot_move(&*strategy)
                 .map_err(|e| format!("Bot action failed: {e}"))?;

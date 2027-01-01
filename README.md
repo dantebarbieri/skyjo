@@ -14,14 +14,14 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 
 ### Play
 - **Local multiplayer** — play with friends on the same device (2–8 players)
-- **Play vs bots** — challenge AI opponents using any of 11 strategies, or mix humans and bots
+- **Play vs bots** — challenge AI opponents using any of 12 strategies, or mix humans and bots
 - **Online multiplayer** — create or join rooms by code, play in real time over WebSocket
 - **Save & resume** — save your game to a file and pick up where you left off
 - **PWA support** — install as an app, works offline
 
 ### Simulate
 - **Bots against bots** — let them play up to 10,000 games and see who wins
-- **11 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, and Genetic (neural network)
+- **12 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, Genetic (neural network), and Grandmaster (two players only)
 - **Extensible rules** — the engine supports alternate rule sets (currently Standard rules; the architecture allows adding variants like "Aunt Janet Rules")
 - **Game replay** — step through any game turn-by-turn with an animated board
 - **Shared replays** — turn a finished online game into a link anyone can open, with nobody's name but yours
@@ -30,7 +30,7 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 ## Architecture
 
 ```
-skyjo-core/     Rust library — game engine, simulation, 11 AI strategies
+skyjo-core/     Rust library — game engine, simulation, 12 AI strategies
 skyjo-wasm/     wasm-bindgen wrapper exposing the engine to JavaScript
 skyjo-server/   Axum game server — WebSocket multiplayer, static file serving
 frontend/       React + TypeScript + Tailwind CSS (Vite)
@@ -204,7 +204,9 @@ update them, change the commit in `scripts/vendor-accounts-packages.mjs` (the
 crates have their own in `Cargo.toml`), then run
 `node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
 
-**Bot accounts.** [`bots.json`](bots.json) lists the 11 room strategies with a
+**Grandmaster** is a frozen, two-player self-play policy. It scored 81.36% against Statistician across 5,000 seat-swapped pairs starting at seed 10,000,000, with half credit for ties. It has no multiplayer rating. Local and online play use the same policy. Register its account with the other bots before rollout.
+
+**Bot accounts.** [`bots.json`](bots.json) lists the 12 room strategies with a
 version, bot-account name, description and the `default` bot (Greedy, the
 calibration anchor). Bot account names are unique across every game on the
 accounts service, so Skyjo's carry a `-SJ` suffix (`Greedy-SJ`); profiles and

@@ -48,7 +48,7 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
           <li key={key} className="flex items-start gap-2">
             <BotPicker
               value={strategy}
-              strategies={strategies}
+              strategies={strategies.filter(s => bots.length === 2 || s !== 'Grandmaster')}
               label={`Bot ${i + 1}`}
               onChange={(value) => setBots((all) => all.map((bot) => (bot.key === key ? { key, strategy: value } : bot)))}
             />
@@ -64,7 +64,7 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
         type="button"
         variant="outline"
         className="w-full"
-        disabled={bots.length >= MAX_PLAYERS}
+        disabled={bots.length >= MAX_PLAYERS || bots.some(b => b.strategy === 'Grandmaster')}
         onClick={() => setBots((all) => [...all, { key: Math.max(...all.map(({ key }) => key)) + 1, strategy: usualBot(strategies) }])}
       >
         <Plus aria-hidden /> Add a bot

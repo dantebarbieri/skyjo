@@ -34,6 +34,7 @@ const PLAIN: Record<string, { how: string; good: string; bad: string }> = {
   Survivor: { how: 'Plays boldly while its total is low, and carefully when it gets close to 100.', good: 'Hard to push out of a long game.', bad: 'Being careful late seldom wins back a bad start.' },
   Statistician: { how: 'Remembers every card it saw and works out the best move.', good: 'One of the strongest bots.', bad: 'Only thinks about the next move, not about a whole plan.' },
   Genetic: { how: 'Learned the game by playing against copies of itself, and kept what worked. It no longer changes.', good: 'Finds moves that nobody taught it.', bad: 'Nobody can say exactly why it does something.' },
+  Grandmaster: { how: 'Learned to weigh discards, columns and the risk of finishing too early through self-play.', good: 'Scored 81% against Statistician in two-player tests.', bad: 'Ignores the cumulative score. Available for two players only.' },
 };
 
 // --- Decision Logic Renderers ---

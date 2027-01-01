@@ -19,6 +19,7 @@ pub(crate) fn make_strategy(
         "Defensive" => Ok(Box::new(DefensiveStrategy)),
         "Clearer" => Ok(Box::new(ClearerStrategy)),
         "Statistician" => Ok(Box::new(StatisticianStrategy)),
+        "Grandmaster" => Ok(Box::new(skyjo_core::strategies::Grandmaster)),
         "Rusher" => Ok(Box::new(RusherStrategy)),
         "Gambler" => Ok(Box::new(GamblerStrategy)),
         "Survivor" => Ok(Box::new(SurvivorStrategy)),
@@ -54,7 +55,15 @@ pub fn available_strategies() -> Vec<String> {
         "Survivor".to_string(),
         "Statistician".to_string(),
         "Genetic".to_string(),
+        "Grandmaster".to_string(),
     ]
+}
+
+pub fn for_players(n: usize) -> Vec<String> {
+    available_strategies()
+        .into_iter()
+        .filter(|s| n == 2 || s != "Grandmaster")
+        .collect()
 }
 
 pub fn available_rules() -> Vec<String> {
@@ -174,9 +183,11 @@ mod tests {
     }
 
     #[test]
-    fn available_strategies_returns_all_eleven() {
+    fn available_strategies_returns_all_twelve() {
         let strats = available_strategies();
-        assert_eq!(strats.len(), 11);
+        assert_eq!(strats.len(), 12);
+        assert!(for_players(2).iter().any(|s| s == "Grandmaster"));
+        assert_eq!(for_players(3).len(), 11);
         assert!(strats.contains(&"Random".to_string()));
         assert!(strats.contains(&"Genetic".to_string()));
         assert!(strats.contains(&"Statistician".to_string()));
