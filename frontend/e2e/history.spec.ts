@@ -10,6 +10,8 @@ test('a player finds an old game, its score sheet and its replay', async ({ page
   const total = page.getByRole('row', { name: /^Total/ });
   for (const [seat, score] of game.final_scores.entries()) await expect(total.getByRole('cell').nth(seat + 1)).toContainText(String(score));
 
+  await page.getByRole('button', { name: 'Watch the game again' }).click();
+  await expect(page.getByRole('region', { name: 'Game review' })).toContainText('Draw luck');
   await page.goto(`replay/${game.local_ref}`);
   await expect(page.getByRole('region', { name: 'Game review' })).toContainText('Draw luck');
   const label = page.getByTestId('step-label');

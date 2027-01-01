@@ -1,4 +1,6 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useMemo } from 'react';
+import { GameReview } from './game-review';
+import { historyReviews } from '@/lib/review';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -19,6 +21,7 @@ interface ReplaySectionProps {
 
 export default function ReplaySection({ history, gameNumber, seats, onClose }: ReplaySectionProps) {
   const replay = useReplay(history);
+  const reports = useMemo(() => historyReviews(history, replay.steps, replay.roundStarts), [history, replay.steps, replay.roundStarts]);
   const sectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -105,6 +108,7 @@ export default function ReplaySection({ history, gameNumber, seats, onClose }: R
             />
           ))}
         </div>
+        {reports && <GameReview reports={reports} names={seats?.map(s => s.name) ?? history.strategy_names} initial={0} />}
       </CardContent>
     </Card>
   );
