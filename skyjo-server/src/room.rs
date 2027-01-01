@@ -18,7 +18,7 @@ use crate::error::ServerError;
 use crate::messages::{LobbyPlayer, PlayerSlotType, RoomLobbyState, SeatBot, ServerMessage};
 use crate::resume::{GameRoomConfig, LoggedAction, SeatRecord};
 use crate::session::SessionToken;
-use crate::strategies::{available_rules, available_strategies, make_rules};
+use crate::strategies::{available_rules, make_rules};
 
 pub use snapshot::{PlayerSlotSnapshot, RoomSnapshot};
 
@@ -404,7 +404,7 @@ impl Room {
             num_players: self.num_players,
             rules: self.rules_name.clone(),
             creator: self.creator,
-            available_strategies: available_strategies(),
+            available_strategies: crate::strategies::for_players(self.num_players),
             available_rules: available_rules(),
             idle_timeout_secs,
             turn_timer_secs: self.turn_timer_secs,

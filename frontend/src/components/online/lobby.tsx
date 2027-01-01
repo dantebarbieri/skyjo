@@ -122,7 +122,8 @@ export function Lobby({ state, you, onConfigureSlot, onSetNumPlayers, onSetRules
             </li>
           ))}
         </ol>
-        {host && players.length < MAX_PLAYERS && (
+        {host && bots.some(b => b.strategy === 'Grandmaster') && <p>Grandmaster plays with two players. Change the bot to add a seat.</p>}
+        {host && players.length < MAX_PLAYERS && !bots.some(b => b.strategy === 'Grandmaster') && (
           <Button variant="outline" className="w-full" onClick={() => onSetNumPlayers(players.length + 1)}>
             <Plus aria-hidden /> Add a seat
           </Button>

@@ -179,7 +179,7 @@ pub fn plan_room(
             return Err("correspondence games are not supported".into());
         }
     };
-    let strategies = crate::strategies::available_strategies();
+    let strategies = crate::strategies::for_players(n);
     let mut seats = vec![None; n];
     for s in req.seats {
         let profile = bots.iter().find(|b| b.account_id == s.account_id);
