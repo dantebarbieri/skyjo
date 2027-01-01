@@ -7,7 +7,7 @@ import { expect, openHost, startServer, test } from './fixtures';
 import { keepSeat } from './table';
 
 // The older page keeps its own names for things, so these stay as they are when `table.ts` changes.
-const offers = (page: Page) => page.getByRole('button', { name: /^(Deck \(|Discard \(|SKYJO|-?\d+$)/, disabled: false });
+const offers = (page: Page) => page.getByRole('button', { name: /^(Draw from the deck|Take the|Face down, row|-?\d+, row)/, disabled: false });
 const connected = (page: Page) => page.getByText('Connected', { exact: true });
 const body = (page: Page) => page.locator('body').innerText();
 

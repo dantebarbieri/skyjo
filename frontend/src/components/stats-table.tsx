@@ -1,72 +1,40 @@
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { botTypeLabel } from '@/lib/bot-names';
+import { cn } from '@/lib/utils';
 import type { ProgressStats } from '../types';
 
-interface StatsTableProps {
-  stats: ProgressStats;
-  strategyNames: string[];
-  gamesCompleted: number;
-  onExport?: () => void;
-}
-
-export default function StatsTable({ stats, strategyNames, gamesCompleted, onExport }: StatsTableProps) {
+/** How the bots did, the best first. */
+export default function StatsTable({ stats, strategyNames }: { stats: ProgressStats; strategyNames: string[] }) {
+  const { win_rate_per_player: won, avg_score_per_player: score } = stats;
+  const order = Array.from({ length: stats.num_players }, (_, i) => i).sort((a, b) => won[b] - won[a] || score[a] - score[b]);
+  const nameOf = (i: number) => {
+    const name = botTypeLabel(strategyNames[i] ?? '');
+    const same = strategyNames.filter((other) => other === strategyNames[i]).length > 1;
+    return same ? `${name}, bot ${i + 1}` : name;
+  };
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle>Results</CardTitle>
-          {onExport && (
-            <Button variant="outline" size="sm" onClick={onExport}>
-              Export Result
-            </Button>
-          )}
-        </div>
-        <div className="text-sm text-muted-foreground flex gap-4 flex-wrap">
-          <span>Games: {gamesCompleted.toLocaleString()}</span>
-          <span>Avg rounds/game: {stats.avg_rounds_per_game.toFixed(2)}</span>
-          <span>Avg turns/game: {stats.avg_turns_per_game.toFixed(1)}</span>
-        </div>
-      </CardHeader>
-      <CardContent className="p-0">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Player</TableHead>
-              <TableHead className="text-right">Wins</TableHead>
-              <TableHead className="text-right">Win Rate</TableHead>
-              <TableHead className="text-right">Avg Score</TableHead>
-              <TableHead className="text-right hidden sm:table-cell">Min Score</TableHead>
-              <TableHead className="text-right hidden sm:table-cell">Max Score</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {Array.from({ length: stats.num_players }, (_, p) => (
-              <TableRow key={p}>
-                <TableCell className="font-medium max-w-[8rem] sm:max-w-none truncate">
-                  Player {p + 1} ({strategyNames[p] ?? ''})
-                </TableCell>
-                <TableCell className="text-right">{stats.wins_per_player[p]}</TableCell>
-                <TableCell className="text-right">
-                  {(stats.win_rate_per_player[p] * 100).toFixed(1)}%
-                </TableCell>
-                <TableCell className="text-right">
-                  {stats.avg_score_per_player[p].toFixed(1)}
-                </TableCell>
-                <TableCell className="text-right hidden sm:table-cell">{stats.min_score_per_player[p]}</TableCell>
-                <TableCell className="text-right hidden sm:table-cell">{stats.max_score_per_player[p]}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <div className="space-y-2">
+      <table className="w-full rounded-lg bg-card tabular-nums">
+        <caption className="sr-only">Results</caption>
+        <thead>
+          <tr className="border-b text-sm">
+            <th scope="col" className="p-2 text-left">Bot</th>
+            <th scope="col" className="p-2 text-right">Games won</th>
+            <th scope="col" className="p-2 text-right">Usual score</th>
+          </tr>
+        </thead>
+        <tbody>
+          {order.map((i, place) => (
+            <tr key={i} className={cn('border-b last:border-0', place === 0 && 'bg-win-soft font-semibold')}>
+              <th scope="row" className="p-2 text-left font-[inherit]">{nameOf(i)}</th>
+              <td className="p-2 text-right">{Math.round(won[i] * 100)}%</td>
+              <td className="p-2 text-right">{Math.round(score[i])}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-muted-foreground">
+        A game took {stats.avg_rounds_per_game.toFixed(1)} rounds on average. Several bots can win the same game.
+      </p>
+    </div>
   );
 }

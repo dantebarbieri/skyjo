@@ -107,13 +107,13 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
   if (!account) {
     if (!shared.signedOut) {
       return game.finishedAt || saved
-        ? <p className="text-xs text-muted-foreground">Accounts can't be reached right now. This game is still saved on this device.</p>
+        ? <p className="text-sm text-muted-foreground">Accounts can't be reached right now. This game is still saved on this device.</p>
         : null;
     }
     if (!game.finishedAt && !saved) return null;
     return (
       <Card>
-        <CardContent className="text-sm flex flex-wrap items-center gap-2">
+        <CardContent className="flex flex-wrap items-center gap-2">
           <span className="mr-auto">
             {saved ? 'Sign in to keep this game up to date in your account.' : 'Sign in to save this game to your account.'}
           </span>
@@ -127,7 +127,7 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
     if (!game.finishedAt) return null;
     return (
       <Card>
-        <CardContent className="text-sm flex flex-wrap items-center gap-2">
+        <CardContent className="flex flex-wrap items-center gap-2">
           <span className="mr-auto">Guest accounts don't keep history. Save your account to keep this game.</span>
           <Button asChild size="sm"><a href={shared.loginUrl('upgrade')}>Save your account first</a></Button>
         </CardContent>
@@ -151,7 +151,7 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
 
   return (
     <Card>
-      <CardContent className="space-y-3 text-sm">
+      <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 mr-auto">
             I was
@@ -239,7 +239,7 @@ function ClaimLinks({ game, remote, onChanged, createLinks, revokeLink }: {
           {remote.players.map((p) => (
             <li key={p.seat_id} className="flex items-center gap-2">
               <span className="mr-auto">{names[p.seat_id] ?? p.name}</span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-sm text-muted-foreground">
                 {p.status === 'claimed' ? `Added by ${p.account?.name ?? 'a player'}` : SEAT_STATUS[p.status]}
               </span>
               {p.status === 'link_pending' && !links?.some((l) => l.seat_id === p.seat_id) && (
@@ -252,7 +252,7 @@ function ClaimLinks({ game, remote, onChanged, createLinks, revokeLink }: {
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void send()}>
         <Link2 className="h-4 w-4" /> Send links to the other players
       </Button>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         Each player can add this game to their own history with their link. Links work once, for 30 days.
       </p>
       {error && <p className="text-destructive" role="alert">{error}</p>}

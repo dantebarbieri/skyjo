@@ -1,10 +1,1 @@
-{
-  "online-signed-in": {
-    "small target: a \"Account settings\"": "chromium 320 390 667 820 1440; webkit 320 390 667 820 1440",
-    "small target: button \"Sign out\"": "chromium 320 390 667 820; webkit 320 390 667 820"
-  },
-  "rules": {
-    "small target: a \"Sign in\"": "chromium 320 390 667 820; webkit 320 390 667 820",
-    "small target: button \"Continue as guest\"": "chromium 320 390 667 820; webkit 320 390 667 820"
-  }
-}
+{}

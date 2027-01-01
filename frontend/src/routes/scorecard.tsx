@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Crown, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { cn } from '@/lib/utils';
 import { accountErrorMessage } from '@danteb/accounts-client';
@@ -78,39 +77,35 @@ function GameList({ games, onNew, onRematch, onDelete }: {
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <div className="text-center">
-        <h1 className="text-4xl">Scorecard</h1>
-        <p className="text-sm text-muted-foreground mt-2">
-          Keep score for a game played with real cards. Saved on this device and works offline.
+      <div className="space-y-2">
+        <h1 className="text-4xl sm:text-5xl">Scorecard</h1>
+        <p className="text-lg">
+          You play with real cards, and this adds up the points. It is saved on this device and works without internet.
         </p>
       </div>
       <Button className="w-full" size="lg" onClick={onNew}>
         <Plus className="h-4 w-4" /> New game
       </Button>
       {games.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="font-sans text-lg font-bold">Your manual games</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
+        <section aria-label="Your games" className="space-y-3">
+          <h2 className="text-3xl">Your games</h2>
             {games.map((g) => {
               const st = standings(g);
               const names = Object.fromEntries(g.players.map((p) => [p.seatId, p.name]));
               return (
-                <div key={g.id} className="border rounded-md p-2 space-y-2">
+                <div key={g.id} className="space-y-2 rounded-lg border bg-card p-2 pl-4">
                   <div className="flex items-center gap-2">
                     <Link to={`/scorecard?id=${g.id}`} className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline">Manual</Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {new Date(g.startedAt).toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="text-sm mt-1">
+                      <div className="text-lg font-semibold">
                         {g.result
                           ? `Won by ${g.result.winners.map((w) => names[w]).join(' & ')}`
-                          : `In progress · round ${g.rounds.length}`}
+                          : `Not finished, round ${g.rounds.length}`}
+                      </div>
+                      <div>
+                        {st.map((s) => `${names[s.seatId]} ${s.total}`).join(', ')}
                       </div>
                       <div className="text-sm text-muted-foreground">
-                        {st.map((s) => `${names[s.seatId]} ${s.total}`).join(' · ')}
+                        {new Date(g.startedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
                       </div>
                     </Link>
                     <Button variant="ghost" size="icon" title="New game with same players" onClick={() => onRematch(g)}>
@@ -121,10 +116,10 @@ function GameList({ games, onNew, onRematch, onDelete }: {
                     </Button>
                   </div>
                   {deleting === g.id && (
-                    <div className="space-y-2 text-sm" role="group" aria-label="Delete saved game">
+                    <div className="space-y-2" role="group" aria-label="Delete saved game">
                       <p>This game is saved to your account. Delete it from your account too?</p>
                       {!canDeleteRemote && (
-                        <p className="text-xs text-muted-foreground">Sign in to your saved account to delete it there.</p>
+                        <p className="text-muted-foreground">Sign in to your saved account to delete it there.</p>
                       )}
                       {error && <p className="text-destructive" role="alert">{error}</p>}
                       <div className="flex flex-wrap gap-2">
@@ -144,8 +139,7 @@ function GameList({ games, onNew, onRematch, onDelete }: {
                 </div>
               );
             })}
-          </CardContent>
-        </Card>
+        </section>
       )}
     </div>
   );
@@ -166,7 +160,7 @@ function Setup({ initial, onStart, onCancel }: {
 
   return (
     <div className="max-w-lg mx-auto space-y-4">
-      <h1 className="text-4xl text-center">New scorecard</h1>
+      <h1 className="text-4xl sm:text-5xl">New scorecard</h1>
       <Card>
         <CardContent className="space-y-2">
           <form
@@ -201,7 +195,7 @@ function Setup({ initial, onStart, onCancel }: {
             </Button>
             <div className="flex gap-2 pt-2">
               <Button type="button" variant="ghost" className="flex-1" onClick={onCancel}>Cancel</Button>
-              <Button type="submit" className="flex-1">Start</Button>
+              <Button type="submit" size="lg" className="flex-1">Start</Button>
             </div>
           </form>
         </CardContent>
@@ -331,7 +325,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-4xl mr-auto">Scorecard <Badge variant="outline" className="ml-1 align-middle">Manual</Badge></h1>
+        <h1 className="mr-auto text-4xl sm:text-5xl">Scorecard</h1>
         <Button variant="outline" size="sm" onClick={undo} disabled={!history.length}>
           <Undo2 className="h-4 w-4" /> Undo
         </Button>
@@ -341,20 +335,20 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
       {game.result ? (
         <Card className="border-primary">
           <CardContent className="space-y-3">
-            <div className="text-lg font-semibold flex items-center gap-2">
+            <div className="text-xl font-semibold flex items-center gap-2">
               <Crown className="size-6" aria-hidden />
               {game.result.winners.length > 1 ? 'Tie: ' : ''}
               {game.result.winners.map((w) => names[w]).join(' & ')} {game.result.winners.length > 1 ? 'win' : 'wins'}!
             </div>
-            <ol className="text-sm space-y-1">
+            <ol className="space-y-1">
               {game.result.standings.map((s) => (
                 <li key={s.seatId} className="flex justify-between tabular-nums">
                   <span>{s.rank}. {names[s.seatId]}</span><span>{s.total}</span>
                 </li>
               ))}
             </ol>
-            <p className="text-xs text-muted-foreground">
-              Fix any score below to correct the result.
+            <p className="text-muted-foreground">
+              Something wrong? Correct it below, and the result changes with it.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => onOpen(rematch(game))}><RotateCcw className="h-4 w-4" /> New game, same players</Button>
@@ -365,14 +359,14 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
       ) : null}
       <ScorecardAccount game={game} onAccount={updateAccount} />
       {game.result ? null : (
-        <p className="text-sm text-muted-foreground">
+        <p>
           {leaderTotal !== undefined && `Leading: ${st.filter((s) => s.total === leaderTotal).map((s) => names[s.seatId]).join(' & ')} (${leaderTotal}). `}
           The game ends after the round in which anyone reaches {END_THRESHOLD}.
         </p>
       )}
 
       <div ref={tableRef} className="relative overflow-x-auto rounded-lg border bg-card">
-        <table className="text-sm border-collapse w-full">
+        <table className="w-full border-collapse">
           <thead>
             <tr className="bg-muted/50">
               <th className="sticky left-0 bg-muted p-2 text-left w-10">#</th>
@@ -401,11 +395,11 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
                         onCommit={(v) => apply(setScore(game, ri, p.seatId, v))}
                       />
                       {doubled && (
-                        <div className="text-xs text-destructive tabular-nums" title="Went out without the lowest score: doubled">
+                        <div className="text-sm text-destructive tabular-nums" title="Went out without the lowest score: doubled">
                           ×2 = {r.scores[p.seatId]}
                         </div>
                       )}
-                      <div className="text-xs text-muted-foreground tabular-nums">Σ {running[ri][p.seatId]}</div>
+                      <div className="text-sm text-muted-foreground tabular-nums"><span className="sr-only">Total: </span>{running[ri][p.seatId]}</div>
                     </td>
                   );
                 })}
@@ -434,7 +428,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
           </tbody>
           <tfoot>
             <tr className="border-t bg-muted/50 font-semibold">
-              <td className="sticky left-0 bg-muted p-2">Σ</td>
+              <td className="sticky left-0 bg-muted p-2 text-sm">Total</td>
               {game.players.map((p) => (
                 <td
                   key={p.seatId}
@@ -452,13 +446,13 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
       </div>
 
       {!game.result && (
-        <Button className="w-full" onClick={nextRound} disabled={game.rounds.length > 0 && !lastComplete}>
+        <Button size="lg" className="w-full" onClick={nextRound} disabled={game.rounds.length > 0 && !lastComplete}>
           <Plus className="h-4 w-4" /> Next round
         </Button>
       )}
-      <p className="text-xs text-muted-foreground">
-        Enter each player's card total (negatives allowed). If the player who went out doesn't have the
-        lowest score alone and it's positive, it's doubled automatically. Manual games have no replay.
+      <p className="text-muted-foreground">
+        Type what everyone's cards add up to and choose who went out first. If that person does not have the
+        lowest score alone, their points are doubled for you. The small numbers are the totals so far.
       </p>
     </div>
   );

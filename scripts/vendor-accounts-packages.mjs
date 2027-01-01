@@ -1,25 +1,22 @@
 #!/usr/bin/env node
 // Rebuilds frontend/vendor/*.tgz from dantebarbieri/game-accounts at the commit
-// that the workspace Cargo.toml pins. The packages are not published to npm, so the packed tarballs are
+// below. The browser's side is pinned apart from the crates in Cargo.toml. The packages are not published to npm, so the packed tarballs are
 // committed and installed via `file:` specifiers; CI and Docker never need
 // network access to the game-accounts repo for the frontend.
 //
 // Usage: node scripts/vendor-accounts-packages.mjs
 // Then `pnpm install` in frontend/ and commit the tarballs with the lockfiles.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = "https://github.com/dantebarbieri/game-accounts";
+const REV = "a6f601e86238917c89074944edaaf3360fbb4553";
 const PACKAGES = ["client", "react"];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const cargo = readFileSync(join(root, "Cargo.toml"), "utf8");
-const [REV, ...others] = new Set(Array.from(cargo.matchAll(/game-accounts", rev = "([0-9a-f]{40})"/g), (m) => m[1]));
-if (!REV || others.length) throw new Error("Cargo.toml must pin game-accounts and game-ratings to one commit");
-
 const vendor = join(root, "frontend", "vendor");
 const work = mkdtempSync(join(tmpdir(), "game-accounts-"));
 const shell = process.platform === "win32";

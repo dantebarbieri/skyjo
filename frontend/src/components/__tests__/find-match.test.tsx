@@ -49,7 +49,7 @@ describe('FindMatch', () => {
   };
   const Where = () => <p data-testid="path">{useLocation().pathname}</p>;
   const lobby = () => <MemoryRouter initialEntries={['/play/online']}><Where /><FindMatch /></MemoryRouter>;
-  const find = async () => userEvent.click(await screen.findByRole('button', { name: 'Find Match' }));
+  const find = async () => userEvent.click(await screen.findByRole('button', { name: 'Find a match' }));
 
   beforeEach(() => {
     accounts.matchmaking = { state: 'none' };
@@ -106,7 +106,7 @@ describe('FindMatch', () => {
     unmount();
 
     render(lobby());
-    const back = await screen.findByRole('button', { name: 'Return to Game' });
+    const back = await screen.findByRole('button', { name: 'Back to the game' });
     expect(screen.getByTestId('path')).toHaveTextContent('/play/online');
     await userEvent.click(back);
     expect(screen.getByTestId('path')).toHaveTextContent(party);

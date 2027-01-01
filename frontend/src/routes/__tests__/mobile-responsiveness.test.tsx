@@ -9,42 +9,6 @@ vi.mock('@/contexts/wasm-context', () => ({
   useWasmContext: () => ({ ready: true }),
 }));
 
-vi.mock('@/hooks/use-wasm', () => ({
-  getStrategyDescriptions: () => ({
-    strategies: [
-      {
-        name: 'Random',
-        complexity: 'Trivial',
-        summary: 'Completely random decisions.',
-        strengths: ['Unpredictable'],
-        weaknesses: ['No optimization'],
-        concepts: [],
-        phases: [
-          { phase: 'InitialFlips', label: 'Initial Flips', logic: { type: 'Simple' as const, text: 'Random' } },
-          { phase: 'ChooseDraw', label: 'Draw', logic: { type: 'Simple' as const, text: 'Random' } },
-          { phase: 'DeckDrawAction', label: 'Deck', logic: { type: 'Simple' as const, text: 'Random' } },
-          { phase: 'DiscardDrawPlacement', label: 'Discard', logic: { type: 'Simple' as const, text: 'Random' } },
-        ],
-      },
-      {
-        name: 'Greedy',
-        complexity: 'Low',
-        summary: 'Locally optimal.',
-        strengths: ['Simple'],
-        weaknesses: ['Short-sighted'],
-        concepts: [],
-        phases: [
-          { phase: 'InitialFlips', label: 'Initial Flips', logic: { type: 'Simple' as const, text: 'Pick best' } },
-          { phase: 'ChooseDraw', label: 'Draw', logic: { type: 'Simple' as const, text: 'Pick best' } },
-          { phase: 'DeckDrawAction', label: 'Deck', logic: { type: 'Simple' as const, text: 'Pick best' } },
-          { phase: 'DiscardDrawPlacement', label: 'Discard', logic: { type: 'Simple' as const, text: 'Pick best' } },
-        ],
-      },
-    ],
-    common_concepts: [],
-  }),
-}));
-
 vi.mock('@/hooks/use-document-title', () => ({
   useDocumentTitle: vi.fn(),
 }));
@@ -83,29 +47,6 @@ function renderWithRouter(ui: React.ReactElement, initialEntries = ['/']) {
 describe('Mobile responsiveness regression tests', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  describe('Strategies page', () => {
-    it('uses flex-col on mobile and flex-row on desktop for main layout', () => {
-      const { container } = renderWithRouter(<StrategiesRoute />, ['/rules/strategies']);
-      // The main layout container should stack vertically on mobile
-      const layoutDiv = container.querySelector('.flex.flex-col.lg\\:flex-row');
-      expect(layoutDiv).not.toBeNull();
-    });
-
-    it('mobile nav has correct full-bleed margin classes', () => {
-      const { container } = renderWithRouter(<StrategiesRoute />, ['/rules/strategies']);
-      // Mobile nav should use negative margins matching App container padding
-      const mobileNav = container.querySelector('nav.lg\\:hidden');
-      expect(mobileNav).not.toBeNull();
-      expect(mobileNav!.className).toContain('-mx-4');
-    });
-
-    it('desktop sidebar is hidden on mobile', () => {
-      const { container } = renderWithRouter(<StrategiesRoute />, ['/rules/strategies']);
-      const desktopNav = container.querySelector('nav.hidden.lg\\:block');
-      expect(desktopNav).not.toBeNull();
-    });
   });
 
   describe('Rules page', () => {

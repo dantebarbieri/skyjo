@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Field } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/auth-context';
@@ -30,7 +30,7 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetchAsPlayer(url, init);
   } catch {
-    throw new Error('Could not reach the server. Are you online?');
+    throw new Error('The server cannot be reached. Are you online?');
   }
 }
 
@@ -53,7 +53,7 @@ function nameFromHash(hash: string): string {
 
 /** `/party/:partyId`: everyone who opens the same link lands in the same room. */
 export default function PartyRoute() {
-  useDocumentTitle('Join Game');
+  useDocumentTitle('Join the game');
   const { partyId = '' } = useParams<{ partyId: string }>();
   const { hash, state } = useLocation();
   const rejoin = (state as PartyReturn | null)?.rejoin;
@@ -137,49 +137,41 @@ export default function PartyRoute() {
   }, [accountKnown, partyId]);
 
   return (
-    <div className="max-w-md mx-auto space-y-6">
-      <h1 className="text-4xl text-center">Join Game</h1>
+    <div className="mx-auto max-w-lg space-y-5">
+      <h1 className="text-4xl sm:text-5xl">Join the game</h1>
 
-      {step === 'joining' && (
-        <p className="text-center text-muted-foreground" role="status">Joining the game…</p>
-      )}
+      {step === 'joining' && <p role="status">Joining the game…</p>}
 
       {step === 'name' && (
-        <Card>
-          <CardContent>
-            <form
-              className="space-y-4"
-              onSubmit={e => {
-                e.preventDefault();
-                void join();
-              }}
-            >
-              <div>
-                <label htmlFor="party-name" className="mb-1.5 block font-semibold">Your name</label>
-                <Input
-                  id="party-name"
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  maxLength={MAX_PLAYER_NAME_LENGTH}
-                  autoFocus
-                />
-              </div>
-              <Button type="submit" className="w-full" disabled={!name.trim()}>Join</Button>
-            </form>
-          </CardContent>
-        </Card>
+        <form
+          className="space-y-4 rounded-lg border bg-card p-4 sm:p-6"
+          onSubmit={e => {
+            e.preventDefault();
+            void join();
+          }}
+        >
+          <Field label="Your name" hint="The others see it.">{(control) => (
+            <Input
+              {...control}
+              value={name}
+              onChange={e => setName(e.target.value)}
+              maxLength={MAX_PLAYER_NAME_LENGTH}
+              autoComplete="nickname"
+              autoFocus
+            />
+          )}</Field>
+          <Button type="submit" size="lg" className="w-full" disabled={!name.trim()}>Join</Button>
+        </form>
       )}
 
       {step === 'error' && (
-        <div className="space-y-4">
+        <>
           <Notice kind="problem">{error}</Notice>
-          <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => void join()}>Try again</Button>
-            <Button variant="outline" className="flex-1" asChild>
-              <a href={ALL_GAMES_URL}>All games</a>
-            </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="lg" variant="outline" asChild><a href={ALL_GAMES_URL}>All games</a></Button>
+            <Button size="lg" onClick={() => void join()}>Try again</Button>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

@@ -2,15 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Wifi, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Field } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
-import { Card, CardContent } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
+import { Invite } from '@/components/invite';
+import { JoinOrCreate, OnlineMessage } from '@/components/online/join';
+import { Lobby } from '@/components/online/lobby';
 import { RoundScorecard } from '@/components/round-scorecard';
-import { SeatName } from '@/components/seat-name';
 import { ShareReplay } from '@/components/share-replay';
 import { GameBar, LeaveGame } from '@/components/table/game-bar';
 import { GameTable } from '@/components/table/game-table';
@@ -19,7 +15,7 @@ import { viewOfGame } from '@/components/table/view';
 import { GameErrorBoundary } from '@/components/game-error-boundary';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
-import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
+import { ACCOUNT_SESSION, useSharedAccount } from '@/lib/shared-accounts';
 import {
   fetchAsPlayer,
   forgetOnlineSession,
@@ -28,32 +24,26 @@ import {
   partyForRoom,
   rememberPlayerName,
   responseError,
-  ROOM_CODE_LENGTH,
-  roomCodeIn,
   roomHeaders,
   setCurrentRoom,
   storeOnlineSession,
   type PartyReturn,
 } from '@/lib/online-session';
-import { FindMatch } from '@/components/find-match';
-import {
-  useOnlineGame,
-  type RoomLobbyState,
-  type ConnectionStatus,
-} from '@/hooks/use-online-game';
+import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useOnlineGame } from '@/hooks/use-online-game';
 import type { RoundRecord } from '@/hooks/use-interactive-game';
 import type { InteractiveGameState, PartySeat } from '@/types';
 import { useGameScreen } from '@/lib/game-screen';
-import { API, BASE, roomPath } from '@/lib/paths';
+import { API, roomPath } from '@/lib/paths';
 
 // --- API helpers ---
 
 /** With a shared-account bearer the server binds the seat to the account and mints no session token. */
-async function createRoom(playerName: string, numPlayers: number, rules: string, bearer: string | null = null) {
+async function createRoom(playerName: string, numPlayers: number, bearer: string | null = null) {
   const res = await fetchAsPlayer(`${API}/rooms`, {
     method: 'POST',
     headers: roomHeaders(bearer),
-    body: JSON.stringify({ player_name: playerName, num_players: numPlayers, rules }),
+    body: JSON.stringify({ player_name: playerName, num_players: numPlayers, rules: 'Standard' }),
   });
   if (!res.ok) throw await responseError(res);
   return res.json() as Promise<{ room_code: string; session_token: string | null; player_index: number }>;
@@ -67,6 +57,14 @@ async function joinRoom(code: string, playerName: string, bearer: string | null 
   });
   if (!res.ok) throw await responseError(res);
   return res.json() as Promise<{ session_token: string | null; player_index: number }>;
+}
+
+const OFFLINE = 'The server cannot be reached. Are you online?';
+
+/** `fetch` throws a `TypeError` without a connection. The server's own words are for the player. */
+function formProblem(e: unknown): string {
+  if (e instanceof TypeError || !(e instanceof Error)) return OFFLINE;
+  return e.message === 'Room is full' ? 'This room is full. Ask the host to add a seat, then try again.' : e.message;
 }
 
 // --- Main Route ---
@@ -86,6 +84,7 @@ const ACCOUNT_WAIT_MS = 2000;
  * exactly that address among the open pages, so a room stays on it.
  */
 export default function PlayOnlineRoute() {
+  useDocumentTitle('Play online');
   const { roomCode: urlRoomCode } = useParams<{ roomCode?: string }>();
   const navigate = useNavigate();
   const { backendAvailable } = useAuth();
@@ -179,9 +178,7 @@ export default function PlayOnlineRoute() {
       return null;
     };
     look()
-      .catch((e: unknown) => (e instanceof TypeError || !(e instanceof Error)
-        ? 'Could not reach the server. Are you online?'
-        : e.message))
+      .catch(formProblem)
       .then(error => {
         if (canceled) return;
         setFormError(error);
@@ -190,14 +187,14 @@ export default function PlayOnlineRoute() {
     return () => { canceled = true; };
   }, [urlRoomCode, seated, accountKnown, sharedName, accountBearer, takeSeat]);
 
-  const handleCreate = useCallback(async (playerName: string, numPlayers: number, rules: string) => {
+  const handleCreate = useCallback(async (playerName: string, numPlayers: number) => {
     setFormError(null);
     try {
-      const result = await createRoom(playerName, numPlayers, rules, await accountBearer());
+      const result = await createRoom(playerName, numPlayers, await accountBearer());
       rememberPlayerName(playerName);
       takeSeat(result.room_code, result);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'Failed to create room');
+      setFormError(formProblem(e));
     }
   }, [accountBearer, takeSeat]);
 
@@ -208,7 +205,7 @@ export default function PlayOnlineRoute() {
       rememberPlayerName(playerName);
       takeSeat(code, result);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'Failed to join room');
+      setFormError(formProblem(e));
     }
   }, [accountBearer, takeSeat]);
 
@@ -223,92 +220,57 @@ export default function PlayOnlineRoute() {
     backToOnlinePlay();
   }, [game, roomCode, backToOnlinePlay]);
 
-  // Kicked
+  const back = (leave: () => void) => <Button size="lg" onClick={leave}>Play with friends</Button>;
   if (game.kicked) {
     return (
-      <div className="max-w-md mx-auto space-y-4 text-center">
-        <h1 className="text-4xl">Kicked from Room</h1>
-        <p className="text-muted-foreground">{game.lastError || 'You were removed from the room by the host.'}</p>
-        <Button onClick={handleLeave}>Back to Online Play</Button>
-      </div>
+      <OnlineMessage title="You are out of this room" actions={back(handleLeave)}>
+        <p>{game.lastError || 'The host removed you from the room.'}</p>
+      </OnlineMessage>
     );
   }
 
   if (game.signInNeeded) {
     return (
-      <div className="max-w-md mx-auto space-y-4 text-center">
-        <h1 className="text-4xl">Sign In to Continue</h1>
-        <p className="text-muted-foreground">
-          Your seat in room {roomCode} belongs to an account. Sign in to go back to it.
-        </p>
-        <div className="flex gap-2 justify-center">
-          <Button asChild><a href={shared.loginUrl()}>Sign in</a></Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              leaveCurrentRoom();
-              backToOnlinePlay();
-            }}
-          >
-            Back to Online Play
-          </Button>
-        </div>
-      </div>
+      <OnlineMessage
+        title="Sign in to go on"
+        actions={
+          <>
+            <Button size="lg" variant="outline" onClick={() => { leaveCurrentRoom(); backToOnlinePlay(); }}>Play something else</Button>
+            <Button size="lg" asChild><a href={shared.loginUrl()}>Sign in</a></Button>
+          </>
+        }
+      >
+        <p>Your seat in room {roomCode} belongs to an account. Sign in to go back to it.</p>
+      </OnlineMessage>
     );
   }
 
   if (seatLost) return null;
 
-  // Session expired (e.g. after server restart)
   if (game.sessionExpired) {
     return (
-      <div className="max-w-md mx-auto space-y-4 text-center">
-        <h1 className="text-4xl">Session Expired</h1>
-        <p className="text-muted-foreground">
-          Your session is no longer valid. This can happen after a server restart.
-        </p>
-        <p className="text-muted-foreground text-sm">Please create or join a new room to continue playing.</p>
-        <Button onClick={handleLeave}>Back to Online Play</Button>
-      </div>
+      <OnlineMessage title="Your seat is gone" actions={back(handleLeave)}>
+        <p>The game is over, or you were away for too long. You can start or join another one.</p>
+      </OnlineMessage>
     );
   }
 
-  // Not connected to a room yet — show create/join
   if (!backendAvailable) {
     return (
-      <div className="max-w-md mx-auto space-y-6">
-        <h1 className="text-4xl text-center">Online Play</h1>
-        <div className="text-center py-8 text-muted-foreground">
-          <p className="text-lg font-medium mb-2">Server unavailable</p>
-          <p>Online play requires a connection to the game server.</p>
-          <p className="mt-3">
-            <Link to="/play" className="underline">Play locally</Link> for offline mode.
-          </p>
-        </div>
-      </div>
+      <OnlineMessage title="No connection" actions={<Button size="lg" asChild><Link to="/play/local">Play on this device</Link></Button>}>
+        <p>The game server cannot be reached, so you cannot play online right now. Games on this device still work.</p>
+      </OnlineMessage>
     );
   }
 
   if (!roomCode) {
-    if (urlRoomCode && shared.enabled && !looked) {
-      return <p className="text-center text-muted-foreground" role="status">Opening the game…</p>;
-    }
-    return (
-      <JoinOrCreate
-        key={urlRoomCode}
-        initialRoomCode={urlRoomCode || ''}
-        onCreate={handleCreate}
-        onJoin={handleJoin}
-        error={formError}
-      />
-    );
+    if (urlRoomCode && shared.enabled && !looked) return <p role="status">Opening the game…</p>;
+    return <JoinOrCreate key={urlRoomCode} invitedTo={urlRoomCode} onCreate={handleCreate} onJoin={handleJoin} error={formError} />;
   }
 
   if (game.gameState) {
     return (
-      <GameErrorBoundary
-        fallbackMessage="An error occurred while rendering the game. Check the browser console for details."
-      >
+      <GameErrorBoundary>
         <OnlineGame game={game} state={game.gameState} roomCode={roomCode} playerIndex={playerIndex!} onLeave={handleLeave} />
       </GameErrorBoundary>
     );
@@ -317,17 +279,10 @@ export default function PlayOnlineRoute() {
   return (
     <div className="space-y-4">
       {!game.roomState && <h1 className="sr-only">Online game</h1>}
-      <ConnectionIndicator
-        status={game.connectionStatus}
-        roomCode={roomCode}
-        reconnectAttempt={game.reconnectAttempt}
-        maxReconnectAttempts={game.maxReconnectAttempts}
-        retryConnect={game.retryConnect}
-        onLeave={handleLeave}
-      />
+      <ConnectionTrouble game={game} onLeave={handleLeave} />
 
       {game.updating && (
-        <Notice>Updating… your move will go through in a moment.</Notice>
+        <Notice>The server is being updated. This takes a moment.</Notice>
       )}
 
       {game.lastError && (
@@ -337,7 +292,7 @@ export default function PlayOnlineRoute() {
       {game.roomState && (
         <Lobby
           state={game.roomState}
-          playerIndex={playerIndex!}
+          you={playerIndex!}
           onConfigureSlot={game.configureSlot}
           onSetNumPlayers={game.setNumPlayers}
           onSetRules={game.setRules}
@@ -354,606 +309,22 @@ export default function PlayOnlineRoute() {
   );
 }
 
-// --- Join or Create ---
-
-function JoinOrCreate({
-  initialRoomCode,
-  onCreate,
-  onJoin,
-  error,
-}: {
-  initialRoomCode: string;
-  onCreate: (name: string, numPlayers: number, rules: string) => void;
-  onJoin: (code: string, name: string) => void;
-  error: string | null;
-}) {
-  const [mode, setMode] = useState<'choose' | 'create' | 'join'>(initialRoomCode ? 'join' : 'choose');
-  const { user, isAuthenticated } = useAuth();
-  const shared = useSharedAccount();
-  const [name, setName] = useState(() => sessionStorage.getItem('skyjo-online-name') || '');
-  const [numPlayers, setNumPlayers] = useState(2);
-  const [rules, setRules] = useState('Standard');
-  const [joinCode, setJoinCode] = useState(initialRoomCode);
-
-  // For authenticated users: use display_name as default if input is empty
-  const effectiveName = name.trim()
-    || (shared.account ? shared.account.name : '')
-    || (isAuthenticated && user ? user.display_name : '');
-  const canSubmit = effectiveName.length > 0;
-
-  return (
-    <div className="max-w-md mx-auto space-y-6">
-      <h1 className="text-4xl text-center">Online Play</h1>
-
-      {error && (
-        <Notice kind="problem">{error}</Notice>
-      )}
-
-      {shared.enabled && (
-        <div className="text-sm text-center text-muted-foreground">
-          {shared.account ? (
-            <>Playing as <span className="font-medium text-foreground">{shared.account.name}</span></>
-          ) : shared.signedOut ? (
-            <>
-              {initialRoomCode
-                ? 'You can join with just a name. If your account already has a seat here, '
-                : 'You can play with just a name. To keep your games and stats, '}
-              <a href={shared.loginUrl()} className="underline">sign in</a>.
-            </>
-          ) : shared.settled ? (
-            <>Accounts is unavailable right now. You can still play with just a name.</>
-          ) : (
-            <>Connecting account…</>
-          )}
+/** Only while something is wrong with it. Nobody needs to know that a connection works. */
+function ConnectionTrouble({ game, onLeave }: { game: ReturnType<typeof useOnlineGame>; onLeave: () => void }) {
+  const { connectionStatus: status, reconnectAttempt: attempt, maxReconnectAttempts: most } = game;
+  if (status === 'connected') return null;
+  if (status === 'disconnected' && attempt >= most) {
+    return (
+      <Notice kind="problem">
+        <p>The server cannot be reached.</p>
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={onLeave}>Leave the room</Button>
+          <Button onClick={game.retryConnect}>Try again</Button>
         </div>
-      )}
-
-      {mode === 'choose' && accountsClient && shared.account && <FindMatch />}
-
-      {mode === 'choose' && (
-        <div className="space-y-3">
-          <Button onClick={() => setMode('create')} className="w-full" size="lg">
-            Create Room
-          </Button>
-          <Button onClick={() => setMode('join')} variant="outline" className="w-full" size="lg">
-            Join Room
-          </Button>
-        </div>
-      )}
-
-      {mode === 'create' && (
-        <Card>
-          <CardContent className="space-y-4">
-            <h2 className="text-3xl">Create Room</h2>
-            <Field label="Your Display Name" hint="This is your player name, visible to everyone in the room.">{control => (
-              <Input
-                {...control}
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder={isAuthenticated && user ? user.display_name : 'Your Name'}
-                maxLength={20}
-              />
-            )}</Field>
-            <Field label="Number of Players" hint="You can change this in the lobby and fill empty slots with bots.">{control => (
-              <Select value={numPlayers.toString()} onValueChange={v => setNumPlayers(parseInt(v))}>
-                <SelectTrigger className="w-full" {...control}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[2, 3, 4, 5, 6, 7, 8].map(n => (
-                    <SelectItem key={n} value={n.toString()}>{n} players</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}</Field>
-            <Field label="Rules">{control => (
-              <Select value={rules} onValueChange={setRules}>
-                <SelectTrigger className="w-full" {...control}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Standard">Standard</SelectItem>
-                </SelectContent>
-              </Select>
-            )}</Field>
-            <div className="flex gap-2">
-              <Button onClick={() => setMode('choose')} variant="outline">Back</Button>
-              <Button
-                onClick={() => onCreate(effectiveName, numPlayers, rules)}
-                className="flex-1"
-                disabled={!canSubmit}
-              >
-                Create
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {mode === 'join' && (
-        <Card>
-          <CardContent className="space-y-4">
-            <h2 className="text-3xl">Join Room</h2>
-            <Field label="Your Display Name">{control => (
-              <Input
-                {...control}
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder={isAuthenticated && user ? user.display_name : 'Your Name'}
-                maxLength={20}
-              />
-            )}</Field>
-            <Field label="Room Code" hint="6 letters and numbers. You can also paste the link.">{control => (
-              <Input
-                {...control}
-                className="h-13 font-mono text-2xl font-bold tracking-[0.2em] uppercase placeholder:font-normal"
-                value={joinCode}
-                onChange={e => setJoinCode(roomCodeIn(e.target.value))}
-                autoCapitalize="characters"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-              />
-            )}</Field>
-            <div className="flex gap-2">
-              <Button onClick={() => setMode('choose')} variant="outline">Back</Button>
-              <Button
-                onClick={() => onJoin(joinCode, effectiveName)}
-                className="flex-1"
-                disabled={!canSubmit || joinCode.length < ROOM_CODE_LENGTH}
-              >
-                Join
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <p className="text-center text-sm text-muted-foreground">
-        Online play requires an internet connection.{' '}
-        <Link to="/play" className="underline">Play locally</Link> for offline mode.
-      </p>
-    </div>
-  );
-}
-
-// --- Room Timer ---
-
-function RoomTimer({ initialSecs }: { initialSecs: number }) {
-  const [secs, setSecs] = useState(initialSecs);
-
-  useEffect(() => {
-    setSecs(initialSecs);
-  }, [initialSecs]);
-
-  const isActive = secs > 0;
-  useEffect(() => {
-    if (!isActive) return;
-    const id = setInterval(() => setSecs(s => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(id);
-  }, [isActive]);
-
-  const mins = Math.floor(secs / 60);
-  const seconds = secs % 60;
-  const isLow = secs < 5 * 60;
-
-  return (
-    <p className={cn(
-      'text-xs mt-1',
-      isLow ? 'text-destructive' : 'text-muted-foreground',
-    )}>
-      Room expires in {mins}:{seconds.toString().padStart(2, '0')}
-    </p>
-  );
-}
-
-// --- Connection Indicator ---
-
-function ConnectionIndicator({
-  status,
-  roomCode,
-  reconnectAttempt,
-  maxReconnectAttempts,
-  retryConnect,
-  onLeave,
-}: {
-  status: ConnectionStatus;
-  roomCode: string;
-  reconnectAttempt: number;
-  maxReconnectAttempts: number;
-  retryConnect: () => void;
-  onLeave: () => void;
-}) {
-  const isReconnecting = (status === 'connecting' || status === 'disconnected') && reconnectAttempt > 0 && reconnectAttempt <= maxReconnectAttempts;
-  const failedAllRetries = status === 'disconnected' && reconnectAttempt === maxReconnectAttempts;
-
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div className={cn(
-          'w-2 h-2 rounded-full',
-          status === 'connected' && 'bg-low',
-          status === 'connecting' && 'bg-mid animate-pulse',
-          status === 'disconnected' && 'bg-high',
-        )} />
-        <span className="text-muted-foreground">
-          {status === 'connected' && 'Connected'}
-          {isReconnecting && `Reconnecting… (attempt ${reconnectAttempt}/${maxReconnectAttempts})`}
-          {failedAllRetries && 'Connection failed'}
-          {status === 'disconnected' && reconnectAttempt === 0 && 'Disconnected'}
-          {status === 'connecting' && reconnectAttempt === 0 && 'Connecting…'}
-        </span>
-        <Badge variant="outline" className="font-mono ml-auto">
-          {roomCode}
-        </Badge>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigator.clipboard.writeText(roomCode)}
-        >
-          Copy Code
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigator.clipboard.writeText(`${window.location.origin}${BASE}${roomPath(roomCode)}`)}
-        >
-          Copy Link
-        </Button>
-      </div>
-      {(isReconnecting || failedAllRetries) && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground pl-4">
-          {failedAllRetries && (
-            <Button variant="outline" size="sm" className="text-sm" onClick={retryConnect}>
-              Retry
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" className="text-sm" onClick={onLeave}>
-            Leave Game
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// --- Lobby ---
-
-const TURN_TIMER_OPTIONS: { value: string; label: string }[] = [
-  { value: '30', label: '30s' },
-  { value: '60', label: '60s' },
-  { value: '90', label: '90s' },
-  { value: '120', label: '120s' },
-  { value: 'unlimited', label: 'Unlimited' },
-];
-
-function Lobby({
-  state,
-  playerIndex,
-  onConfigureSlot,
-  onSetNumPlayers,
-  onSetRules,
-  onSetTurnTimer,
-  onKickPlayer,
-  onBanPlayer,
-  onPromoteHost,
-  onStartGame,
-  onSetReady,
-  onLeave,
-}: {
-  state: RoomLobbyState;
-  playerIndex: number;
-  onConfigureSlot: (slot: number, playerType: string) => void;
-  onSetNumPlayers: (n: number) => void;
-  onSetRules: (rules: string) => void;
-  onSetTurnTimer: (secs: number | null) => void;
-  onKickPlayer: (slot: number) => void;
-  onBanPlayer: (slot: number) => void;
-  onPromoteHost: (slot: number) => void;
-  onStartGame: () => void;
-  onSetReady: (ready: boolean) => void;
-  onLeave: () => void;
-}) {
-  const matchmade = state.matchmaking != null;
-  // A matchmade room has no host: it starts on its own once everyone connects.
-  const isCreator = !matchmade && playerIndex === state.creator;
-  const hasEmptySlots = state.players.some(p => p.player_type.kind === 'Empty');
-  const hasDisconnectedHuman = state.players.some(
-    p => p.player_type.kind === 'Human' && !p.connected
-  );
-  const notAllReady = state.players.some(p => p.player_type.kind !== 'Empty' && !p.ready);
-  const cantStart = hasEmptySlots || hasDisconnectedHuman || notAllReady;
-  const [banConfirmSlot, setBanConfirmSlot] = useState<number | null>(null);
-
-  return (
-    <Card>
-      <CardContent className="space-y-4">
-        <div className="text-center">
-          <h1 className="text-3xl">Room {state.room_code}</h1>
-          <p className="text-sm text-muted-foreground">
-            {state.rules} rules
-          </p>
-          {state.matchmaking && (
-            <p className="text-sm">
-              {state.matchmaking.rated ? 'Rated' : 'Casual'} match ·{' '}
-              {state.matchmaking.starting
-                ? 'starting…'
-                : `starts when everyone has joined (${state.matchmaking.join_secs_remaining}s left)`}
-            </p>
-          )}
-          {!matchmade && state.idle_timeout_secs != null && (
-            <RoomTimer initialSecs={state.idle_timeout_secs} />
-          )}
-        </div>
-
-        {/* Room config (creator only) */}
-        {isCreator && (
-          <div className="flex items-center gap-4 justify-center flex-wrap">
-            <div className="flex max-w-full flex-wrap items-center gap-2">
-              <label className="text-sm font-medium">Players:</label>
-              <Select
-                value={state.num_players.toString()}
-                onValueChange={v => onSetNumPlayers(parseInt(v))}
-              >
-                <SelectTrigger className="w-20" aria-label="Number of players">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {[2, 3, 4, 5, 6, 7, 8].map(n => (
-                    <SelectItem key={n} value={n.toString()}>{n}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex max-w-full flex-wrap items-center gap-2">
-              <label className="text-sm font-medium">Rules:</label>
-              <Select
-                value={state.rules}
-                onValueChange={onSetRules}
-              >
-                <SelectTrigger className="w-32" aria-label="Rules">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {state.available_rules.map(r => (
-                    <SelectItem key={r} value={r}>{r}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex max-w-full flex-wrap items-center gap-2">
-              <label className="text-sm font-medium">Turn Timer:</label>
-              <Select
-                value={state.turn_timer_secs?.toString() ?? 'unlimited'}
-                onValueChange={v => onSetTurnTimer(v === 'unlimited' ? null : parseInt(v))}
-              >
-                <SelectTrigger className="w-32" aria-label="Turn timer">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TURN_TIMER_OPTIONS.map(opt => (
-                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        )}
-
-        {/* Show turn timer info for non-creators */}
-        {!isCreator && (
-          <p className="text-xs text-muted-foreground text-center">
-            Turn timer: {state.turn_timer_secs ? `${state.turn_timer_secs}s` : 'Unlimited'}
-          </p>
-        )}
-
-        <div className="space-y-2">
-          <h2 className="font-sans font-semibold">Players</h2>
-          {state.players.map((player, i) => (
-            <div
-              key={i}
-              className={cn(
-                'flex flex-wrap items-center gap-2 rounded-md border px-3 py-2',
-                i === playerIndex && 'border-primary bg-primary/5',
-              )}
-            >
-              <div className={cn(
-                'w-2 h-2 rounded-full shrink-0',
-                player.player_type.kind === 'Bot' ? 'bg-zero' :
-                player.player_type.kind === 'Empty' ? 'bg-input' :
-                !player.connected ? 'bg-high' :
-                player.ready ? 'bg-low' : 'bg-negative',
-              )} title={
-                player.player_type.kind === 'Bot' ? 'Bot' :
-                player.player_type.kind === 'Empty' ? 'Empty slot' :
-                !player.connected ? 'Disconnected' :
-                player.ready ? 'Ready' : 'Not ready'
-              } />
-
-              <span className="flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-1">
-                {player.player_type.kind === 'Empty' ? (
-                  <span className="text-muted-foreground italic">Waiting for player...</span>
-                ) : (
-                  <>
-                    {state.last_winners.includes(i) && (
-                      <span className="text-foreground" title="Winner of last game">👑</span>
-                    )}
-                    {player.player_type.kind === 'Bot' ? (
-                      <SeatName
-                        name={player.name}
-                        bot={player.player_type}
-                        live
-                        generation={state.genetic_generation}
-                      />
-                    ) : (
-                      <span>{player.name}</span>
-                    )}
-                    {!matchmade && i === state.creator && (
-                      <Badge className="bg-mid text-on-mid text-xs py-0 px-1">host</Badge>
-                    )}
-                    {i === playerIndex && (
-                      <Badge variant="outline" className="text-xs py-0 px-1">you</Badge>
-                    )}
-                    {player.disconnect_secs != null ? (
-                      <span className="text-sm text-destructive">
-                        offline, {Math.max(0, 60 - player.disconnect_secs)}s left
-                      </span>
-                    ) : !matchmade && player.player_type.kind === 'Human' && i !== state.creator && (
-                      <span className="text-sm text-muted-foreground">{player.ready ? 'ready' : 'not ready'}</span>
-                    )}
-                  </>
-                )}
-              </span>
-
-              {/* Bot/empty slot configuration (creator only, not for self or other humans) */}
-              {isCreator && i !== playerIndex && player.player_type.kind !== 'Human' && (
-                <Select
-                  value={
-                    player.player_type.kind === 'Bot'
-                      ? `Bot:${player.player_type.strategy}`
-                      : 'Empty'
-                  }
-                  onValueChange={v => onConfigureSlot(i, v)}
-                >
-                  <SelectTrigger className="w-36 shrink-0" aria-label={`Player type for ${player.name || `seat ${i + 1}`}`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Empty">Empty</SelectItem>
-                    {state.available_strategies.map(s => (
-                      <SelectItem key={s} value={`Bot:${s}`}>
-                        Bot: {s}{s === 'Genetic' && state.genetic_generation > 0 ? ` (Gen ${state.genetic_generation})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-
-              {/* Host actions for other humans */}
-              {isCreator && i !== playerIndex && player.player_type.kind === 'Human' && (
-                <div className="flex flex-wrap gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="px-2 text-sm"
-                    onClick={() => onPromoteHost(i)}
-                    title="Make this player the host"
-                  >
-                    Promote
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="px-2 text-sm text-destructive hover:text-destructive"
-                    onClick={() => onKickPlayer(i)}
-                  >
-                    Kick
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="px-2 text-sm text-destructive hover:text-destructive"
-                    onClick={() => setBanConfirmSlot(i)}
-                  >
-                    Ban
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* Ready toggle for non-host human players */}
-        {!matchmade && !isCreator && state.players[playerIndex]?.player_type.kind === 'Human' && (
-          <div className="flex justify-center">
-            <Button
-              variant={state.players[playerIndex].ready ? 'default' : 'outline'}
-              className={cn(
-                'w-full',
-                state.players[playerIndex].ready && 'bg-low text-on-low hover:bg-low',
-              )}
-              onClick={() => onSetReady(!state.players[playerIndex].ready)}
-            >
-              {state.players[playerIndex].ready ? '✓ Ready' : 'Ready Up'}
-            </Button>
-          </div>
-        )}
-
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={onLeave}>Leave</Button>
-          {isCreator && (
-            <Button
-              className="flex-1"
-              onClick={onStartGame}
-              disabled={cantStart}
-              title={
-                hasEmptySlots ? 'Fill empty slots with bots or wait for players' :
-                hasDisconnectedHuman ? 'A player is disconnected — wait for them or kick/replace' :
-                notAllReady ? 'Waiting for all players to ready up' :
-                undefined
-              }
-            >
-              {hasEmptySlots ? 'Fill all slots to start' :
-               hasDisconnectedHuman ? 'Waiting for players to connect' :
-               notAllReady ? 'Waiting for players to ready up' :
-               'Start Game'}
-            </Button>
-          )}
-          {!isCreator && (
-            <p className="flex-1 text-center text-sm text-muted-foreground self-center">
-              {matchmade ? 'Waiting for matched players to connect...' : 'Waiting for host to start...'}
-            </p>
-          )}
-        </div>
-
-        {isCreator && hasEmptySlots && (
-          <p className="text-xs text-muted-foreground text-center">
-            Tip: Use the dropdowns to fill empty slots with bots, or reduce the player count above.
-          </p>
-        )}
-      </CardContent>
-
-      {/* Ban confirmation dialog */}
-      <Dialog open={banConfirmSlot !== null} onOpenChange={open => { if (!open) setBanConfirmSlot(null); }}>
-        <DialogContent>
-          {banConfirmSlot !== null && (() => {
-            const target = state.players[banConfirmSlot];
-            const sharesIp = target?.shares_ip_with_host === true;
-            return (
-              <>
-                <DialogHeader>
-                  <DialogTitle>Ban player?</DialogTitle>
-                  <DialogDescription>
-                    <strong>{target?.name}</strong> will be removed and won't be able to rejoin this room.
-                  </DialogDescription>
-                </DialogHeader>
-                {sharesIp ? (
-                  <Notice kind="problem">
-                    This player is on the same network as you. Banning them would also ban you from your own room.
-                  </Notice>
-                ) : (
-                  <p className="text-sm text-last">
-                    IP bans affect all users sharing the same network (e.g., same household or office Wi-Fi). Use this only for genuinely disruptive players.
-                  </p>
-                )}
-                <div className="flex gap-2 justify-end">
-                  <Button variant="outline" onClick={() => setBanConfirmSlot(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={sharesIp}
-                    onClick={() => {
-                      onBanPlayer(banConfirmSlot);
-                      setBanConfirmSlot(null);
-                    }}
-                  >
-                    Ban Player
-                  </Button>
-                </div>
-              </>
-            );
-          })()}
-        </DialogContent>
-      </Dialog>
-    </Card>
-  );
+      </Notice>
+    );
+  }
+  return <Notice>{attempt > 0 ? 'The connection was lost. Connecting again…' : 'Connecting…'}</Notice>;
 }
 
 // --- Online Game Board ---
@@ -1067,10 +438,7 @@ function OnlineGame({ game, state, roomCode, playerIndex, onLeave }: {
         scores={<RoundScorecard roundHistory={history} playerNames={view.names} seatBots={view.bots} live currentCumulativeScores={over ? action_needed.final_scores : state.cumulative_scores} />}
       >
         <p>Room <b className="font-mono text-lg">{roomCode}</b></p>
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={() => navigator.clipboard.writeText(roomCode)}>Copy code</Button>
-          <Button variant="outline" onClick={() => navigator.clipboard.writeText(`${window.location.origin}${BASE}${roomPath(roomCode)}`)}>Copy link</Button>
-        </div>
+        <Invite roomCode={roomCode} />
         {!over && leave}
       </GameBar>
 

@@ -20,12 +20,11 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 - **PWA support** — install as an app, works offline
 
 ### Simulate
-- **Batch simulation** — run up to millions of games and view aggregate statistics (win rates, score distributions, average rounds)
+- **Bots against bots** — let them play up to 10,000 games and see who wins
 - **11 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, and Genetic (neural network)
 - **Extensible rules** — the engine supports alternate rule sets (currently Standard rules; the architecture allows adding variants like "Aunt Janet Rules")
 - **Game replay** — step through any game turn-by-turn with an animated board
 - **Shared replays** — turn a finished online game into a link anyone can open, with nobody's name but yours
-- **Live visualization** — watch games play out in real time with adjustable speed
 - **Deterministic** — every simulation is seeded and fully reproducible
 
 ### Train
@@ -198,8 +197,8 @@ the room's disconnect-to-bot timeout and record no forfeits.
 The `@danteb/accounts-*` packages aren't on npm, so `frontend/vendor/` holds
 tarballs packed from a pinned game-accounts commit, installed through `file:`
 dependencies. CI and Docker need no access to that repo for the frontend. To
-update them, change the rev in `skyjo-server/Cargo.toml`, `skyjo-calibrate/Cargo.toml`
-and `scripts/vendor-accounts-packages.mjs`, then run
+update them, change the commit in `scripts/vendor-accounts-packages.mjs` (the
+crates have their own in `Cargo.toml`), then run
 `node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
 
 **Bot accounts.** [`bots.json`](bots.json) lists the 11 room strategies with a

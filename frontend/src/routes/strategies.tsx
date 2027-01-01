@@ -1,20 +1,19 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { ArrowLeft, Minus, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
   Collapsible,
   CollapsibleTrigger,
   CollapsibleContent,
 } from '@/components/ui/collapsible';
-import { Separator } from '@/components/ui/separator';
+import { More } from '@/components/ui/more';
 import { cn } from '@/lib/utils';
+import { botDescription } from '@/lib/bot-names';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { getStrategyDescriptions } from '@/hooks/use-wasm';
 import { useWasmContext } from '@/contexts/wasm-context';
-import { NeuralNetworkViz } from '@/components/neural-network-viz';
 import type {
-  StrategyDescriptionsData,
   StrategyDescription,
   DecisionLogic,
   DecisionNode,
@@ -22,12 +21,19 @@ import type {
   CommonConcept,
 } from '@/types';
 
-const COMPLEXITY_COLORS: Record<string, string> = {
-  Trivial: 'bg-muted text-muted-foreground',
-  Low: 'bg-good-soft text-good',
-  Medium:
-    'bg-win-soft text-foreground',
-  High: 'bg-destructive/5 text-destructive',
+/** Each bot for people who never heard of a strategy. What it exactly does comes from the engine, further down. */
+const PLAIN: Record<string, { how: string; good: string; bad: string }> = {
+  Random: { how: 'Plays without thinking. Every choice is pure luck.', good: 'Nobody can guess its next move.', bad: 'Keeps a 12 as happily as a -2.' },
+  Greedy: { how: 'Takes a card when it is lower than one of its own, and leaves it when not.', good: 'Never makes its own cards worse.', bad: 'Does not look at anyone else, and seldom plans for three of a kind.' },
+  Gambler: { how: 'Always draws from the deck and hopes for the best.', good: 'Can have a very lucky round.', bad: 'Can have a very unlucky one, too.' },
+  Rusher: { how: 'Turns its cards over as fast as it can to end the round early.', good: 'Catches slow players with high cards.', bad: 'Often goes out without the lowest score, and then counts double.' },
+  Defensive: { how: 'Improves its own cards, but never gives the next player a card they can use.', good: 'Annoying to sit behind.', bad: 'Sometimes keeps a card only so that you do not get it.' },
+  Clearer: { how: 'Collects three of a kind, even with high cards.', good: 'Makes whole columns disappear.', bad: 'Is left with high cards when the third one never comes.' },
+  Mimic: { how: 'Watches who is ahead and copies what they do.', good: 'Learns from good players.', bad: 'Copies bad ones just as well.' },
+  Saboteur: { how: 'Makes sure that you never find a good card on the discard pile.', good: 'Slows down the next player.', bad: 'Pays for it with its own cards.' },
+  Survivor: { how: 'Plays boldly while its total is low, and carefully when it gets close to 100.', good: 'Hard to push out of a long game.', bad: 'Being careful late seldom wins back a bad start.' },
+  Statistician: { how: 'Remembers every card it saw and works out the best move.', good: 'One of the strongest bots.', bad: 'Only thinks about the next move, not about a whole plan.' },
+  Genetic: { how: 'Learned the game by playing against copies of itself, and kept what worked.', good: 'Finds moves that nobody taught it.', bad: 'Nobody can say exactly why it does something.' },
 };
 
 // --- Decision Logic Renderers ---
@@ -51,7 +57,7 @@ function PriorityRuleItem({
     <div className="flex gap-2 items-start">
       <Badge
         variant="outline"
-        className="shrink-0 mt-0.5 size-5 justify-center rounded-full p-0 text-xs font-semibold"
+        className="shrink-0 mt-0.5 size-5 justify-center rounded-full p-0 text-sm font-semibold"
       >
         {index + 1}
       </Badge>
@@ -72,14 +78,14 @@ function PriorityRuleItem({
       <Collapsible>
         <CollapsibleTrigger className="group min-h-11 w-full cursor-pointer text-left">
           <div className="flex items-start gap-1">
-            <div className="flex-1">{content}</div>
-            <span className="text-muted-foreground text-xs shrink-0 mt-1 group-data-[state=open]:rotate-90 transition-transform">
+            <div className="min-w-0 flex-1">{content}</div>
+            <span className="text-muted-foreground text-sm shrink-0 mt-1 group-data-[state=open]:rotate-90 transition-transform">
               ▸
             </span>
           </div>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <p className="text-xs text-muted-foreground mt-1 ml-7">
+          <p className="text-sm text-muted-foreground mt-1 ml-7">
             {rule.detail}
           </p>
         </CollapsibleContent>
@@ -103,15 +109,15 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
     return (
       <div className="flex items-start gap-2">
         <span className="text-primary font-medium text-sm shrink-0">→</span>
-        <div>
+        <div className="min-w-0">
           <span className="text-sm">{node.action}</span>
           {node.detail && (
             <Collapsible>
-              <CollapsibleTrigger className="ml-1 min-h-11 cursor-pointer text-xs text-muted-foreground underline underline-offset-4">
-                [details]
+              <CollapsibleTrigger className="ml-1 min-h-11 min-w-11 cursor-pointer text-sm text-muted-foreground underline underline-offset-4">
+                Why?
               </CollapsibleTrigger>
               <CollapsibleContent>
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="text-sm text-muted-foreground mt-1">
                   {node.detail}
                 </p>
               </CollapsibleContent>
@@ -128,22 +134,22 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
 
   // Condition node
   return (
-    <div className={cn('space-y-1', depth > 0 && 'ml-4 pl-3 border-l-2 border-border')}>
+    <div className={cn('space-y-1', depth > 0 && 'border-l-2 pl-2 sm:ml-4 sm:pl-3 border-border')}>
       <div className="flex items-start gap-2">
-        <Badge variant="outline" className="shrink-0 mt-0.5 text-xs px-1.5 py-0">
-          IF
+        <Badge variant="outline" className="shrink-0 mt-0.5 text-sm px-1.5 py-0">
+          If
         </Badge>
         <span className="text-sm font-medium">{node.test}</span>
       </div>
-      <div className="ml-4 pl-3 border-l-2 border-good space-y-1">
-        <span className="text-xs font-semibold text-good">
-          YES
+      <div className="border-l-2 pl-2 sm:ml-4 sm:pl-3 border-good space-y-1">
+        <span className="text-sm font-semibold text-good">
+          Yes
         </span>
         <DecisionTreeLogic node={node.if_true} depth={depth + 1} />
       </div>
-      <div className="ml-4 pl-3 border-l-2 border-destructive space-y-1">
-        <span className="text-xs font-semibold text-destructive">
-          NO
+      <div className="border-l-2 pl-2 sm:ml-4 sm:pl-3 border-destructive space-y-1">
+        <span className="text-sm font-semibold text-destructive">
+          No
         </span>
         <DecisionTreeLogic node={node.if_false} depth={depth + 1} />
       </div>
@@ -162,326 +168,152 @@ function LogicRenderer({ logic }: { logic: DecisionLogic }) {
   }
 }
 
-// --- Phase Section ---
-
 const PHASE_LABELS: Record<string, string> = {
-  InitialFlips: '🂠 Initial Flips',
-  ChooseDraw: 'Draw Decision',
-  DeckDrawAction: 'After Drawing from Deck',
-  DiscardDrawPlacement: 'After Drawing from Discard',
+  InitialFlips: 'The first two cards',
+  ChooseDraw: 'Which pile to draw from',
+  DeckDrawAction: 'With a card from the deck',
+  DiscardDrawPlacement: 'With a card from the discard pile',
 };
 
-function PhaseSection({
-  phase,
-}: {
-  phase: { phase: string; label: string; logic: DecisionLogic };
-}) {
+function Point({ good = false, children }: { good?: boolean; children: ReactNode }) {
+  const Icon = good ? Plus : Minus;
   return (
-    <div className="space-y-2">
-      <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-        {PHASE_LABELS[phase.phase] ?? phase.label}
-      </h3>
-      <LogicRenderer logic={phase.logic} />
-    </div>
+    <li className="flex gap-2">
+      <Icon className={cn('mt-1 size-5 shrink-0', good ? 'text-good' : 'text-destructive')} role="img" aria-label={good ? 'Good:' : 'Not so good:'} />
+      <span>{children}</span>
+    </li>
   );
 }
 
-// --- Strategy Detail ---
-
-function StrategyDetail({
-  strategy,
-  concepts,
-}: {
-  strategy: StrategyDescription;
-  concepts: CommonConcept[];
-}) {
-  const usedConcepts = useMemo(
-    () =>
-      strategy.concepts
-        .map((ref) => {
-          const concept = concepts.find((c) => c.id === ref.id);
-          return concept ? { ...concept, used_for: ref.used_for } : null;
-        })
-        .filter(Boolean) as (CommonConcept & { used_for: string })[],
-    [strategy.concepts, concepts]
+function StrategyDetail({ strategy, concepts }: { strategy: StrategyDescription; concepts: CommonConcept[] }) {
+  const plain = PLAIN[strategy.name];
+  const used = useMemo(
+    () => strategy.concepts.flatMap(({ id, used_for }) => {
+      const concept = concepts.find((c) => c.id === id);
+      return concept ? [{ ...concept, used_for }] : [];
+    }),
+    [strategy.concepts, concepts],
   );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <div className="flex items-center gap-3 mb-2">
-          <h1 className="text-3xl">{strategy.name}</h1>
-          <Badge className={cn('text-xs', COMPLEXITY_COLORS[strategy.complexity])}>
-            {strategy.complexity}
-          </Badge>
-        </div>
-        <p className="text-muted-foreground">{strategy.summary}</p>
-      </div>
+    <article className="max-w-2xl space-y-4">
+      <h1 className="text-4xl sm:text-5xl">{strategy.name}</h1>
+      <p className="text-lg">{plain?.how ?? strategy.summary}</p>
+      <ul className="space-y-2">
+        {plain ? (
+          <>
+            <Point good>{plain.good}</Point>
+            <Point>{plain.bad}</Point>
+          </>
+        ) : (
+          <>
+            {strategy.strengths.map((text) => <Point key={text} good>{text}</Point>)}
+            {strategy.weaknesses.map((text) => <Point key={text}>{text}</Point>)}
+          </>
+        )}
+      </ul>
 
-      {/* Strengths & Weaknesses */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader className="pb-2 pt-3 px-4">
-            <CardTitle className="font-sans text-lg font-bold text-good">
-              Strengths
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="px-4 pb-3">
-            <ul className="space-y-1">
-              {strategy.strengths.map((s, i) => (
-                <li key={i} className="text-sm flex gap-2">
-                  <span className="text-good shrink-0">+</span>
-                  {s}
+      <More label="Exactly how it decides">
+        {plain && <p>{strategy.summary}</p>}
+        {strategy.phases.map((phase) => (
+          <section key={phase.phase} className="space-y-2">
+            <h2 className="text-2xl">{PHASE_LABELS[phase.phase] ?? phase.label}</h2>
+            <LogicRenderer logic={phase.logic} />
+          </section>
+        ))}
+        {used.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-2xl">Words used here</h2>
+            <ul className="space-y-2">
+              {used.map(({ id, label, used_for }) => (
+                <li key={id}>
+                  <a href={`#concept-${id}`} className="link inline-flex min-h-11 items-center font-semibold">{label}</a>: {used_for}
                 </li>
               ))}
             </ul>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2 pt-3 px-4">
-            <CardTitle className="font-sans text-lg font-bold text-destructive">
-              Weaknesses
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="px-4 pb-3">
-            <ul className="space-y-1">
-              {strategy.weaknesses.map((w, i) => (
-                <li key={i} className="text-sm flex gap-2">
-                  <span className="text-destructive shrink-0">−</span>
-                  {w}
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Decision Phases / Neural Network */}
-      {strategy.name === 'Genetic' ? (
-        <div className="space-y-5">
-          <h2 className="text-lg font-semibold">Neural Network</h2>
-          <NeuralNetworkViz />
-          <Separator />
-          <h2 className="text-lg font-semibold">Decision Logic</h2>
-          {strategy.phases.map((phase) => (
-            <PhaseSection key={phase.phase} phase={phase} />
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-5">
-          <h2 className="text-lg font-semibold">Decision Logic</h2>
-          {strategy.phases.map((phase) => (
-            <PhaseSection key={phase.phase} phase={phase} />
-          ))}
-        </div>
-      )}
-
-      {/* Concepts Used */}
-      {usedConcepts.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Concepts Used</h2>
-          <div className="space-y-2">
-            {usedConcepts.map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center gap-x-2 text-sm">
-                <a
-                  href={`#concept-${c.id}`}
-                  className="inline-flex min-h-11 shrink-0 items-center font-medium text-primary underline underline-offset-4"
-                >
-                  {c.label}
-                </a>
-                <span className="text-muted-foreground">— {c.used_for}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+          </section>
+        )}
+      </More>
+    </article>
   );
 }
 
-// --- Common Concepts Section ---
-
-function CommonConceptsSection({ concepts }: { concepts: CommonConcept[] }) {
+function CommonConcepts({ concepts }: { concepts: CommonConcept[] }) {
+  // A link to one of them opens the list first.
+  const { hash } = useLocation();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = hash ? box.current?.querySelector(`[id="${CSS.escape(hash.slice(1))}"]`) : null;
+    const details = target?.closest('details');
+    if (!details) return;
+    details.open = true;
+    target!.scrollIntoView();
+  }, [hash]);
   return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-semibold" id="common-concepts">
-        Common Concepts
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        Shared techniques used by multiple strategies.
-      </p>
-      <div className="grid grid-cols-1 gap-3">
+    <div ref={box} className="max-w-2xl">
+    <More label="Ideas that several bots use">
+      <h2 id="common-concepts" className="scroll-mt-4 text-3xl">How bots think</h2>
+      <dl className="space-y-4">
         {concepts.map((concept) => (
-          <Card key={concept.id} id={`concept-${concept.id}`}>
-            <CardHeader className="pb-2 pt-3 px-4">
-              <CardTitle className="font-sans text-lg font-bold">
-                {concept.label}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-3 space-y-2">
-              <p className="text-sm text-muted-foreground">
-                {concept.description}
-              </p>
-              {concept.formula && (
-                <code className="block text-xs bg-muted px-3 py-2 rounded font-mono">
-                  {concept.formula}
-                </code>
-              )}
-            </CardContent>
-          </Card>
+          <div key={concept.id} id={`concept-${concept.id}`} className="scroll-mt-4">
+            <dt className="text-lg font-bold">{concept.label}</dt>
+            <dd className="space-y-2">
+              <p>{concept.description}</p>
+              {concept.formula && <code className="block rounded bg-muted px-3 py-2 font-mono text-sm">{concept.formula}</code>}
+            </dd>
+          </div>
         ))}
-      </div>
+      </dl>
+    </More>
     </div>
   );
 }
 
-// --- Strategy Nav ---
-
-function StrategyNav({
-  strategies,
-  active,
-  onSelect,
-}: {
-  strategies: StrategyDescription[];
-  active: string;
-  onSelect: (name: string) => void;
-}) {
-  return (
-    <>
-      {/* Desktop: vertical sidebar */}
-      <nav className="hidden lg:block sticky top-20 space-y-1 min-w-44">
-        <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-2">
-          Strategies
-        </h2>
-        {strategies.map((s) => (
-          <button
-            key={s.name}
-            onClick={() => onSelect(s.name)}
-            className={cn(
-              'block min-h-10 w-full cursor-pointer rounded-md px-3 text-left',
-              active === s.name
-                ? 'bg-accent font-semibold text-accent-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-            )}
-          >
-            <div className="flex items-center justify-between">
-              {s.name}
-              <Badge
-                className={cn(
-                  'text-xs px-1 py-0 leading-tight',
-                  COMPLEXITY_COLORS[s.complexity]
-                )}
-              >
-                {s.complexity}
-              </Badge>
-            </div>
-          </button>
-        ))}
-        <Separator className="my-3" />
-        <a
-          href="#common-concepts"
-          className="block px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors"
-        >
-          Common Concepts
-        </a>
-      </nav>
-      {/* Mobile: horizontal scrollable tabs */}
-      <nav className="lg:hidden sticky top-0 z-10 bg-background flex gap-2 overflow-x-auto py-2 -mx-4 px-4 border-b">
-        {strategies.map((s) => (
-          <button
-            key={s.name}
-            onClick={() => onSelect(s.name)}
-            className={cn(
-              'min-h-11 shrink-0 cursor-pointer rounded-md border px-3 font-medium',
-              active === s.name
-                ? 'bg-primary text-primary-foreground border-primary'
-                : 'bg-background text-muted-foreground border-border hover:text-foreground'
-            )}
-          >
-            {s.name}
-          </button>
-        ))}
-      </nav>
-    </>
-  );
-}
-
-// --- Main Route ---
-
+/** `/rules/strategies` for all of them, and `/rules/strategies/:strategyName` for one. */
 export default function StrategiesRoute() {
-  useDocumentTitle('Strategy Guide');
   const { strategyName } = useParams();
-  const navigate = useNavigate();
-  useWasmContext(); // ensure WASM is loaded
+  // The descriptions come from the engine.
+  const { ready } = useWasmContext();
+  const data = useMemo(() => (ready ? getStrategyDescriptions() : null), [ready]);
+  const one = data?.strategies.find(({ name }) => name === strategyName);
+  useDocumentTitle(one ? `${one.name}, a bot` : 'The bots');
 
-  const [data, setData] = useState<StrategyDescriptionsData | null>(null);
-  const [active, setActive] = useState<string>('');
+  if (!data) return <p role="status">Waking up the bots…</p>;
 
-  useEffect(() => {
-    const result = getStrategyDescriptions();
-    if (result) setData(result);
-  }, []);
-
-  useEffect(() => {
-    if (!data) return;
-    if (strategyName && data.strategies.some((s) => s.name === strategyName)) {
-      setActive(strategyName);
-    } else if (!active || !data.strategies.some((s) => s.name === active)) {
-      setActive(data.strategies[0]?.name ?? '');
-    }
-  }, [data, strategyName, active]);
-
-  const handleSelect = (name: string) => {
-    setActive(name);
-    navigate(`/rules/strategies/${name}`, { replace: true });
-    // On mobile, scroll to top of content
-    window.scrollTo({ top: 0 });
-  };
-
-  if (!data) {
+  if (one) {
     return (
-      <div className="text-center text-muted-foreground py-12">
-        Loading strategy descriptions...
+      <div className="space-y-8">
+        <div className="space-y-2">
+          <Link to="/rules/strategies" className="link inline-flex min-h-11 items-center gap-1">
+            <ArrowLeft className="size-5" aria-hidden /> All bots
+          </Link>
+          <StrategyDetail strategy={one} concepts={data.common_concepts} />
+        </div>
+        <CommonConcepts concepts={data.common_concepts} />
       </div>
     );
   }
 
-  const activeStrategy = data.strategies.find((s) => s.name === active);
-
   return (
-    <div className="space-y-6">
-      {/* Breadcrumb */}
-      <div className="text-sm text-muted-foreground">
-        <Link to="/rules" className="hover:text-foreground transition-colors">
-          Rules
-        </Link>
-        <span className="mx-2">/</span>
-        <span className="text-foreground">Strategy Guide</span>
+    <div className="space-y-8">
+      <div className="max-w-2xl space-y-2">
+        <h1 className="text-4xl sm:text-5xl">The bots</h1>
+        <p className="text-lg">
+          The computer can play in {data.strategies.length} ways. Choose one under “More options” when you start a game,
+          or <Link to="/simulator" className="link">let them play each other</Link>.
+        </p>
       </div>
-
-      <div className="flex flex-col lg:flex-row gap-4 lg:gap-8">
-        {/* Sidebar */}
-        <StrategyNav
-          strategies={data.strategies}
-          active={active}
-          onSelect={handleSelect}
-        />
-
-        {/* Main content */}
-        <div className="flex-1 min-w-0 space-y-8">
-          {activeStrategy && (
-            <StrategyDetail
-              strategy={activeStrategy}
-              concepts={data.common_concepts}
-            />
-          )}
-
-          <Separator />
-
-          <CommonConceptsSection concepts={data.common_concepts} />
-        </div>
-      </div>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {data.strategies.map(({ name, summary }) => (
+          <li key={name}>
+            <Link to={`/rules/strategies/${name}`} className="group block h-full rounded-lg border bg-card p-4 hover:bg-accent">
+              <span className="block font-display text-2xl leading-none font-black underline-offset-4 group-hover:underline">{name}</span>
+              <span className="mt-1.5 block">{PLAIN[name]?.how ?? botDescription(name) ?? summary}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <CommonConcepts concepts={data.common_concepts} />
     </div>
   );
 }

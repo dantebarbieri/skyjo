@@ -155,25 +155,20 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts. Scope and cache names are limited to `/skyjo/`, because other games share the host
 - **Base path**: the site is served under `/skyjo/`. Router links leave it out; everything else uses `BASE`/`API` from `src/lib/paths.ts`. `src/lib/__tests__/paths.test.ts` fails on root-absolute paths and storage names without the `skyjo` prefix
 - **Look**: colors are tokens in `src/index.css`, one set for light and one for dark (`.dark` on `<html>`), so components never use literal Tailwind colors. `src/lib/theme.ts` keeps the choice as `skyjo-theme`; a script in `index.html` applies it before the first paint. Headings and card numbers use Londrina Solid, text uses Atkinson Hyperlegible Next, both self-hosted. The glass facets in `src/assets/` are drawn by `scripts/mosaic.mjs`, and a `.pane` of `PaneTile`s is the large menu on `/` and `/play`
-- **Shared pieces**: `src/components/ui/` also has `Field` (label, control, hint) and `Notice` (messages to the player). `App.tsx` owns the only `<main>`, the skip link, the footer, and focus after navigation
+- **Shared pieces**: `src/components/ui/` also has `Field` (label, control, hint), `Notice` (messages to the player) and `More` (what most people never need). `App.tsx` owns the only `<main>`, the skip link, the footer, and focus after navigation
 - **Component architecture**: React components in `src/components/`, custom hooks in `src/hooks/`, pure logic in `src/lib/`, route components in `src/routes/`
 - **WASM context**: `WasmProvider` (`src/contexts/wasm-context.tsx`) loads and provides the WASM module to the component tree
 - **Async simulation via Web Worker**: Simulations run in a dedicated Web Worker (`src/worker.ts`) to avoid blocking the main thread. The worker loads WASM independently, runs games one at a time via `simulate_one()`, accumulates stats incrementally, and posts progress updates to the main thread every ~50ms.
-- **Live progress**: Progress bar, elapsed time, ETA, games/sec, and live-updating stats table that updates as games complete.
-- **Pause/Resume/Stop**: Worker supports pause/resume/stop messages. Main thread controls via buttons.
-- **Configuration UI**: Number of players (2–8), strategy per player, rule variant, game count, seed — all using shadcn/ui Select/Input/Button components
-- **Stats table**: Per-player win rates, average/min/max scores, average rounds/turns per game — shadcn Table, live-updating during simulation
-- **Game list**: Paginated game histories table (shadcn Table + Pagination), with per-game scoring sheet view
-- **Scoring sheet**: Round-by-round scorepad (rows=rounds, cols=players) matching the physical Skyjo scorepad
+- **Simulator** (`src/routes/simulator.tsx`): choose bots and a number of games, then see who wins. It keeps nothing. The live view, game list and saved results (`realtime-section`, `game-list`, `cache-panel`, `src/cache.ts`) are not shown any more and go in the next stage; what browsers stored is left alone
+- **Score sheets** (`round-scorecard.tsx`): rounds in rows and players in columns, for games, old score sheets and the rules
 - **Game replay**: Step through `GameHistory` turn-by-turn. Board state is reconstructed in TypeScript from the history (deal → flips → turns → end-of-round). Column-major board layout (index = col * numRows + row).
 - **Skyjo card component**: CSS-only cards replicating real Skyjo aesthetics — correct color scheme (purple/blue/green/yellow/red), hexagonal mosaic pattern overlay, corner numbers in white circles
-- **Real-time visualization**: Live game view during simulation with speed controls
-- **Interactive play mode** (`src/routes/play.tsx`): Full playable Skyjo — local multiplayer (multiple humans on one device), vs bots (any AI strategy), or mixed. Features: configurable player count (2–8), per-player human/bot assignment, bot speed control, save/resume/import/export game state, end-of-round scoring sheet, and play-again flow. Bot turns are automated via `src/hooks/use-bot-turns.ts`; human turns are played by mouse, touch or keyboard. Game state is driven by `src/hooks/use-interactive-game.ts` which calls into WASM for action validation and state transitions.
-- **Online multiplayer** (`src/routes/play-online.tsx`): WebSocket-based multiplayer — create/join rooms by code, lobby with player slot configuration (Human/Bot/Empty), real-time game play, reconnection support, session persistence via `sessionStorage`. Game hook: `src/hooks/use-online-game.ts`.
+- **Interactive play mode** (`src/routes/play.tsx`): Full playable Skyjo — local multiplayer (multiple humans on one device), vs bots (any AI strategy), or mixed. `src/components/game-setup.tsx` opens ready to start against one bot; rules, kinds of bots, the seed and save files are under "More options". Saves carry `rules_rev`, and `src/lib/save-age.ts` refuses those from before the cards were dealt as they are now. Bot turns are automated via `src/hooks/use-bot-turns.ts`; human turns are played by mouse, touch or keyboard. Game state is driven by `src/hooks/use-interactive-game.ts` which calls into WASM for action validation and state transitions.
+- **Online multiplayer** (`src/routes/play-online.tsx`): WebSocket-based multiplayer — create/join rooms by code or link (`src/components/online/`), a lobby where the host fills free seats, `Invite` with the share sheet and copying, real-time game play, reconnection support, session persistence via `sessionStorage`. Game hook: `src/hooks/use-online-game.ts`.
 - **The table** (`src/components/table/`): One board for local games, online games, replays and the rules page. `view.ts` turns any of their states into a `TableView` and reads moves from two of them, `words.ts` has every sentence, `layout.ts` picks card sizes. On a phone a turn must never scroll, for 2 to 8 players (`e2e/phone.spec.ts`). During a game `src/lib/game-screen.ts` hides the site header and footer; `game-bar.tsx` has the menu with everything from them.
-- **Strategy documentation** (`src/routes/strategies.tsx`): Browse strategy descriptions, decision logic per phase, and common concepts. Includes per-strategy detail view at `/rules/strategies/:name`.
+- **Rules** (`src/routes/rules.tsx`): short hands to play (`src/components/rules/demo.tsx`) on the real table. Other pages link to the section ids, so keep them
+- **The bots** (`src/routes/strategies.tsx`): each bot in plain words, and under "Exactly how it decides" what the engine says about it. One bot is at `/rules/strategies/:name`
 - **Genetic algorithm manager** (`src/routes/genetic-manage.tsx`): Train, save/load, import/export genetic models. Neural network visualization (`src/components/neural-network-viz.tsx`).
-- **Simulation cache**: Cache simulation results for quick retrieval (`src/cache.ts`, `src/hooks/use-cache.ts`, `src/components/cache-panel.tsx`).
 
 **Routes:**
 | Path | Component | Purpose |
@@ -184,7 +179,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | `/rules/strategies` | StrategiesRoute | Strategy list and details |
 | `/rules/strategies/:name` | StrategiesRoute | Individual strategy deep-dive |
 | `/rules/strategies/Genetic/manage` | GeneticManageRoute | Genetic algorithm training UI |
-| `/simulator` | SimulatorRoute | Batch simulation with AI strategies |
+| `/simulator` | SimulatorRoute | Bots against bots, many games at once |
 | `/play` | PlayMenuRoute | Choice between local, online and real cards |
 | `/play/local` | PlayRoute | Local multiplayer + vs bots |
 | `/play/online` | PlayOnlineRoute | Online multiplayer lobby |

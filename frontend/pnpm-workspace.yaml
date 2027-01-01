@@ -1,7 +1,7 @@
 allowBuilds:
   esbuild: true
 overrides:
-  "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.5.1.tgz"
+  "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.5.2.tgz"
   serialize-javascript: ">=7.0.5"
   "glob@>=9 <15.0.14": "^15.0.14"
   "minimatch@>=7 <11.0.25": "^11.0.25"

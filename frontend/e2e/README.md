@@ -18,8 +18,10 @@ databases. `SKYJO_SERVER` names another server to test.
 
 - `local`, `online`, `scorecard`, `history`: playing, by mouse and by keyboard,
   refreshing, a deploy in the middle of a game, and everything in `samples/`
+- `start`: how many taps a game is away from the home page, invitations, the hands
+  in the rules, and text at twice its size
 - `layout`: every page that players see, at 320, 390, 667 (a phone on its
-  side), 820 and 1440 px
+  side), 820, 1280 and 1440 px
 - `phone`: a turn never scrolls on a phone, for 2 to 8 players
 - `old-page`: the site that is live now, with the new server
 
@@ -44,8 +46,8 @@ pnpm known-problems /tmp/found
 
 Use the results from CI, because fonts differ between systems. Numbers, cards
 and room codes are written as `#` or `(a card)`. The header is the same on
-every page, so its problems are only under `rules` and `online-signed-in`. What is left there
-comes from the shared accounts header, which has to be fixed in its own package.
+every page, so its problems are only under `rules` and `online-signed-in`.
+The list is empty now, and should stay so.
 "The page" under `region` means that content is outside any landmark.
 
 `--add` also puts new problems on the list. That is for a new page or a

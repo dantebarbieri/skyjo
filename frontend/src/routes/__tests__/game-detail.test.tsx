@@ -52,7 +52,7 @@ const history = {
   winners: [0],
 };
 
-const SENTENCE = 'Only the people who played can open the full replay.';
+const SENTENCE = 'Only the people who played can watch this game again.';
 
 describe('/leaderboard/:gameId', () => {
   const fetchMock = vi.fn();
@@ -85,9 +85,9 @@ describe('/leaderboard/:gameId', () => {
   it.each([false, undefined])('shows only the score sheet when can_replay is %s', async (canReplay) => {
     respond(canReplay);
     renderPage();
-    expect(await screen.findByText('Score Sheet')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Score sheet' })).toBeInTheDocument();
     expect(screen.getByText(SENTENCE)).toBeInTheDocument();
-    expect(screen.queryByText('Load Replay')).not.toBeInTheDocument();
+    expect(screen.queryByText('Watch the game again')).not.toBeInTheDocument();
     expect(fetchMock.mock.calls[0][1]).toEqual({ headers: {} });
   });
 
@@ -101,14 +101,14 @@ describe('/leaderboard/:gameId', () => {
     );
     renderPage();
     expect(await screen.findByText(/Mar.* 5.*2026$/)).toBeInTheDocument();
-    expect(screen.queryByText(/^Room:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Room /)).not.toBeInTheDocument();
   });
 
   it('loads the replay with the game token', async () => {
     mockShared.account = { id: 'a', name: 'Ada', kind: 'full' };
     respond(true);
     renderPage();
-    fireEvent.click(await screen.findByText('Load Replay'));
+    fireEvent.click(await screen.findByText('Watch the game again'));
     expect(await screen.findByText('Replay viewer')).toBeInTheDocument();
     expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument();
     const auth = { headers: { Authorization: 'Bearer game-token' } };
@@ -123,7 +123,7 @@ describe('/leaderboard/:gameId', () => {
     mockAuth.accessToken = 'legacy-token';
     respond(true);
     renderPage();
-    await screen.findByText('Load Replay');
+    await screen.findByText('Watch the game again');
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/skyjo/api/games/public-id', {
         headers: { Authorization: 'Bearer legacy-token' },

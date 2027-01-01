@@ -1,27 +1,25 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Demo, tableOf, type Outcome } from '@/components/rules/demo';
+import { RoundScorecard } from '@/components/round-scorecard';
 import SkyjoCard from '@/components/skyjo-card';
-import { NearSide } from '@/components/table/game-table';
-import type { TableView } from '@/components/table/view';
-import ScoringSheet from '@/components/scoring-sheet';
-import { cn } from '@/lib/utils';
-import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
+import { showing } from '@/components/table/view';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import type { Slot, GameHistory, PlayerAction } from '@/types';
+import type { RoundRecord } from '@/hooks/use-interactive-game';
+import { cn } from '@/lib/utils';
+import type { CardValue } from '@/types';
 
-// --- Table of Contents ---
-
+/** Other pages and games link to these. */
 const sections = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'cards', label: 'Cards & Deck' },
-  { id: 'setup', label: 'Setup' },
-  { id: 'turns', label: 'Turn Flow' },
-  { id: 'columns', label: 'Column Clearing' },
-  { id: 'going-out', label: 'Going Out' },
-  { id: 'scoring', label: 'Scoring' },
-  { id: 'strategy-guide', label: 'Strategy Guide' },
+  { id: 'overview', label: 'The idea' },
+  { id: 'setup', label: 'First cards' },
+  { id: 'turns', label: 'Your turn' },
+  { id: 'columns', label: 'Three of a kind' },
+  { id: 'going-out', label: 'Ending a round' },
+  { id: 'scoring', label: 'Points' },
+  { id: 'cards', label: 'The cards' },
+  { id: 'strategy-guide', label: 'Tips' },
 ];
 
 function TableOfContents() {
@@ -73,7 +71,7 @@ function TableOfContents() {
   }, []);
 
   return (
-    <nav className="sticky top-0 lg:top-8 z-10 bg-background py-2 lg:py-0 shrink-0 border-b lg:border-b-0 -mx-4 px-4 lg:mx-0 lg:px-0 lg:self-start">
+    <nav aria-label="On this page" className="sticky top-0 lg:top-8 z-10 bg-background py-2 lg:py-0 shrink-0 border-b lg:border-b-0 -mx-4 px-4 lg:mx-0 lg:px-0 lg:self-start">
       {/* Horizontal scrollable nav on small/medium screens, vertical sidebar on large */}
       <ul className="flex lg:flex-col gap-1 text-sm overflow-x-auto lg:w-48">
         {sections.map(({ id, label }) => (
@@ -96,631 +94,181 @@ function TableOfContents() {
   );
 }
 
-// --- Section: Overview ---
-
-function OverviewSection() {
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section id="overview" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Overview</h2>
-      <Card>
-        <CardContent className="space-y-3 leading-relaxed">
-          <p>
-            <strong>Skyjo</strong> is a card game for 2-8 players. The goal is to have the{' '}
-            <strong>lowest cumulative score</strong> across multiple rounds. Each player has a grid
-            of 12 cards (3 rows x 4 columns), most of which start face-down.
-          </p>
-          <p>
-            On each turn, you draw a card and decide where to place it or whether to flip a hidden
-            card. When all of a player's cards are revealed, the round ends. The game continues
-            until someone reaches 100 points — the player with the lowest total wins.
-          </p>
-          <p>
-            Want to learn how the bot strategies work?{' '}
-            <Link to="/rules/strategies" className="text-primary hover:underline font-medium">
-              View the Strategy Guide →
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
+    <section id={id} className="scroll-mt-16 space-y-3 lg:scroll-mt-8">
+      <h2 className="text-3xl">{title}</h2>
+      {children}
     </section>
   );
 }
 
-// --- Section: Cards & Deck ---
+const SETUP = tableOf(Array<'Hidden'>(12).fill('Hidden'), { step: 'first-cards', left: 2, deck: 125, discard: { top: 6, size: 1 } });
+const SETUP_UNDER: CardValue[] = [3, 7, -1, 11, 0, 5, 8, 2, 12, -2, 4, 9];
 
-const DECK_COMPOSITION: { value: number; count: number }[] = [
-  { value: -2, count: 5 },
-  { value: -1, count: 10 },
-  { value: 0, count: 15 },
-  ...Array.from({ length: 12 }, (_, i) => ({ value: i + 1, count: 10 })),
+const TURN = tableOf([3, 'Hidden', 'Hidden', 'Hidden', 11, 'Hidden', 8, 'Hidden', 'Hidden', 'Hidden', 'Hidden', -1], { discard: { top: 4, size: 12 } });
+const TWOS = Array<CardValue>(12).fill(2);
+const tellTurn = ({ kind, card, old }: Outcome) =>
+  kind === 'flipped'
+    ? `You discarded the ${old} and turned over a ${card}. Your turn is over.`
+    : `The ${card} is yours and the ${old} goes to the discard pile. Your turn is over.`;
+
+const COLUMN = tableOf([3, 'Hidden', -1, 5, 5, 'Hidden', 8, 'Hidden', 'Hidden', 'Hidden', 4, 'Hidden'], { step: 'place-drawn', held: 5, deck: 86 });
+const ONES = Array<CardValue>(12).fill(1);
+
+const OUT = tableOf([1, 0, 3, -1, 2, 2, 4, 'Hidden', 0, 1, 3, -2], { discard: { top: 10, size: 31 }, deck: 52 });
+const tellOut = ({ view }: Outcome) => {
+  const points = showing(view.boards[0]);
+  return view.boards[0].includes('Hidden')
+    ? 'One card is still face down, so the round goes on.'
+    : `All your cards are face up: you are out with ${points}. The others have one more turn. If anyone then has ${points} or less, yours count double: ${points * 2}.`;
+};
+
+const EXAMPLE: RoundRecord[] = [
+  { roundNumber: 0, roundScores: [14, 31], rawRoundScores: [14, 31], cumulativeScores: [14, 31], goingOutPlayer: 0 },
+  { roundNumber: 1, roundScores: [36, 9], rawRoundScores: [18, 9], cumulativeScores: [50, 40], goingOutPlayer: 0 },
+  { roundNumber: 2, roundScores: [-2, 62], rawRoundScores: [-2, 62], cumulativeScores: [48, 102], goingOutPlayer: 0 },
 ];
 
-function CardsSection() {
-  return (
-    <section id="cards" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Cards & Deck</h2>
-      <Card>
-        <CardContent className="space-y-4">
-          <p className="leading-relaxed">
-            The deck contains <strong>150 cards</strong> with values from <strong>-2</strong> to{' '}
-            <strong>12</strong>. Lower cards are better — negative cards reduce your score!
-          </p>
-          <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-15 gap-3">
-            {DECK_COMPOSITION.map(({ value, count }) => (
-              <div key={value} className="flex flex-col items-center gap-1">
-                <SkyjoCard slot={{ Revealed: value }} size="sm" />
-                <span className="text-xs text-muted-foreground font-medium">{count}x</span>
-              </div>
-            ))}
-          </div>
-          <div className="text-xs text-muted-foreground space-y-1 pt-2 border-t">
-            <p><span className="inline-block w-3 h-3 rounded bg-negative align-middle mr-1" /> Purple: negative values (-2, -1)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-zero align-middle mr-1" /> Blue: zero (0)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-low align-middle mr-1" /> Green: low (1-4)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-mid align-middle mr-1" /> Yellow: mid (5-8)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-high align-middle mr-1" /> Red: high (9-12)</p>
-          </div>
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-// --- Section: Setup Demo ---
-
-function SetupSection() {
-  const [flipped, setFlipped] = useState<Set<number>>(new Set());
-  const [demoValues] = useState(() => [3, 7, -1, 11, 0, 5, 8, 2, 12, -2, 4, 9]);
-  const numRows = 3;
-  const numCols = 4;
-
-  const handleFlip = useCallback((idx: number) => {
-    if (flipped.size >= 2) return;
-    setFlipped((prev) => {
-      if (prev.has(idx)) return prev;
-      const next = new Set(prev);
-      next.add(idx);
-      return next;
-    });
-  }, [flipped.size]);
-
-  const handleReset = useCallback(() => setFlipped(new Set()), []);
-
-  return (
-    <section id="setup" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Setup</h2>
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 leading-relaxed">
-            <p>
-              Each player is dealt <strong>12 cards</strong> arranged in a 3x4 grid, all
-              face-down. Then each player <strong>flips 2 cards</strong> of their choice to
-              start the round.
-            </p>
-            <p>
-              The player with the <strong>highest sum</strong> of their flipped cards goes first.
-            </p>
-          </div>
-
-          <div className="flex flex-col items-center gap-3">
-            <p className="text-xs text-muted-foreground">
-              {flipped.size < 2
-                ? `Tap ${2 - flipped.size} card${flipped.size === 1 ? '' : 's'} to flip`
-                : 'Both cards flipped!'}
-            </p>
-            <div
-              className="grid gap-1.5"
-              style={{ gridTemplateColumns: `repeat(${numCols}, 1fr)` }}
-            >
-              {Array.from({ length: numRows }, (_, r) =>
-                Array.from({ length: numCols }, (_, c) => {
-                  const idx = c * numRows + r; // column-major
-                  const isFlipped = flipped.has(idx);
-                  const slot: Slot = isFlipped
-                    ? { Revealed: demoValues[idx] }
-                    : { Hidden: demoValues[idx] };
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => handleFlip(idx)}
-                      disabled={isFlipped || flipped.size >= 2}
-                      className={cn(
-                        'transition-transform',
-                        !isFlipped && flipped.size < 2 && 'hover:scale-105 cursor-pointer',
-                        isFlipped && 'scale-100',
-                      )}
-                    >
-                      <SkyjoCard slot={slot} size="md" />
-                    </button>
-                  );
-                })
-              ).flat()}
-            </div>
-            {flipped.size === 2 && (
-              <Button variant="outline" size="sm" onClick={handleReset}>
-                Reset Demo
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-// --- Section: Turn Flow ---
-
-type TurnDemoPhase =
-  | 'choose_draw'
-  | 'drew_from_deck'
-  | 'drew_from_discard'
-  | 'placed'
-  | 'discarded_and_flipped';
-
-const DEMO: TableView = {
-  names: ['You'],
-  bots: [null],
-  // Column by column.
-  boards: [[{ Revealed: 3 }, 'Hidden', 'Hidden', 'Hidden', { Revealed: 11 }, 'Hidden', { Revealed: 8 }, 'Hidden', 'Hidden', 'Hidden', 'Hidden', { Revealed: -1 }]],
-  rows: 3,
-  cols: 4,
-  round: 1,
-  active: 0,
-  step: 'draw',
-  left: 0,
-  held: null,
-  deck: 87,
-  discard: { top: 4, size: 12 },
-  totals: [0],
-  out: null,
-  lastTurns: false,
-  starter: null,
-  clearing: null,
-};
-const DEMO_DRAWN = 5;
-const DEMO_HIDDEN = 2;
-
-/** One turn to try, with the same cards and piles as in a game. */
-function TurnDemo() {
-  const [view, setView] = useState(DEMO);
-  const [flipping, setFlipping] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
-  const act = (action: PlayerAction) => {
-    setFlipping(false);
-    if (action.type === 'DrawFromDeck') setView({ ...view, step: 'place-drawn', held: DEMO_DRAWN, deck: view.deck - 1 });
-    else if (action.type === 'DrawFromDiscard') setView({ ...view, step: 'place-taken', held: view.discard.top });
-    else if (action.type === 'UndoDrawFromDiscard') setView(DEMO);
-    else if ('position' in action) {
-      const flipped = action.type === 'DiscardAndFlip';
-      const old = view.boards[0][action.position];
-      const was = typeof old === 'object' ? old.Revealed : DEMO_HIDDEN;
-      const board = view.boards[0].map((slot, i) => (i === action.position ? { Revealed: flipped ? DEMO_HIDDEN : view.held! } : slot));
-      setView({ ...view, step: null, held: null, boards: [board], discard: { top: flipped ? view.held : was, size: 13 } });
-      setDone(flipped
-        ? `You discarded the ${view.held} and turned over a ${DEMO_HIDDEN}. Your turn is over.`
-        : `The ${view.held} is yours and the ${was} goes to the discard pile. Your turn is over.`);
-    }
-  };
-  const text = done ?? (view.step === 'draw'
-    ? `Draw from the deck, or take the ${view.discard.top}.`
-    : view.step === 'place-taken'
-      ? `Tap a card to replace with the ${view.held}, or undo to put it back.`
-      : flipping ? 'Tap a face-down card to turn it over.' : `Tap a card to replace, or discard the ${view.held}.`);
-  return (
-    <div className="space-y-3 rounded-lg border bg-table px-1 py-3 sm:p-4">
-      <p role="status" className="px-2 text-center font-semibold">{text}</p>
-      <div className="flex justify-center">
-        <NearSide view={view} near={0} you={0} own={44} pile={44} flipping={flipping} onFlipping={setFlipping} onAction={done ? undefined : act} />
-      </div>
-      {done && (
-        <div className="flex justify-center">
-          <Button variant="outline" onClick={() => { setView(DEMO); setDone(null); }}>Try again</Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TurnFlowSection() {
-  return (
-    <section id="turns" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Turn Flow</h2>
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 leading-relaxed">
-            <p>On your turn, you have two options:</p>
-            <ol className="list-decimal list-inside space-y-1 ml-2">
-              <li>
-                <strong>Draw from the deck</strong>, look at the card, then either:
-                <ul className="list-disc list-inside ml-4 text-muted-foreground">
-                  <li>Keep it: it replaces any of your cards, face up or face down</li>
-                  <li>Discard it: turn over one of your face-down cards</li>
-                </ul>
-              </li>
-              <li>
-                <strong>Take the top card of the discard pile</strong>. It has to replace one of your
-                cards. Everyone saw it already, so <strong>Undo</strong> can still put it back. A card
-                from the deck cannot go back, because that would be a free peek.
-              </li>
-            </ol>
-          </div>
-          <TurnDemo />
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-// --- Section: Column Clearing ---
-
-function ColumnClearSection() {
-  const numRows = 3;
-  const numCols = 4;
-  const HIGHLIGHT_DURATION_MS = 5000;
-  const [phase, setPhase] = useState<'ready' | 'revealing' | 'cleared'>('ready');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Column-major board (index = col * numRows + row)
-  // Col 0: [3, 7, -1]  Col 1: [5, 5, 5]  Col 2: [8, 2, 12]  Col 3: [-2, 4, 9]
-  // Col 1 (indices 3,4,5) has two 5s revealed and one hidden 5 at index 5
-  const boardValues = [3, 7, -1, 5, 5, 5, 8, 2, 12, -2, 4, 9];
-  const initialRevealed = new Set([0, 3, 4, 6, 9, 10]);
-  const targetIdx = 5; // the hidden card that completes the column match
-  const columnIndices = new Set([3, 4, 5]); // col 1
-
-  const getBoard = useCallback((): Slot[] => {
-    return boardValues.map((v, i) => {
-      if (phase === 'cleared' && columnIndices.has(i)) {
-        return 'Cleared';
-      }
-      if (phase === 'revealing' && i === targetIdx) {
-        return { Revealed: v };
-      }
-      return initialRevealed.has(i) ? { Revealed: v } : { Hidden: v };
-    });
-  }, [phase]);
-
-  const board = getBoard();
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleFlipTarget = useCallback(() => {
-    if (phase !== 'ready') return;
-    setPhase('revealing');
-    timerRef.current = setTimeout(() => {
-      setPhase('cleared');
-      timerRef.current = null;
-    }, HIGHLIGHT_DURATION_MS);
-  }, [phase]);
-
-  const handleReset = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    setPhase('ready');
-  }, []);
-
-  return (
-    <section id="columns" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Column Clearing</h2>
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 leading-relaxed">
-            <p>
-              When all cards in a column are <strong>revealed</strong> and have the{' '}
-              <strong>same value</strong>, the entire column is <strong>discarded</strong>. This
-              removes those cards from your score — a powerful way to reduce points!
-            </p>
-            <p>Column clearing can happen during your turn or at the end of a round.</p>
-          </div>
-
-          <div className="border rounded-lg p-3 sm:p-4 bg-table space-y-4">
-            <div className="text-sm font-medium text-center">
-              {phase === 'ready' && (
-                <>You drew from the deck and discarded. Now flip a hidden card — tap the <strong>outlined card</strong> in column 2.</>
-              )}
-              {phase === 'revealing' && (
-                <>All three cards in the column are 5s — they match! The column is being cleared…</>
-              )}
-              {phase === 'cleared' && (
-                <>Column cleared! Those 15 points no longer count toward your score.</>
-              )}
-            </div>
-
-            {/* Draw area — horizontal row matching real gameplay layout */}
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 md:gap-6">
-              {/* Deck + Discard piles group */}
-              <div className="flex items-center gap-2 sm:gap-4">
-                {/* Deck */}
-                <div className="flex flex-col items-center gap-1">
-                  <span className="text-xs text-muted-foreground">Deck (87)</span>
-                  <SkyjoCard slot={{ Hidden: 0 }} size="md" />
-                </div>
-
-                {/* Discard — shows the 12 that was "just discarded" */}
-                <div className="flex flex-col items-center gap-1">
-                  <span className="text-xs text-muted-foreground">Discard</span>
-                  <SkyjoCard slot={{ Revealed: 12 }} size="md" />
-                </div>
-              </div>
-            </div>
-
-            {/* Board grid — rendered column-by-column for column-level highlighting */}
-            <div className="flex justify-center">
-              <div className="flex gap-1.5">
-                {Array.from({ length: numCols }, (_, c) => {
-                  const isColHighlighted = phase === 'revealing' && c === 1;
-                  // Column 1 has 5s (mid-range = yellow)
-                  const clearColors = COLUMN_CLEAR_COLORS[getCardColorGroup(5)];
-                  const clearStyle = isColHighlighted ? {
-                    '--clear-color-base': clearColors.base,
-                    '--clear-color-bright': clearColors.bright,
-                    '--clear-color-glow': clearColors.glow,
-                  } as React.CSSProperties : undefined;
-
-                  return (
-                    <div
-                      key={c}
-                      className={cn(
-                        'flex flex-col gap-1.5 rounded-lg transition-all duration-300',
-                        isColHighlighted && 'outline-4 outline outline-offset-2 animate-[border-pulse_1.5s_ease-in-out_infinite]',
-                      )}
-                      style={clearStyle}
-                    >
-                      {Array.from({ length: numRows }, (_, r) => {
-                        const idx = c * numRows + r;
-                        const slot = board[idx];
-                        const isTarget = idx === targetIdx && phase === 'ready';
-                        return (
-                          <SkyjoCard
-                            key={idx}
-                            slot={slot}
-                            size="md"
-                            className={cn(
-                              isTarget && 'ring-2 ring-primary animate-pulse cursor-pointer',
-                            )}
-                            onClick={isTarget ? handleFlipTarget : undefined}
-                          />
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {phase === 'cleared' && (
-              <div className="flex justify-center">
-                <Button variant="outline" size="sm" onClick={handleReset}>
-                  Reset Demo
-                </Button>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-// --- Section: Going Out & Penalties ---
-
-function GoingOutSection() {
-  return (
-    <section id="going-out" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Going Out & Penalties</h2>
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 leading-relaxed">
-            <p>
-              When a player <strong>reveals all</strong> their cards, the round enters its final
-              phase. Every other player gets <strong>one more turn</strong>, then the round ends
-              and all remaining hidden cards are revealed.
-            </p>
-            <p>
-              The player who went out must have the <strong>solo lowest score</strong> for the
-              round. If they don't (including ties), their <strong>positive score is doubled</strong>{' '}
-              as a penalty. Scores of 0 or below are never penalized.
-            </p>
-          </div>
-
-          <div className="border rounded-lg p-3 sm:p-4 bg-table">
-            <h3 className="text-sm font-semibold mb-3">Penalty Examples</h3>
-            <div className="overflow-x-auto" role="region" aria-label="Penalty examples" tabIndex={0}>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 pr-4">Scenario</th>
-                    <th className="text-center py-2 px-2">Goer's Score</th>
-                    <th className="text-center py-2 px-2">Others' Lowest</th>
-                    <th className="text-center py-2 px-2">Penalty?</th>
-                    <th className="text-center py-2 px-2">Final Score</th>
-                  </tr>
-                </thead>
-                <tbody className="text-muted-foreground">
-                  <tr className="border-b">
-                    <td className="py-2 pr-4">Solo lowest</td>
-                    <td className="text-center py-2 px-2">8</td>
-                    <td className="text-center py-2 px-2">15</td>
-                    <td className="text-center py-2 px-2 text-good">No</td>
-                    <td className="text-center py-2 px-2 font-medium">8</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-4">Tied for lowest</td>
-                    <td className="text-center py-2 px-2">10</td>
-                    <td className="text-center py-2 px-2">10</td>
-                    <td className="text-center py-2 px-2 text-destructive">Yes (tie)</td>
-                    <td className="text-center py-2 px-2 font-medium">20</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-2 pr-4">Not lowest</td>
-                    <td className="text-center py-2 px-2">12</td>
-                    <td className="text-center py-2 px-2">8</td>
-                    <td className="text-center py-2 px-2 text-destructive">Yes</td>
-                    <td className="text-center py-2 px-2 font-medium">24</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">Negative score</td>
-                    <td className="text-center py-2 px-2">-3</td>
-                    <td className="text-center py-2 px-2">-5</td>
-                    <td className="text-center py-2 px-2 text-good">No (exempt)</td>
-                    <td className="text-center py-2 px-2 font-medium">-3</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-// --- Section: Scoring ---
-
-function ScoringSection() {
-  const [sampleHistory, setSampleHistory] = useState<GameHistory | null>(null);
-  const [loading, setLoading] = useState(false);
-  const loadedRef = useRef(false);
-
-  const loadSampleGame = useCallback(async () => {
-    if (loadedRef.current) return;
-    loadedRef.current = true;
-    setLoading(true);
-    try {
-      const mod = await import('../../pkg/skyjo_wasm.js');
-      const result = JSON.parse(
-        mod.simulate_one_with_history(
-          JSON.stringify({ seed: 42, strategies: ['Greedy', 'Greedy'] })
-        )
-      );
-      setSampleHistory(result.history);
-    } catch {
-      // WASM not available — show text-only fallback
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadSampleGame();
-  }, [loadSampleGame]);
-
-  return (
-    <section id="scoring" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Scoring</h2>
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 leading-relaxed">
-            <p>
-              At the end of each round, every player's score is the <strong>sum of all their
-              remaining cards</strong>. Cleared columns count as 0. Scores accumulate across rounds.
-            </p>
-            <p>
-              The game ends when any player's cumulative score reaches <strong>100 or more</strong>.
-              The player with the <strong>lowest cumulative score</strong> wins. Ties are possible.
-            </p>
-          </div>
-
-          {loading && (
-            <div className="text-sm text-muted-foreground animate-pulse text-center py-4">
-              Generating sample game...
-            </div>
-          )}
-
-          {sampleHistory && (
-            <div className="border rounded-lg p-3 sm:p-4 bg-table">
-              <h3 className="text-sm font-semibold mb-2">Sample Game Score Sheet</h3>
-              <ScoringSheet history={sampleHistory} onClose={() => {}} />
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-// --- Main Rules Route ---
-
-// --- Section: Strategy Guide ---
-
-function StrategyGuideSection() {
-  return (
-    <section id="strategy-guide" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-3xl mb-4">Strategy Guide</h2>
-      <Card>
-        <CardContent className="space-y-4 leading-relaxed">
-          <p>
-            Skyjo rewards a balance of <strong>risk management</strong> and{' '}
-            <strong>information advantage</strong>. Here are the key principles that strong players
-            follow:
-          </p>
-          <ul className="space-y-2 ml-4 list-disc">
-            <li>
-              <strong>Keep low, discard high.</strong> Always swap in cards valued 0 or below when
-              possible. Replace your highest revealed cards first.
-            </li>
-            <li>
-              <strong>Flip strategically.</strong> When you discard a drawn card, choose which hidden
-              card to flip carefully — columns with partial matches are good candidates.
-            </li>
-            <li>
-              <strong>Aim for column clears.</strong> Three matching cards in a column are discarded
-              entirely, removing up to 36 points (three 12s). Building toward column clears is one of
-              the strongest plays.
-            </li>
-            <li>
-              <strong>Count cards.</strong> Track which cards are visible on all boards and in the
-              discard pile. If all copies of a value you need are gone, abandon that column clear.
-            </li>
-            <li>
-              <strong>Go out at the right time.</strong> Only reveal your last cards when you are
-              confident you have the lowest score — the penalty for going out wrong is severe (score
-              doubled).
-            </li>
-          </ul>
-          <p>
-            This project includes {' '}
-            <strong>11 AI strategies</strong> ranging from Random (pure chance) to Statistician
-            (expected-value calculations with card counting) and a neural network Genetic bot that
-            learns through evolution.
-          </p>
-          <div className="pt-2">
-            <Link
-              to="/rules/strategies"
-              className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline underline-offset-4"
-            >
-              Explore the full Strategy Guide
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
+/** How many of each card there are. */
+const DECK: [CardValue, number][] = [
+  [-2, 5], [-1, 10], [0, 15],
+  ...Array.from({ length: 12 }, (_, i): [CardValue, number] => [(i + 1) as CardValue, 10]),
+];
 
 export default function RulesRoute() {
   useDocumentTitle('Rules');
   return (
     <>
-      <h1 className="text-4xl mb-6">How to Play Skyjo</h1>
-      <div className="flex flex-col lg:flex-row gap-4 lg:gap-8">
+      <h1 className="mb-4 text-4xl sm:text-5xl">How to play Skyjo</h1>
+      <div className="flex flex-col gap-4 lg:flex-row lg:gap-8">
         <TableOfContents />
-        <div className="flex-1 space-y-8 min-w-0">
-          <OverviewSection />
-          <CardsSection />
-          <SetupSection />
-          <TurnFlowSection />
-          <ColumnClearSection />
-          <GoingOutSection />
-          <ScoringSection />
-          <StrategyGuideSection />
+        <div className="max-w-2xl min-w-0 flex-1 space-y-10 text-lg leading-relaxed">
+          <Section id="overview" title="The idea">
+            <p>
+              Everyone has twelve cards, most of them face down. Turn by turn you swap high cards for low ones. Cards
+              count what they show, and the <b>lowest total wins</b>.
+            </p>
+            <p>Skyjo is for 2 to 8 people. You can try every step below, with the same cards and piles as in a game.</p>
+            <Button size="lg" asChild><Link to="/play/local">Play now</Link></Button>
+          </Section>
+
+          <Section id="setup" title="First cards">
+            <p>
+              Your cards lie in four columns of three. Everyone turns over <b>two cards</b> of their choice. In the
+              first round, whoever shows the most points starts. After that, whoever ended the last round does.
+            </p>
+            <Demo
+              label="Try it: the first two cards"
+              start={SETUP}
+              drawn={0}
+              under={SETUP_UNDER}
+              ask={({ left }) => (left === 2 ? 'Tap two of your cards to turn them over.' : 'Now tap one more.')}
+              tell={({ view }) => `You show ${showing(view.boards[0])} points. The highest starts.`}
+            />
+          </Section>
+
+          <Section id="turns" title="Your turn">
+            <p>Choose one of two piles:</p>
+            <ul className="ml-6 list-disc space-y-2">
+              <li>
+                <b>The deck.</b> Look at the card. Keep it in place of any of your cards, or discard it and turn over
+                one of your face-down cards instead.
+              </li>
+              <li>
+                <b>The discard pile.</b> You see what you get, and it has to replace one of your cards.
+              </li>
+            </ul>
+            <p>The card you replace goes to the discard pile, even if it was face down.</p>
+            <Demo
+              label="Try it: a turn"
+              start={TURN}
+              drawn={5}
+              under={TWOS}
+              ask={({ step, held, discard }, flipping) => (step === 'draw'
+                ? `Draw from the deck, or take the ${discard.top}.`
+                : step === 'place-taken'
+                  ? `Tap a card to replace with the ${held}, or undo to put it back.`
+                  : flipping ? 'Tap a face-down card to turn it over.' : `Tap a card to replace, or discard the ${held}.`)}
+              tell={tellTurn}
+            />
+            <p>
+              A card from the discard pile can go back with <b>Undo</b>, because everyone saw it already. A card from
+              the deck cannot. When the deck is empty, the discard pile is shuffled and becomes the new deck.
+            </p>
+          </Section>
+
+          <Section id="columns" title="Three of a kind">
+            <p>
+              Three equal cards in a column, all face up, <b>leave the game</b> and count nothing. That is good with high
+              cards, and not with negative ones. It also happens when the last cards are turned over at the end of a round.
+            </p>
+            <Demo
+              label="Try it: three of a kind"
+              start={COLUMN}
+              drawn={5}
+              under={ONES}
+              ask={(_, flipping) => (flipping
+                ? 'Tap a face-down card to turn it over.'
+                : 'You drew a 5, and the second column has two already. Tap the face-down card there.')}
+              tell={({ cleared }) => (cleared === null
+                ? 'You may do that, but the column is not complete. Try again.'
+                : `Three ${cleared}s: the column is cleared, and its ${cleared * 3} points are gone.`)}
+            />
+          </Section>
+
+          <Section id="going-out" title="Ending a round">
+            <p>
+              When all your cards are face up, you are out. Everyone else has <b>one more turn</b>, then all cards are
+              turned over and counted.
+            </p>
+            <p>
+              Be careful: whoever goes out needs the lowest score of the round <b>alone</b>. Otherwise their points count
+              double, also in a tie. Zero and negative points are never doubled.
+            </p>
+            <Demo
+              label="Try it: going out"
+              start={OUT}
+              drawn={3}
+              under={ONES}
+              ask={({ step, held }, flipping) => (step === 'draw'
+                ? 'One card is still face down. Draw one from the deck.'
+                : flipping ? 'Tap the face-down card to turn it over.' : `Tap the face-down card to go out with the ${held}, or discard it and turn that card over.`)}
+              tell={tellOut}
+            />
+          </Section>
+
+          <Section id="scoring" title="Points">
+            <p>
+              After each round your points are added to your total. Once someone has <b>100 or more</b>, the game is over
+              and the lowest total wins. Several people can share the win.
+            </p>
+            <p>An example with two people. In round 2 Ann went out with 18, but Ben had only 9, so hers counted double.</p>
+            <RoundScorecard roundHistory={EXAMPLE} playerNames={['Ann', 'Ben']} currentCumulativeScores={[48, 102]} />
+          </Section>
+
+          <Section id="cards" title="The cards">
+            <p>There are 150 cards, from -2 to 12. This is how many there are of each:</p>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-3">
+              {DECK.map(([value, count]) => (
+                <li key={value} className="grid justify-items-center gap-1">
+                  <SkyjoCard slot={{ Revealed: value }} size="sm" />
+                  <span className="text-base text-muted-foreground">{count}×</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section id="strategy-guide" title="Tips">
+            <ul className="ml-6 list-disc space-y-2">
+              <li>Take low cards when you see them, and replace your highest cards first.</li>
+              <li>Collect equal cards in a column. Three 12s together count nothing instead of 36.</li>
+              <li>See what the others show. If all the cards you need are gone, give up on that column.</li>
+              <li>Look at what the next player needs before you discard it.</li>
+              <li>Only go out when you think that nobody has less than you.</li>
+            </ul>
+            <p><Link to="/rules/strategies" className="link inline-flex min-h-11 items-center">See how each of the bots plays</Link></p>
+          </Section>
         </div>
       </div>
     </>

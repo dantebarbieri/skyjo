@@ -7,7 +7,7 @@ test('a player finds an old game, its score sheet and its replay', async ({ page
   const row = page.getByRole('row', { name: new RegExp(game.names[1]) });
   for (const score of game.final_scores) await expect(row).toContainText(String(score));
   await row.getByRole('button', { name: 'View' }).click();
-  await expect(page.getByRole('heading', { name: 'Game Detail' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Score sheet' })).toBeVisible();
   const total = page.getByRole('row', { name: /^Total/ });
   for (const [seat, score] of game.final_scores.entries()) await expect(total.getByRole('cell').nth(seat + 1)).toContainText(String(score));
 

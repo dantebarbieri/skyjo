@@ -23,7 +23,7 @@ test('a game with real cards is kept until someone wins', async ({ page }) => {
   await button(page, 'Undo').click();
   await expect(page.getByText('Sample Ann wins!')).toBeHidden();
   await button(page, 'All games').click();
-  await expect(page.getByRole('link', { name: /In progress · round 1/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Not finished, round 1/ })).toBeVisible();
 });
 
 for (const [name, games] of samples<{ players: { name: string }[] }[]>('scorecards')) {
@@ -31,7 +31,7 @@ for (const [name, games] of samples<{ players: { name: string }[] }[]>('scorecar
     await page.goto('scorecard');
     await page.evaluate(([key, text]) => localStorage.setItem(key, text), [KEY, JSON.stringify(games)]);
     await page.reload();
-    await expect(page.getByRole('link', { name: /In progress|Won by/ })).toHaveCount(3);
+    await expect(page.getByRole('link', { name: /Not finished|Won by/ })).toHaveCount(3);
 
     await page.getByRole('link', { name: /Won by Sample Ann/ }).click();
     await expect(page.getByLabel('Round 2, Sample Ann')).toHaveValue('30');

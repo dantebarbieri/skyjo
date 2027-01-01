@@ -1,6 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 
 interface Props {
   children: ReactNode;
@@ -40,29 +39,17 @@ export class GameErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <Card className="max-w-lg mx-auto mt-8">
-          <CardContent className="space-y-4">
-            <h2 className="text-3xl text-destructive text-center">
-              Something went wrong
-            </h2>
-            <p className="text-sm text-muted-foreground text-center">
-              {this.props.fallbackMessage ?? 'An unexpected error occurred during rendering.'}
-            </p>
-            {import.meta.env.DEV && this.state.error && (
-              <pre className="text-xs bg-muted p-3 rounded-md overflow-auto max-h-40">
-                {this.state.error.message}
-              </pre>
-            )}
-            <div className="flex gap-2 justify-center">
-              <Button variant="outline" onClick={this.handleReset}>
-                Try Again
-              </Button>
-              <Button variant="default" onClick={() => window.location.reload()}>
-                Reload Page
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="mx-auto max-w-lg space-y-4 p-4">
+          <h1 className="text-4xl sm:text-5xl">Something went wrong</h1>
+          <p>{this.props.fallbackMessage ?? 'This page stopped working. Loading it again usually helps, and your game is kept.'}</p>
+          {import.meta.env.DEV && this.state.error && (
+            <pre className="max-h-40 overflow-auto rounded-md bg-muted p-3 text-sm">{this.state.error.message}</pre>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="lg" variant="outline" onClick={this.handleReset}>Try again</Button>
+            <Button size="lg" onClick={() => window.location.reload()}>Load the page again</Button>
+          </div>
+        </div>
       );
     }
 

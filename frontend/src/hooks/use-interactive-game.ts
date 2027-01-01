@@ -18,6 +18,7 @@ import {
   SetGenomeResponseSchema,
 } from '@/schemas';
 import { soleHumanSeat, type LocalSubmission } from '@/lib/local-history';
+import { saveAge } from '@/lib/save-age';
 import { loadedWasm } from '@/hooks/use-wasm';
 import { API } from '@/lib/paths';
 
@@ -80,20 +81,36 @@ export interface GameSaveData {
   /** Identifies the game for history submission (absent in older saves). */
   client_game_id?: string;
   started_at?: string;
+  /** `RULES_REV` of the engine it was played with (absent in older saves, see `saveAge`). */
+  rules_rev?: number;
 }
 
-const GameSaveDataSchema = z.object({
+/** The first saves, of April 2026, did not say who is a bot. All of them are too old (see `saveAge`). */
+function markFirstSaves(data: unknown): unknown {
+  const save = data as { config?: { player_types?: unknown } } | null;
+  if (!save?.config || typeof save.config !== 'object' || save.config.player_types !== undefined) return data;
+  return { ...save, config: { ...save.config, player_types: [] }, rules_rev: 0 };
+}
+
+const GameSaveDataSchema = z.preprocess(markFirstSaves, z.object({
   config: PlayConfigSchema,
   actions: z.array(PlayerActionSchema),
   client_game_id: z.string().optional(),
   started_at: z.string().optional(),
-});
+  rules_rev: z.number().optional(),
+}));
 
 function newGameMeta() {
   return { client_game_id: crypto.randomUUID(), started_at: new Date().toISOString() };
 }
 
 const STORAGE_KEY = 'skyjo-play-save';
+
+const DAMAGED = 'This is not a saved Skyjo game, or it is damaged, so it cannot be opened. You can start a new game.';
+const REFUSED = {
+  old: 'This game is from an older version of Skyjo and cannot be opened. You can start a new game.',
+  newer: 'This game is from a newer version of Skyjo. Reload the page, then open it again.',
+};
 
 interface UseInteractiveGame {
   phase: PlayPhase;
@@ -107,6 +124,8 @@ interface UseInteractiveGame {
   /** What led to `gameState`, if it came from a move. */
   lastAction: PlayerAction | null;
   hasSavedGame: boolean;
+  /** A game is kept in this browser, but from a version that dealt other cards. */
+  savedGameTooOld: boolean;
   playerTypes: PlayerType[];
   gameId: number | null;
   lastConfig: PlayConfig | null;
@@ -229,12 +248,25 @@ function loadSavedGame(): GameSaveData | null {
   return null;
 }
 
+/** What the browser keeps. A game that cannot be judged counts as good, and says so when it is opened. */
+function savedGameState(): 'none' | 'good' | 'old' {
+  const saved = loadSavedGame();
+  if (!saved) return 'none';
+  const mod = loadedWasm();
+  try {
+    return mod && saveAge(mod, saved) === 'old' ? 'old' : 'good';
+  } catch {
+    return 'good';
+  }
+}
+
 /** The saved game for the home page: null without one, or when it is over. Needs the engine to be loaded. */
 export function savedGameSummary(): { round: number; others: string } | null {
   const saved = loadSavedGame();
   const mod = loadedWasm();
   if (!saved || !mod) return null;
   try {
+    if (saveAge(mod, saved) !== 'current') return null;
     const result = extractRoundHistory(mod, saved.config, saved.actions);
     if ('error' in result) return null;
     mod.destroy_interactive_game(result.gameId);
@@ -252,7 +284,7 @@ export function savedGameSummary(): { round: number; others: string } | null {
 
 function saveToStorage(config: PlayConfig, actions: PlayerAction[], meta: { client_game_id: string; started_at: string } | null) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, actions, ...meta }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, actions, ...meta, rules_rev: wasmMod?.rules_rev() }));
   } catch { /* storage full — silently fail */ }
 }
 
@@ -268,7 +300,7 @@ export function useInteractiveGame(): UseInteractiveGame {
   const [showStartingPlayer, setShowStartingPlayer] = useState(false);
   const [startingPlayerIndex, setStartingPlayerIndex] = useState<number | null>(null);
   const [lastAction, setLastAction] = useState<PlayerAction | null>(null);
-  const [hasSavedGame, setHasSavedGame] = useState(() => loadSavedGame() !== null);
+  const [savedGame, setSavedGame] = useState(savedGameState);
   const [playerTypes, setPlayerTypes] = useState<PlayerType[]>([]);
   const [lastConfig, setLastConfig] = useState<PlayConfig | null>(null);
   const [pendingClearColumns, setPendingClearColumns] = useState<PendingColumnClear[] | null>(null);
@@ -297,7 +329,7 @@ export function useInteractiveGame(): UseInteractiveGame {
   const autoSave = useCallback(() => {
     if (configRef.current) {
       saveToStorage(configRef.current, actionsRef.current, metaRef.current);
-      setHasSavedGame(true);
+      setSavedGame('good');
     }
   }, []);
 
@@ -325,11 +357,11 @@ export function useInteractiveGame(): UseInteractiveGame {
             }))
           ));
           if (!setResult.ok) {
-            setError('Failed to load genetic model: ' + (setResult.error || 'unknown error'));
+            setError('This version of Genetic does not work here. Choose another one.');
             return;
           }
         } catch {
-          setError('Could not download genetic model. Make sure the game server is running.');
+          setError('Genetic needs the internet, and the server cannot be reached. Choose another bot, or try again later.');
           return;
         }
       }
@@ -371,7 +403,7 @@ export function useInteractiveGame(): UseInteractiveGame {
       setPhase(derivePhase(createData.state));
 
       saveToStorage(config, [], metaRef.current);
-      setHasSavedGame(true);
+      setSavedGame('good');
     } catch (e) {
       setError(String(e));
     }
@@ -603,18 +635,19 @@ export function useInteractiveGame(): UseInteractiveGame {
     try {
       setError(null);
       const mod = await ensureWasm();
-
-      // Destroy previous game if any
-      if (gameIdRef.current !== null) {
-        mod.destroy_interactive_game(gameIdRef.current);
-        gameIdRef.current = null;
-      }
-
-      const result = extractRoundHistory(mod, saveData.config, saveData.actions);
-      if ('error' in result) {
-        setError(result.error);
+      const age = saveAge(mod, saveData);
+      if (age !== 'current') {
+        setError(REFUSED[age]);
         return;
       }
+      const result = extractRoundHistory(mod, saveData.config, saveData.actions);
+      if ('error' in result) {
+        setError(DAMAGED);
+        return;
+      }
+
+      // Destroy previous game if any
+      if (gameIdRef.current !== null) mod.destroy_interactive_game(gameIdRef.current);
 
       gameIdRef.current = result.gameId;
       configRef.current = saveData.config;
@@ -624,21 +657,18 @@ export function useInteractiveGame(): UseInteractiveGame {
           ? { client_game_id: saveData.client_game_id, started_at: saveData.started_at }
           : newGameMeta();
       setClientGameId(metaRef.current.client_game_id);
-      // Backwards compat: old saves don't have player_types
-      setPlayerTypes(
-        saveData.config.player_types ||
-        Array(saveData.config.num_players).fill('Human' as PlayerType)
-      );
+      setPlayerTypes(saveData.config.player_types);
       setLastAction(null);
       setStartingPlayerIndex(result.starter);
       setGameState(result.state);
       setRoundHistory(result.roundHistory);
       setShowStartingPlayer(false);
       setPhase(derivePhase(result.state));
-    } catch (e) {
-      setError(String(e));
+      autoSave();
+    } catch {
+      setError(DAMAGED);
     }
-  }, []);
+  }, [autoSave]);
 
   const resumeGame = useCallback(() => {
     const saveData = loadSavedGame();
@@ -653,31 +683,22 @@ export function useInteractiveGame(): UseInteractiveGame {
       config: configRef.current,
       actions: actionsRef.current,
       ...metaRef.current,
+      rules_rev: wasmMod?.rules_rev(),
     };
     return JSON.stringify(saveData);
   }, []);
 
+  // What the browser keeps is only replaced once the file has opened.
   const importGame = useCallback((json: string) => {
+    let data: unknown;
     try {
-      const result = GameSaveDataSchema.safeParse(JSON.parse(json));
-      if (!result.success) {
-        setError('Invalid save data');
-        return;
-      }
-      const saveData = result.data;
-      // Save to localStorage too
-      saveToStorage(
-        saveData.config,
-        saveData.actions,
-        saveData.client_game_id && saveData.started_at
-          ? { client_game_id: saveData.client_game_id, started_at: saveData.started_at }
-          : null,
-      );
-      setHasSavedGame(true);
-      restoreFromSave(saveData);
+      data = JSON.parse(json);
     } catch {
-      setError('Failed to parse save data');
+      data = null;
     }
+    const save = GameSaveDataSchema.safeParse(data);
+    if (save.success) restoreFromSave(save.data);
+    else setError(DAMAGED);
   }, [restoreFromSave]);
 
   const localSubmission = useCallback((): LocalSubmission | null => {
@@ -726,7 +747,7 @@ export function useInteractiveGame(): UseInteractiveGame {
     setShowStartingPlayer(false);
     setPendingClearColumns(null);
     clearStorage();
-    setHasSavedGame(false);
+    setSavedGame('none');
   }, []);
 
   return {
@@ -738,7 +759,8 @@ export function useInteractiveGame(): UseInteractiveGame {
     showStartingPlayer,
     startingPlayerIndex,
     lastAction,
-    hasSavedGame,
+    hasSavedGame: savedGame === 'good',
+    savedGameTooOld: savedGame === 'old',
     playerTypes,
     gameId: gameIdRef.current,
     lastConfig,

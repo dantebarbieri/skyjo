@@ -192,11 +192,13 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
 }
 
 /** The cards of whoever plays at this side of the table, with the piles on the right, under the thumb. */
-export function NearSide({ view, near, you, live, own, pile, tight, narrow, flipping, onFlipping, onAction }: {
+export function NearSide({ view, near, you, live, label, own, pile, tight, narrow, flipping, onFlipping, onAction }: {
   view: TableView;
   near: number;
   you: number | null;
   live?: boolean;
+  /** What this is called, where a page has several. */
+  label?: string;
   /** Widths of a card. */
   own: number;
   pile: number;
@@ -254,7 +256,7 @@ export function NearSide({ view, near, you, live, own, pile, tight, narrow, flip
     <section
       ref={root}
       data-near
-      aria-label={you === near ? 'Your cards and the piles' : `${possessive(view.names[near])} cards and the piles`}
+      aria-label={label ?? (you === near ? 'Your cards and the piles' : `${possessive(view.names[near])} cards and the piles`)}
       className="grid px-2.5"
       onKeyDown={onArrow}
       onFocus={() => { here.current = true; }}
