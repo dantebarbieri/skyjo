@@ -67,7 +67,7 @@ async function openRoom() {
       </Routes>
     </MemoryRouter>,
   );
-  await screen.findByText('Room ABC234');
+  await screen.findByRole('heading', { name: 'Room ABC234' });
 }
 
 /** Switch to another app long enough for the server to release the seat. */
@@ -118,7 +118,7 @@ describe('returning to a party lobby after the seat was released', () => {
       await goAwayAndReturn();
       await waitFor(() => expect(posts).toHaveBeenCalledTimes(times));
       expect(posts).toHaveBeenLastCalledWith(`/skyjo/api/party/${PARTY}`, { player_name: 'Mom' });
-      expect(await screen.findByText('Room ABC234')).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Room ABC234' })).toBeInTheDocument();
       expect(loadPartySeat(PARTY)?.session_token).toBe('new');
       expect(loadOnlineSession()?.session_token).toBe('new');
     }
@@ -153,7 +153,7 @@ describe('returning to a party lobby after the seat was released', () => {
         <Routes><Route path="rooms/:roomCode" element={<PlayOnlineRoute />} /></Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByText('Session Expired')).toBeInTheDocument();
+    expect(await screen.findByText('Your seat is gone')).toBeInTheDocument();
     expect(posts).not.toHaveBeenCalled();
   });
 });

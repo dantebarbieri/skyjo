@@ -87,7 +87,7 @@ export default function LeaderboardRoute() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-4xl sm:text-5xl">Finished games</h1>
+      <h1 className="text-4xl sm:text-5xl">Leaderboard</h1>
 
       <Card>
         <CardHeader>

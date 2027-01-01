@@ -1,5 +1,5 @@
-import { useMemo, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, Minus, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -113,7 +113,7 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
           <span className="text-sm">{node.action}</span>
           {node.detail && (
             <Collapsible>
-              <CollapsibleTrigger className="ml-1 min-h-11 cursor-pointer text-sm text-muted-foreground underline underline-offset-4">
+              <CollapsibleTrigger className="ml-1 min-h-11 min-w-11 cursor-pointer text-sm text-muted-foreground underline underline-offset-4">
                 Why?
               </CollapsibleTrigger>
               <CollapsibleContent>
@@ -239,10 +239,20 @@ function StrategyDetail({ strategy, concepts }: { strategy: StrategyDescription;
 }
 
 function CommonConcepts({ concepts }: { concepts: CommonConcept[] }) {
+  // A link to one of them opens the list first.
+  const { hash } = useLocation();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = hash ? box.current?.querySelector(`[id="${CSS.escape(hash.slice(1))}"]`) : null;
+    const details = target?.closest('details');
+    if (!details) return;
+    details.open = true;
+    target!.scrollIntoView();
+  }, [hash]);
   return (
-    <section className="max-w-2xl space-y-3">
+    <div ref={box} className="max-w-2xl">
+    <More label="Ideas that several bots use">
       <h2 id="common-concepts" className="scroll-mt-4 text-3xl">How bots think</h2>
-      <p>Several bots use the same ideas. This is what they mean.</p>
       <dl className="space-y-4">
         {concepts.map((concept) => (
           <div key={concept.id} id={`concept-${concept.id}`} className="scroll-mt-4">
@@ -254,7 +264,8 @@ function CommonConcepts({ concepts }: { concepts: CommonConcept[] }) {
           </div>
         ))}
       </dl>
-    </section>
+    </More>
+    </div>
   );
 }
 

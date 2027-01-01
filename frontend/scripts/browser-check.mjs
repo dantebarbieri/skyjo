@@ -46,16 +46,15 @@ function check(ok, what, detail = '') {
 }
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const nameBox = (page) => page.getByPlaceholder('Your Name');
+const nameBox = (page) => page.getByLabel('Your name');
 const linksOf = (page) => page.$$eval('a[href]', (links) => links.filter((link) => link.origin === location.origin).map((link) => link.pathname));
 const inside = (path) => path === '/' || path.startsWith(`${BASE}/`) || path.startsWith('/accounts/');
 const ROOM = /\/skyjo\/rooms\/([A-Z0-9]{6})$/;
 
 /** Creates a room from the open online page and gives its code. */
 async function createRoom(page, name) {
-  await button(page, 'Create Room').click();
   if (name) await nameBox(page).fill(name);
-  await button(page, 'Create').click();
+  await button(page, 'Create room').click();
   await page.waitForURL(ROOM);
   return ROOM.exec(page.url())[1];
 }
@@ -74,9 +73,7 @@ async function playUntil(page, done) {
 async function playTheComputer(page) {
   await page.evaluate(() => localStorage.removeItem('skyjo-play-save'));
   await page.goto(`${page.site}/play/local`);
-  await page.getByRole('combobox').nth(3).click();
-  await page.getByRole('option', { name: /Greedy/ }).first().click();
-  await button(page, 'Start New Game').click();
+  await button(page, 'Start game').click();
   // Two flips each, then at least one whole turn each.
   return playUntil(page, () => page.evaluate(() => (JSON.parse(localStorage.getItem('skyjo-play-save') ?? '{}').actions?.length ?? 0) >= 9));
 }
@@ -116,7 +113,7 @@ async function checkSite(browser, host, accounts) {
 
   check(await playTheComputer(ann), 'local game: the computer answers a move');
   await ann.reload();
-  await button(ann, 'Resume Saved Game').click();
+  await button(ann, 'Continue your game').click();
   await ann.getByRole('heading', { name: /turn$/ }).waitFor();
   check(true, 'local game: resumed after a refresh');
   await ann.goto(site);
@@ -134,27 +131,26 @@ async function checkSite(browser, host, accounts) {
   check(!await ann.evaluate(() => document.documentElement.classList.contains('dark')), 'theme: back to following the device');
 
   await ann.goto(`${site}/simulator`);
-  await button(ann, 'Run & Save Histories').click();
-  await ann.getByText('Win Rate').first().waitFor();
-  await ann.waitForFunction(() => localStorage.getItem('skyjo_cache_index'));
-  check(true, 'simulator runs and keeps its result');
+  await button(ann, 'Let them play').click();
+  await ann.getByText('100 of 100 games played').waitFor();
+  check(true, 'simulator runs');
 
   await ann.goto(`${site}/play/online`);
   const code = await createRoom(ann, 'Ann');
   await ann.evaluate(() => {
     navigator.clipboard.writeText = async (text) => { window.copied = text; };
   });
-  await button(ann, 'Copy Link').click();
+  await button(ann, 'Copy link').click();
   const invite = await ann.evaluate(() => window.copied);
   check(invite === `${site}/rooms/${code}`, 'invitation link', invite);
   const bo = await open(await browser.newContext());
   await bo.goto(invite);
   await nameBox(bo).fill('Bo');
   await button(bo, 'Join').click();
-  await button(bo, 'Ready Up').click();
-  await button(ann, 'Start Game').click();
+  await button(bo, 'I am ready').click();
+  await button(ann, 'Start game').click();
   const mayMove = (page) => offers(page).count();
-  await ann.waitForFunction(() => !document.body.innerText.includes('Start Game'));
+  await ann.waitForFunction(() => !document.body.innerText.includes('Start game'));
   let turns = 0;
   for (let i = 0; i < 30 && turns < 5; i++) {
     for (const page of [ann, bo]) {
@@ -166,7 +162,7 @@ async function checkSite(browser, host, accounts) {
     await ann.waitForTimeout(150);
   }
   check(turns >= 5, 'online game: both play over a WebSocket', `${turns} moves`);
-  const boardOf = (page) => page.evaluate(() => /Connected/.test(document.body.innerText) && !/Join Room/.test(document.body.innerText));
+  const boardOf = (page) => page.evaluate(() => /Connected/.test(document.body.innerText) && !/Join room/.test(document.body.innerText));
   await bo.reload();
   await bo.getByText('Connected', { exact: true }).waitFor();
   check((await boardOf(bo)) && bo.url() === invite, 'online game: rejoined after a refresh', bo.url());
@@ -175,7 +171,7 @@ async function checkSite(browser, host, accounts) {
   check(true, 'online game: the old room address leads to the new one');
   await bo.goto(`${site}/play/online`);
   await bo.waitForURL(invite);
-  check(true, 'online game: "Play Online" goes back to it');
+  check(true, 'online game: "Play with friends" goes back to it');
 
   const party = `${site}/party/${randomUUID()}`;
   const cy = await open(await browser.newContext());
@@ -224,7 +220,7 @@ async function checkSite(browser, host, accounts) {
   await ann.getByRole('link', { name: 'Simulator' }).first().waitFor();
   check(true, 'offline: a page reloads');
   await ann.goto(`${site}/rooms/ABC234`);
-  await ann.getByText('Server unavailable').waitFor();
+  await ann.getByText('The game server cannot be reached').waitFor();
   check(true, 'offline: a deep link gets the app');
   check(await playTheComputer(ann), 'offline: the computer answers a move');
   host.down = false;
@@ -284,7 +280,7 @@ async function checkAccounts(browser, host, accounts) {
   const target = new URL(await page.getByRole('link', { name: 'sign in', exact: true }).last().getAttribute('href'), origin);
   check(target.pathname === '/accounts/login' && target.searchParams.get('return_to') === `${BASE}/play/online`, 'signed out: "sign in" comes back to the lobby', target.href);
   const code = await createRoom(page, 'Ann');
-  await button(page, 'Ready Up').or(button(page, 'Leave')).first().waitFor();
+  await button(page, 'I am ready').or(button(page, 'Leave')).first().waitFor();
   check(seats.join('|') === '', 'signed out: a room is created by name, without a token', seats.join('|'));
 
   // A turn alert opens the room's address, on a device that has never seen the game.
@@ -336,13 +332,13 @@ async function checkAccounts(browser, host, accounts) {
   check(seats.join('|') === 'Bearer game-jwt', 'signed in: the room is created with the account', seats.join('|'));
 
   await lobby();
-  await page.getByRole('combobox').click();
+  await page.getByRole('combobox', { name: 'Kind of match' }).click();
   await page.getByRole('option', { name: 'Rated' }).click();
-  await button(page, 'Find Match').click();
+  await button(page, 'Find a match').click();
   await page.getByText('Searching for a Rated match').waitFor();
   accounts.match = { state: 'none' };
   await page.reload();
-  await button(page, 'Find Match').click();
+  await button(page, 'Find a match').click();
   await page.getByText('Searching for a Casual match').waitFor();
   check(accounts.queued.join() === 'skyjo:ffa,party', "find a match: accounts takes both requests, and casual is the portal's queue", accounts.queued.join());
   accounts.match = { state: 'reserved', request_id: 'r' };
@@ -430,7 +426,7 @@ async function checkSharing(browser, host, accounts, issuer) {
   autoplay(ben);
   await new Promise((resolve) => ben.addEventListener('open', resolve));
   ben.send(JSON.stringify({ type: 'SetReady', ready: true }));
-  await button(page, 'Start Game').click();
+  await button(page, 'Start game').click();
 
   const share = button(page, 'Share replay');
   await page.getByRole('heading', { name: 'Game over' }).waitFor({ timeout: 90_000 });

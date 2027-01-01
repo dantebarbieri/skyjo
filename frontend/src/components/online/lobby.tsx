@@ -39,7 +39,7 @@ const list = new Intl.ListFormat('en');
 /** Why the game cannot start yet, and what helps. */
 function waitingFor({ players, creator }: RoomLobbyState): string | null {
   const free = players.filter(isFree).length;
-  if (free) return `${free === 1 ? 'One seat is' : `${free} seats are`} still free. Invite someone, add a bot or remove the seat.`;
+  if (free) return `${free === 1 ? 'One seat is' : `${free} seats are`} still free. Invite someone${players.length > 2 ? ', add a bot or remove the seat' : ' or add a bot'}.`;
   const away = players.filter((player) => isPerson(player) && !player.connected);
   if (away.length) return `${list.format(away.map(({ name }) => name))} ${away.length === 1 ? 'is' : 'are'} not connected right now.`;
   const notReady = players.filter((player, i) => isPerson(player) && i !== creator && !player.ready);
@@ -257,7 +257,7 @@ function ManagePlayer({ player, onClose, onPromote, onKick, onBan }: {
   const row = (label: string, hint: ReactNode, onClick: () => void, close = true) => (
     <Button
       variant="outline"
-      className="grid h-auto justify-items-start gap-0 py-2 text-left"
+      className="grid h-auto justify-start justify-items-start gap-0 py-2 text-left"
       onClick={() => { onClick(); if (close) onClose(); }}
     >
       {label} <span className="text-sm font-normal text-muted-foreground">{hint}</span>

@@ -95,7 +95,7 @@ export function JoinOrCreate({ invitedTo, onCreate, onJoin, error }: {
           <Button type="submit" size="lg" className="w-full" disabled={busy}>Join</Button>
         </form>
         {account}
-        <p><Link to="/play/online" className="link">Use another code, or start your own room</Link></p>
+        <p><Link to="/play/online" className="link inline-flex min-h-11 items-center">Use another code, or start your own room</Link></p>
       </div>
     );
   }

@@ -20,12 +20,11 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 - **PWA support** — install as an app, works offline
 
 ### Simulate
-- **Batch simulation** — run up to millions of games and view aggregate statistics (win rates, score distributions, average rounds)
+- **Bots against bots** — let them play up to 10,000 games and see who wins
 - **11 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, and Genetic (neural network)
 - **Extensible rules** — the engine supports alternate rule sets (currently Standard rules; the architecture allows adding variants like "Aunt Janet Rules")
 - **Game replay** — step through any game turn-by-turn with an animated board
 - **Shared replays** — turn a finished online game into a link anyone can open, with nobody's name but yours
-- **Live visualization** — watch games play out in real time with adjustable speed
 - **Deterministic** — every simulation is seeded and fully reproducible
 
 ### Train

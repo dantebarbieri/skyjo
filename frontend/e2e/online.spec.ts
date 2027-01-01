@@ -8,7 +8,7 @@ test('two people play, and one refreshes', async ({ page, browser, host }) => {
   const other = await browser.newContext({ baseURL: `${host.site}/`, serviceWorkers: 'block' });
   const bo = await other.newPage();
   await joinRoom(bo, code, 'Bo');
-  await button(page, 'Start Game').click();
+  await button(page, 'Start game').click();
   await playTogether([page, bo], 5);
   await bo.reload();
   await expect(connected(bo)).toBeVisible();

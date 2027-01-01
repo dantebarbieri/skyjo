@@ -6,7 +6,7 @@ Nothing here is real. Older code played these games with made-up names, so
 they can be public.
 
 Never edit or remove a sample to make a check pass. If an old one cannot open
-any more, people lose that data.
+any more, people lose that data. Only Dante decides that something is not needed.
 
 | Directory | What | Checked by |
 | --- | --- | --- |
@@ -38,13 +38,23 @@ shared replay.
 Version 2 of the database is missing: migration 003 dropped its tables, so
 nothing of it is left anywhere.
 
-## Saves that are already lost
+## Saves from before December 9, 2026
 
 A save holds a seed and every move, so it opens right only while the same seed
 deals the same cards. Two old changes broke that, in April and on December 9,
-2026. The saves from before (`4b20f27` to `1457e67`) open as another game or
-not at all. `LOST` in `local.spec.ts` lists them, so that no newer save can
+2026 (`b2c38bd`). Dante decided on December 31, 2026 that nobody needs saves from
+before. They are refused in plain words, and never stand in the way of a new
+game. `LOST` in `local.spec.ts` lists the samples, so that no newer save can
 join them unnoticed.
+
+`frontend/src/lib/save-age.ts` tells them apart:
+
+| A save with | Written by | Opens |
+| --- | --- | --- |
+| `rules_rev` | Versions since this check | If it is the engine's `RULES_REV` |
+| `client_game_id` or `started_at` | `0a178c9` (December 14) and later | Yes |
+| Neither | `b2c38bd` (December 9) up to then, or older | Unless its moves prove that the cards or the bots were others |
+| No `player_types` | `4b20f27` (April) | No |
 
 ## Adding a sample
 

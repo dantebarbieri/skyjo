@@ -85,13 +85,20 @@ export interface GameSaveData {
   rules_rev?: number;
 }
 
-const GameSaveDataSchema = z.object({
+/** The first saves, of April 2026, did not say who is a bot. All of them are too old (see `saveAge`). */
+function markFirstSaves(data: unknown): unknown {
+  const save = data as { config?: { player_types?: unknown } } | null;
+  if (!save?.config || typeof save.config !== 'object' || save.config.player_types !== undefined) return data;
+  return { ...save, config: { ...save.config, player_types: [] }, rules_rev: 0 };
+}
+
+const GameSaveDataSchema = z.preprocess(markFirstSaves, z.object({
   config: PlayConfigSchema,
   actions: z.array(PlayerActionSchema),
   client_game_id: z.string().optional(),
   started_at: z.string().optional(),
   rules_rev: z.number().optional(),
-});
+}));
 
 function newGameMeta() {
   return { client_game_id: crypto.randomUUID(), started_at: new Date().toISOString() };
@@ -650,11 +657,7 @@ export function useInteractiveGame(): UseInteractiveGame {
           ? { client_game_id: saveData.client_game_id, started_at: saveData.started_at }
           : newGameMeta();
       setClientGameId(metaRef.current.client_game_id);
-      // Backwards compat: old saves don't have player_types
-      setPlayerTypes(
-        saveData.config.player_types ||
-        Array(saveData.config.num_players).fill('Human' as PlayerType)
-      );
+      setPlayerTypes(saveData.config.player_types);
       setLastAction(null);
       setStartingPlayerIndex(result.starter);
       setGameState(result.state);

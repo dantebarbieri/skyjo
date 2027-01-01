@@ -81,7 +81,7 @@ test('an online turn fits a phone, with a clock', async ({ page, browser, host }
   const other = await browser.newContext({ baseURL: `${host.site}/`, serviceWorkers: 'block' });
   const bo = await other.newPage();
   await joinRoom(bo, code, 'Bo');
-  await button(page, 'Start Game').click();
+  await button(page, 'Start game').click();
   await expect(async () => {
     for (const person of [page, bo]) if (!(await take(page).isVisible())) await move(person);
     await expect(take(page)).toBeEnabled({ timeout: 200 });

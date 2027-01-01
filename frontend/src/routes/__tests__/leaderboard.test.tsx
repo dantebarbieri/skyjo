@@ -50,8 +50,8 @@ describe('/leaderboard', () => {
     render(page());
     expect(await screen.findByText('Player 1')).toBeInTheDocument();
     expect(screen.getByText(/Mar.* 5.*2026$/)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search bots...')).toBeInTheDocument();
-    expect(screen.queryByText('My Games')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search bots')).toBeInTheDocument();
+    expect(screen.queryByText('Only my games')).not.toBeInTheDocument();
     expect(fetchMock.mock.calls[0][1]).toEqual({ headers: {} });
   });
 
@@ -59,7 +59,7 @@ describe('/leaderboard', () => {
     mockShared.account = { id: 'a', name: 'Ada', kind: 'full' };
     fetchMock.mockImplementation(() => Promise.resolve(answer(game('Ada', true))));
     render(page());
-    fireEvent.click(await screen.findByLabelText('My Games'));
+    fireEvent.click(await screen.findByLabelText('Only my games'));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('mine=true'), {
         headers: { Authorization: 'Bearer game-token' },

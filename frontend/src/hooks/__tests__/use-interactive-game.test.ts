@@ -10,6 +10,7 @@ const mockWasm = {
   apply_action: vi.fn(),
   apply_bot_action: vi.fn(),
   destroy_interactive_game: vi.fn(),
+  rules_rev: vi.fn(() => 2),
 };
 
 vi.mock('../../../pkg/skyjo_wasm.js', () => mockWasm);
@@ -248,6 +249,7 @@ describe('useInteractiveGame', () => {
     const parsed = JSON.parse(json!);
     expect(parsed.config).toEqual(config);
     expect(parsed.actions).toEqual([]);
+    expect(parsed.rules_rev).toBe(2);
   });
 
   it('importGame parses JSON and restores state via WASM', async () => {
@@ -279,6 +281,22 @@ describe('useInteractiveGame', () => {
       expect(result.current.phase).toBe('playing');
     });
     expect(mockWasm.create_interactive_game).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['from an older version', { rules_rev: 1, actions: [] }, /older version of Skyjo/],
+    ['from a newer version', { rules_rev: 3, actions: [] }, /newer version of Skyjo/],
+    ['with a move that is not possible', { actions: [{ type: 'DrawFromDeck' }] }, /older version of Skyjo/],
+    ['that is no game', { actions: 'none' }, /damaged/],
+  ])('refuses a file %s and keeps the game in the browser', async (_, save, message) => {
+    localStorageMock.setItem('skyjo-play-save', 'kept');
+    mockWasm.create_interactive_game.mockReturnValue(JSON.stringify({ game_id: 2, state: makeGameState({ type: 'ChooseDraw', player: 0, drawable_piles: [0] }) }));
+    mockWasm.apply_action.mockReturnValue(JSON.stringify({ error: 'no' }));
+    const { result } = renderHook(() => useInteractiveGame());
+    await act(async () => result.current.importGame(JSON.stringify({ config: makeConfig(), ...save })));
+    await waitFor(() => expect(result.current.error).toMatch(message));
+    expect(result.current.phase).toBe('setup');
+    expect(localStorageMock.getItem('skyjo-play-save')).toBe('kept');
   });
 
   it('phase transitions from initial_flips to playing', async () => {

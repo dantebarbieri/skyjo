@@ -159,6 +159,7 @@ export default function RulesRoute() {
               first round, whoever shows the most points starts. After that, whoever ended the last round does.
             </p>
             <Demo
+              label="Try it: the first two cards"
               start={SETUP}
               drawn={0}
               under={SETUP_UNDER}
@@ -180,6 +181,7 @@ export default function RulesRoute() {
             </ul>
             <p>The card you replace goes to the discard pile, even if it was face down.</p>
             <Demo
+              label="Try it: a turn"
               start={TURN}
               drawn={5}
               under={TWOS}
@@ -202,6 +204,7 @@ export default function RulesRoute() {
               cards, and not with negative ones. It also happens when the last cards are turned over at the end of a round.
             </p>
             <Demo
+              label="Try it: three of a kind"
               start={COLUMN}
               drawn={5}
               under={ONES}
@@ -224,6 +227,7 @@ export default function RulesRoute() {
               double, also in a tie. Zero and negative points are never doubled.
             </p>
             <Demo
+              label="Try it: going out"
               start={OUT}
               drawn={3}
               under={ONES}
@@ -263,7 +267,7 @@ export default function RulesRoute() {
               <li>Look at what the next player needs before you discard it.</li>
               <li>Only go out when you think that nobody has less than you.</li>
             </ul>
-            <p><Link to="/rules/strategies" className="link">See how each of the bots plays</Link></p>
+            <p><Link to="/rules/strategies" className="link inline-flex min-h-11 items-center">See how each of the bots plays</Link></p>
           </Section>
         </div>
       </div>

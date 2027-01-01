@@ -42,7 +42,8 @@ export function tableOf(cards: (CardValue | 'Hidden')[], more: Partial<TableView
 }
 
 /** A short hand to play, with the same cards, piles and steps as in a game. */
-export function Demo({ start, drawn, under, ask, tell }: {
+export function Demo({ label, start, drawn, under, ask, tell }: {
+  label: string;
   start: TableView;
   /** The next card of the deck. */
   drawn: CardValue;
@@ -110,10 +111,10 @@ export function Demo({ start, drawn, under, ask, tell }: {
   };
 
   return (
-    <div className="space-y-3 rounded-lg border bg-table px-1 py-3 sm:p-4">
+    <div className="space-y-3 rounded-lg border bg-table px-1 py-3 max-[22.5rem]:-mx-4 max-[22.5rem]:rounded-none max-[22.5rem]:border-x-0 sm:p-4">
       <p role="status" className="px-2 text-center font-semibold text-balance">{outcome ? tell(outcome) : ask(view, flipping)}</p>
       <div className="flex justify-center">
-        <NearSide view={view} near={0} you={0} own={44} pile={44} flipping={flipping} onFlipping={setFlipping} onAction={outcome ? undefined : act} />
+        <NearSide label={label} view={view} near={0} you={0} own={44} pile={44} flipping={flipping} onFlipping={setFlipping} onAction={outcome ? undefined : act} />
       </div>
       {outcome && (
         <div className="flex justify-center">

@@ -4,12 +4,12 @@ import type { Page } from '@playwright/test';
 import { expect, test, type Host, type Server } from './fixtures';
 import { inspect } from './known';
 import { samples, saves, type Save } from './samples';
-import { button, createRoom, deck, discard, gameOver, joinRoom, move, offers, openSave, roundOver, take } from './table';
+import { button, createRoom, deck, discard, gameOver, joinRoom, move, moreOptions, offers, openSave, roundOver, take } from './table';
 
 // The smallest phone, a usual one, one on its side, a tablet, and a desktop with a mouse.
 const DEVICES = {
   touch: [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 820, height: 1180 }],
-  mouse: [{ width: 1440, height: 900 }],
+  mouse: [{ width: 1440, height: 900 }, { width: 1280, height: 720 }],
 };
 
 interface Scene {
@@ -54,12 +54,25 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
     await expect(page.getByRole('link', { name: /^Continue your game/ })).toBeVisible();
   },
   'not-found': open('nowhere', heading('There is no page here')),
-  rules: open('rules', heading('How to Play Skyjo')),
-  strategies: open('rules/strategies', heading(/./)),
+  rules: open('rules', heading('How to play Skyjo')),
+  strategies: open('rules/strategies', heading('The bots')),
   'strategy-greedy': open('rules/strategies/Greedy', heading('Greedy')),
-  'strategy-genetic': open('rules/strategies/Genetic', heading('Neural Network')),
+  'strategy-genetic': open('rules/strategies/Genetic', heading('Genetic')),
   'play-menu': open('play', heading('How do you want to play?')),
-  setup: open('play/local', ({ page }) => expect(button(page, 'Start New Game')).toBeVisible()),
+  'strategy-decisions': async ({ page }) => {
+    await page.goto('rules/strategies/Statistician#common-concepts');
+    await expect(page.getByRole('heading', { name: 'How bots think' })).toBeInViewport();
+    await page.getByText('Exactly how it decides').click();
+    await expect(page.getByRole('heading', { name: 'Which pile to draw from' })).toBeVisible();
+  },
+  setup: open('play/local', ({ page }) => expect(button(page, 'Start game')).toBeVisible()),
+  'setup-more': async ({ page }) => {
+    await openSave(page, saves()[0][1].unfinished.save);
+    for (let i = 0; i < 3; i++) await button(page, 'Add a bot').click();
+    await button(page, 'Add a person').click();
+    await expect(page.getByLabel('Deal number')).toBeVisible();
+    await expect(page.getByRole('alert')).toBeVisible();
+  },
   'table-first-flips': async ({ page }) => {
     await openSave(page, { config: people(2), actions: [] });
     await expect(offers(page).first()).toBeVisible();
@@ -111,21 +124,42 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
     await openSave(page, newest.finished.save);
     await expect(gameOver(page)).toBeVisible();
   },
-  online: open('play/online', ({ page }) => expect(button(page, 'Create Room')).toBeVisible()),
+  online: open('play/online', ({ page }) => expect(button(page, 'Create room')).toBeVisible()),
   'online-signed-in': async ({ page, host }) => {
     host.signIn(randomUUID(), 'Ada');
     await page.goto('play/online');
     await expect(page.getByText('Playing as Ada')).toBeVisible();
   },
   party: open(`party/${randomUUID()}`, ({ page }) => expect(page.getByRole('textbox', { name: /name/i })).toBeVisible()),
+  invited: async ({ page, friend }) => {
+    await page.goto(`rooms/${await createRoom(await friend(), 'Ann')}`);
+    await expect(button(page, 'Join')).toBeVisible();
+  },
+  'lobby-waiting': async ({ page }) => {
+    await createRoom(page, 'Ann');
+    await button(page, 'Add a seat').click();
+    await button(page, 'Add a bot to seat 2').click();
+    await expect(button(page, 'Remove this seat')).toBeVisible();
+    await moreOptions(page).click();
+    await expect(page.getByLabel(/^How .* plays$/)).toBeVisible();
+  },
+  'lobby-guest': async ({ page, friend }) => {
+    await joinRoom(page, await createRoom(await friend(), 'Ann'), 'Bartholomew Longname');
+    await expect(button(page, 'Not ready after all')).toBeVisible();
+  },
+  'lobby-options': async ({ page, friend }) => {
+    await joinRoom(await friend(), await createRoom(page, 'Ann'), 'Bartholomew Longname');
+    await button(page, 'Options for Bartholomew Longname').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  },
   lobby: async ({ page, friend }) => {
     await joinRoom(await friend(), await createRoom(page, 'Ann'), 'Bartholomew Longname');
-    await expect(button(page, 'Start Game')).toBeEnabled();
+    await expect(button(page, 'Start game')).toBeEnabled();
   },
   'online-table': async ({ page, friend }) => {
     const other = await friend();
     await joinRoom(other, await createRoom(page, 'Ann'), 'Bartholomew Longname');
-    await button(page, 'Start Game').click();
+    await button(page, 'Start game').click();
     await expect(async () => {
       // Until it is the turn of the one who looks.
       for (const person of [page, other]) if (!(await take(page).isVisible())) await move(person);
@@ -145,12 +179,11 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
   },
   'scorecard-unfinished': manual(/Sample Cleo/),
   'scorecard-finished': manual(/Won by/),
-  simulator: open('simulator', heading('Skyjo Simulator')),
+  simulator: open('simulator', heading('Bots against bots')),
   'simulator-results': async ({ page }) => {
     await page.goto('simulator');
-    await button(page, 'Run & Save Histories').click();
-    await page.waitForFunction(() => localStorage.getItem('skyjo_cache_index'));
-    await expect(page.getByText('Win Rate').first()).toBeVisible();
+    await button(page, 'Let them play').click();
+    await expect(page.getByText('100 of 100 games played')).toBeVisible();
   },
   leaderboard: open('leaderboard', ({ page }) => expect(page.getByRole('button', { name: 'View' }).first()).toBeVisible()),
   'score-sheet': async ({ page }) => {

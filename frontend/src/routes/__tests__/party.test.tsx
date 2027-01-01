@@ -145,7 +145,7 @@ describe('PartyRoute', () => {
     savePartySeat(PARTY, { room_code: 'XYZ789', session_token: 'old', player_index: 0 });
     fetchMock.mockRejectedValue(new TypeError('failed'));
     renderParty('#name=Mom');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server cannot be reached');
     expect(posts()).toHaveLength(0);
     expect(loadPartySeat(PARTY)).not.toBeNull();
   });

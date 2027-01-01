@@ -35,20 +35,22 @@ export const others = (page: Page) => page.getByRole('list', { name: /^Other pla
 /** Everything the table says about whose turn it is and what is open. */
 export const table = (page: Page) => page.locator('body').innerText();
 
+export const moreOptions = (page: Page) => page.getByText('More options', { exact: true });
+
+/** Opens a file on the setup page. `save` may be anything, to see what happens with a damaged file. */
 export async function openSave(page: Page, save: unknown) {
   await page.goto('play/local');
-  await expect(button(page, 'Import Game')).toBeVisible();
+  await moreOptions(page).click();
   const chooser = page.waitForEvent('filechooser');
-  await button(page, 'Import Game').click();
-  await (await chooser).setFiles({ name: 'save.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(save)) });
+  await button(page, 'Open a saved game file').click();
+  const text = typeof save === 'string' ? save : JSON.stringify(save);
+  await (await chooser).setFiles({ name: 'save.json', mimeType: 'application/json', buffer: Buffer.from(text) });
 }
 
-/** A seat at the computer on this device, as the setup page offers it. */
+/** One person and one bot, as the setup page opens. */
 export async function startAgainstTheComputer(page: Page) {
   await page.goto('play/local');
-  await page.getByRole('combobox').nth(3).click();
-  await page.getByRole('option', { name: /Greedy/ }).first().click();
-  await button(page, 'Start New Game').click();
+  await button(page, 'Start game').click();
 }
 
 export const actionsSaved = (page: Page) =>
@@ -58,18 +60,17 @@ export const ROOM = /\/rooms\/([A-Z0-9]{6})$/;
 
 export async function createRoom(page: Page, name: string) {
   await page.goto('play/online');
-  await button(page, 'Create Room').click();
-  await page.getByPlaceholder('Your Name').fill(name);
-  await button(page, 'Create').click();
+  await page.getByLabel('Your name').fill(name);
+  await button(page, 'Create room').click();
   await page.waitForURL(ROOM);
   return ROOM.exec(page.url())![1];
 }
 
 export async function joinRoom(page: Page, code: string, name: string) {
   await page.goto(`rooms/${code}`);
-  await page.getByPlaceholder('Your Name').fill(name);
+  await page.getByLabel('Your name').fill(name);
   await button(page, 'Join').click();
-  await button(page, 'Ready Up').click();
+  await button(page, 'I am ready').click();
 }
 
 /** The seat of a game, as the page keeps it for a refresh. */

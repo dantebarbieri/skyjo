@@ -116,7 +116,7 @@ describe('/rooms/:roomCode', () => {
     Object.assign(mockShared, { signedOut: true, account: null });
     const { rerender } = render(page('/rooms/ABC234'));
     expect(await screen.findByRole('link', { name: 'sign in' })).toHaveAttribute('href', '/accounts/login');
-    expect(screen.getByText('Join Room', { selector: 'h2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join' })).toBeInTheDocument();
     expect(sockets).toHaveLength(0);
 
     Object.assign(mockShared, { signedOut: false, account: ADA });
@@ -130,8 +130,8 @@ describe('/rooms/:roomCode', () => {
     storeOnlineSession(seat);
     render(page('/rooms/ABC234'));
     expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/accounts/login');
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Online Play' }));
-    expect(await screen.findByRole('button', { name: 'Create Room' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Play something else' }));
+    expect(await screen.findByRole('button', { name: 'Create room' })).toBeInTheDocument();
     expect(path()).toBe('/play/online');
     expect(loadOnlineSession('ABC234')).toEqual(seat);
     expect(sockets).toHaveLength(0);
@@ -162,7 +162,7 @@ describe('/rooms/:roomCode', () => {
     fetchMock.mockImplementation(async () => json({}, 401));
     render(page('/play/online'));
     await waitFor(() => expect(path()).toBe('/rooms/ABC234'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Back to Online Play' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Play with friends' }));
     await waitFor(() => expect(path()).toBe('/play/online'));
     expect(loadOnlineSession('ABC234')).toBeNull();
   });
