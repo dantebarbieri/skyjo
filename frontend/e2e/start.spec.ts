@@ -5,11 +5,13 @@ import { button, createRoom, offers, ROOM } from './table';
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 664 }, reducedMotion: 'reduce' });
 
-/** Taps and counts. (The glass tiles reach past their edges, hence the ratio.) What has to be tapped must be on screen already: nobody should have to look for it. */
+/** Taps and counts. (Of the large glass tiles, the words must be on screen.) What has to be tapped must be on screen already: nobody should have to look for it. */
 function finger(page: Page) {
   const taps: string[] = [];
   return Object.assign(async (target: Locator) => {
-    await expect(target).toBeInViewport({ ratio: 0.8 });
+    await expect(target).toBeVisible();
+    const words = target.locator('.pane-words');
+    await expect(await words.count() ? words : target).toBeInViewport({ ratio: 0.99 });
     taps.push(await target.innerText());
     await target.tap();
   }, { taps, page });

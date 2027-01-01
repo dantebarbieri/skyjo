@@ -78,7 +78,7 @@ function PriorityRuleItem({
       <Collapsible>
         <CollapsibleTrigger className="group min-h-11 w-full cursor-pointer text-left">
           <div className="flex items-start gap-1">
-            <div className="flex-1">{content}</div>
+            <div className="min-w-0 flex-1">{content}</div>
             <span className="text-muted-foreground text-sm shrink-0 mt-1 group-data-[state=open]:rotate-90 transition-transform">
               ▸
             </span>
@@ -109,7 +109,7 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
     return (
       <div className="flex items-start gap-2">
         <span className="text-primary font-medium text-sm shrink-0">→</span>
-        <div>
+        <div className="min-w-0">
           <span className="text-sm">{node.action}</span>
           {node.detail && (
             <Collapsible>
@@ -134,20 +134,20 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
 
   // Condition node
   return (
-    <div className={cn('space-y-1', depth > 0 && 'ml-4 pl-3 border-l-2 border-border')}>
+    <div className={cn('space-y-1', depth > 0 && 'border-l-2 pl-2 sm:ml-4 sm:pl-3 border-border')}>
       <div className="flex items-start gap-2">
         <Badge variant="outline" className="shrink-0 mt-0.5 text-sm px-1.5 py-0">
           If
         </Badge>
         <span className="text-sm font-medium">{node.test}</span>
       </div>
-      <div className="ml-4 pl-3 border-l-2 border-good space-y-1">
+      <div className="border-l-2 pl-2 sm:ml-4 sm:pl-3 border-good space-y-1">
         <span className="text-sm font-semibold text-good">
           Yes
         </span>
         <DecisionTreeLogic node={node.if_true} depth={depth + 1} />
       </div>
-      <div className="ml-4 pl-3 border-l-2 border-destructive space-y-1">
+      <div className="border-l-2 pl-2 sm:ml-4 sm:pl-3 border-destructive space-y-1">
         <span className="text-sm font-semibold text-destructive">
           No
         </span>
