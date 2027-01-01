@@ -120,15 +120,7 @@ impl Room {
     /// [`Self::start_game`] with a preset game id (a matchmade room opens its
     /// ledger match under that id before the game starts).
     pub fn start_game_with_id(&mut self, game_id: uuid::Uuid) -> Result<(), ServerError> {
-        if self.num_players != 2
-            && self.players.iter().any(
-                |p| matches!(&p.slot_type,PlayerSlotType::Bot{strategy} if strategy=="Grandmaster"),
-            )
-        {
-            return Err(ServerError::InvalidStrategy(
-                "Grandmaster requires two players".into(),
-            ));
-        }
+        self.validate_bot_seats(self.num_players)?;
         if self.phase != RoomPhase::Lobby {
             return Err(ServerError::GameAlreadyStarted);
         }

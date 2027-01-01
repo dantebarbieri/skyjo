@@ -10,7 +10,7 @@ const setup = (lastConfig: PlayConfig | null = null) => render(
   <MemoryRouter>
     <GameSetup
       rules={['Standard']}
-      strategies={['Random', 'Greedy']}
+      strategies={['Random', 'Greedy', 'Grandmaster']}
       onStart={onStart}
       hasSavedGame={false}
       onResume={vi.fn()}
@@ -52,5 +52,21 @@ describe('GameSetup', () => {
     setup();
     for (let i = 0; i < 6; i++) await click('Add a bot');
     expect(screen.getByRole('button', { name: 'Add a person' })).toBeDisabled();
+  });
+
+  it('keeps Grandmaster selected while resizing but only deals at trained sizes', async () => {
+    setup({ num_players: 2, player_names: ['Ann', 'Mia'], player_types: ['Human', 'Bot:Grandmaster'], rules: 'Standard', seed: 1 });
+    const start = screen.getByRole('button', { name: 'Start game' });
+    expect(start).toBeEnabled();
+    await click('Add a bot');
+    expect(start).toBeEnabled();
+    for (let n = 4; n <= 7; n++) {
+      await click('Add a bot');
+      expect(start).toBeDisabled();
+    }
+    await click('Add a bot');
+    await click('Start game');
+    expect(started().num_players).toBe(8);
+    expect(started().player_types[1]).toBe('Bot:Grandmaster');
   });
 });

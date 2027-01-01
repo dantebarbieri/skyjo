@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bot, Crown, Plus, X } from 'lucide-react';
-import { BotPicker, usualBot } from '@/components/bot-picker';
+import { BotPicker, grandmasterTable, usualBot } from '@/components/bot-picker';
 import { Invite } from '@/components/invite';
 import { SeatName } from '@/components/seat-name';
 import { LeaveGame } from '@/components/table/game-bar';
@@ -67,6 +67,7 @@ export function Lobby({ state, you, onConfigureSlot, onSetNumPlayers, onSetRules
   const [managing, setManaging] = useState<number | null>(null);
   const ready = players[you]?.ready;
   const bots = players.flatMap((player, slot) => (player.player_type.kind === 'Bot' ? [{ slot, name: player.name, strategy: player.player_type.strategy }] : []));
+  const canResize = (count: number) => grandmasterTable(count) || !bots.some(b => b.strategy === 'Grandmaster');
 
   return (
     <div className="mx-auto grid max-w-4xl items-start gap-5 lg:grid-cols-2">
@@ -110,7 +111,7 @@ export function Lobby({ state, you, onConfigureSlot, onSetNumPlayers, onSetRules
                     <Bot aria-hidden /> Add a bot
                   </Button>
                   {/* The server can only remove the last seat. */}
-                  {i === players.length - 1 && players.length > 2 && (
+                  {i === players.length - 1 && players.length > 2 && canResize(players.length - 1) && (
                     <IconButton label="Remove this seat" onClick={() => onSetNumPlayers(players.length - 1)} />
                   )}
                 </>
@@ -122,8 +123,9 @@ export function Lobby({ state, you, onConfigureSlot, onSetNumPlayers, onSetRules
             </li>
           ))}
         </ol>
-        {host && bots.some(b => b.strategy === 'Grandmaster') && <p>Grandmaster plays with two players. Change the bot to add a seat.</p>}
-        {host && players.length < MAX_PLAYERS && !bots.some(b => b.strategy === 'Grandmaster') && (
+        {host && bots.length > 0 && <p className="text-muted-foreground">Choose how the bots play under More options. Grandmaster plays with 2, 3 or 8 players.</p>}
+        {host && !canResize(players.length === MAX_PLAYERS ? players.length - 1 : players.length + 1) && <p>Change Grandmaster to another bot before resizing this table.</p>}
+        {host && players.length < MAX_PLAYERS && canResize(players.length + 1) && (
           <Button variant="outline" className="w-full" onClick={() => onSetNumPlayers(players.length + 1)}>
             <Plus aria-hidden /> Add a seat
           </Button>

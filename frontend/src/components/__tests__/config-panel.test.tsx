@@ -34,4 +34,16 @@ describe('ConfigPanel', () => {
     panel(true);
     expect(screen.getByRole('button', { name: 'Let them play' })).toBeDisabled();
   });
+
+  it('blocks a four-seat simulation until Grandmaster has a supported table again', async () => {
+    render(<ConfigPanel strategies={['Greedy', 'Grandmaster']} rules={['Standard']} onStart={onStart} running={false} />);
+    const add = screen.getByRole('button', { name: 'Add a bot' });
+    await userEvent.click(add);
+    await userEvent.click(add);
+    await run();
+    expect(onStart).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove bot 4' }));
+    await run();
+    expect(onStart.mock.calls[0][0].strategies).toEqual(['Greedy', 'Grandmaster', 'Greedy']);
+  });
 });
