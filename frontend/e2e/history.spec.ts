@@ -1,5 +1,24 @@
 import { expect, test } from './fixtures';
 
+for (const width of [320, 1280]) {
+  test(`Grandmaster compares both seats in a saved local replay at ${width}px`, async ({ page, host, server }) => {
+    const game = server.sample.finished.find(({ kind }) => kind === 'on one device')!;
+    host.signIn(game.account!, game.names[0]);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`replay/${game.local_ref}`);
+    const review = page.getByRole('region', { name: 'Game review' });
+    for (const seat of ['0', '1']) {
+      await review.getByRole('combobox', { name: 'Review player' }).selectOption(seat);
+      await expect(review).toContainText(/Grandmaster agreement: \d+% \(\d+ of \d+ eligible decisions matched\)/);
+      await review.getByRole('button', { name: /See all .* decisions/ }).click();
+      const decisions = review.getByRole('listitem');
+      expect(await decisions.count()).toBeGreaterThan(2);
+      await expect(decisions.filter({ hasText: 'Grandmaster would play:' })).toHaveCount(await decisions.count());
+      expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  });
+}
+
 test('a player finds an old game, its score sheet and its replay', async ({ page, host, server }) => {
   const game = server.sample.finished.find(({ kind }) => kind === 'account')!;
   host.signIn(game.account!, game.names[0]);

@@ -60,7 +60,16 @@ struct GameStats {
 }
 
 fn make_strategies(names: &[String]) -> Result<Vec<Box<dyn Strategy>>, String> {
-    names.iter().map(|name| make_strategy(name)).collect()
+    names
+        .iter()
+        .map(|name| {
+            let strategy = make_strategy(name)?;
+            strategy
+                .validate_players(names.len())
+                .map_err(|e| e.to_string())?;
+            Ok(strategy)
+        })
+        .collect()
 }
 
 fn make_strategy(name: &str) -> Result<Box<dyn Strategy>, String> {
