@@ -16,6 +16,7 @@ use uuid::Uuid;
 use skyjo_core::{ActionNeeded, RandomStrategy};
 use skyjo_server::accounts::{Accounts, admit_hello, should_close, store_url};
 use skyjo_server::error::ServerError;
+use skyjo_server::features::Features;
 use skyjo_server::lobby::Lobby;
 use skyjo_server::persistence::Persistence;
 use skyjo_server::room::{Room, RoomPhase};
@@ -716,6 +717,7 @@ async fn replay_status(
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
     let router = axum::Router::new()
         .route(
@@ -787,6 +789,14 @@ async fn replay_requires_a_seated_account() {
 const JWT_SECRET: &str = "test-secret";
 
 fn leaderboard_router(persistence: &Persistence) -> axum::Router {
+    let features = Features {
+        game_list: true,
+        ..Features::default()
+    };
+    leaderboard_router_with(persistence, features)
+}
+
+fn leaderboard_router_with(persistence: &Persistence, features: Features) -> axum::Router {
     use axum::routing::get;
     let state = Arc::new(skyjo_server::AppStateInner {
         lobby: Lobby::new(10),
@@ -798,6 +808,7 @@ fn leaderboard_router(persistence: &Persistence) -> axum::Router {
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: JWT_SECRET.to_string(),
+        features,
     });
     axum::Router::new()
         .route("/api/games", get(skyjo_server::leaderboard::list_games))
@@ -1099,6 +1110,24 @@ async fn names_are_only_in_the_callers_own_games() {
     let games = found(&router, "player_name=Mia", None).await;
     assert!(games.contains(&bot_game.to_string()));
 
+    // Without the list, pages from before get an empty one, or only the caller's own games.
+    let off = leaderboard_router_with(&persistence, Features::default());
+    for bearer in [None, Some(stranger.as_str())] {
+        for query in ["", "player_name=Mia"] {
+            assert!(found(&off, query, bearer).await.is_empty());
+        }
+    }
+    for (bearer, mine) in [(&own, room_game), (&legacy, old_game)] {
+        for query in ["", "mine=true"] {
+            assert_eq!(found(&off, query, Some(bearer)).await, [mine.to_string()]);
+        }
+    }
+    for id in &ids {
+        // Score sheets still open from their links.
+        let uri = format!("/api/games/{id}");
+        assert_eq!(get_text(&off, &uri, None).await.0, 200);
+    }
+
     // Each person sees their own game as it was, and no other.
     for (bearer, mine, names, others) in [
         (&own, room_game, ["Alice", "Bob"], [&ada, &ben]),
@@ -1361,6 +1390,7 @@ fn seat_router(persistence: &Persistence) -> (Arc<skyjo_server::AppStateInner>, 
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
     let router = axum::Router::new()
         .route("/api/rooms", post(skyjo_server::create_room))

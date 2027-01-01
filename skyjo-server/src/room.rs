@@ -1834,30 +1834,11 @@ fn make_strategy(
         "Survivor" => Ok(Box::new(SurvivorStrategy)),
         "Mimic" => Ok(Box::new(MimicStrategy)),
         "Saboteur" => Ok(Box::new(SaboteurStrategy)),
-        "Genetic" => {
-            let genome = genetic_genome
-                .ok_or(ServerError::InvalidStrategy(
-                    "Genetic strategy requires a trained model".to_string(),
-                ))?
-                .clone();
-            Ok(Box::new(GeneticStrategy::new(
-                genome,
-                genetic_games_trained,
-            )))
-        }
-        s if s.starts_with("Genetic:") => {
-            // Specific saved generation: "Genetic:Gen 50"
-            // Genome is provided via genetic_genome (resolved by caller)
-            let genome = genetic_genome
-                .ok_or(ServerError::InvalidStrategy(
-                    "Saved genetic generation not found".to_string(),
-                ))?
-                .clone();
-            Ok(Box::new(GeneticStrategy::new(
-                genome,
-                genetic_games_trained,
-            )))
-        }
+        // A game keeps the network it began with. Any other uses the fixed one.
+        s if s == "Genetic" || s.starts_with("Genetic:") => Ok(Box::new(match genetic_genome {
+            Some(genome) => GeneticStrategy::new(genome.clone(), genetic_games_trained),
+            None => GeneticStrategy::fixed(),
+        })),
         _ => Err(ServerError::InvalidStrategy(name.to_string())),
     }
 }
@@ -2935,28 +2916,16 @@ mod tests {
     }
 
     #[test]
-    fn make_strategy_genetic_requires_genome() {
-        let result = make_strategy("Genetic", None, 0);
-        assert!(result.is_err());
-        assert!(
-            result
-                .err()
-                .unwrap()
-                .message()
-                .contains("requires a trained model")
-        );
+    fn make_strategy_genetic_always_has_a_network() {
+        for name in ["Genetic", "Genetic:Gen 5", "Genetic:a version nobody kept"] {
+            assert!(make_strategy(name, None, 0).is_ok(), "{name}");
+        }
     }
 
     #[test]
     fn make_strategy_genetic_with_genome() {
         let genome = vec![0.0f32; skyjo_core::GENOME_SIZE];
         assert!(make_strategy("Genetic", Some(&genome), 100).is_ok());
-    }
-
-    #[test]
-    fn make_strategy_genetic_generation_variant() {
-        let genome = vec![0.0f32; skyjo_core::GENOME_SIZE];
-        assert!(make_strategy("Genetic:Gen 5", Some(&genome), 100).is_ok());
     }
 
     #[test]

@@ -95,7 +95,8 @@ pub async fn list_games(
         sort_by: query.sort_by,
         sort_order: query.sort_order,
         player_name: query.player_name,
-        mine,
+        // Without the list of everyone's games, pages from before show one without strangers' games.
+        mine: mine || !state.features.game_list,
         min_players: query.min_players,
         max_players: query.max_players,
         rules: query.rules,

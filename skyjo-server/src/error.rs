@@ -73,6 +73,8 @@ pub enum ServerError {
 
     /// Legacy local accounts are retired once shared accounts are enabled.
     Gone,
+    /// The Genetic bot has a fixed network now (`features::Features::genetic_training`).
+    TrainingOff,
 
     /// Matchmade rooms (design §10.2) are reserved and cannot be reconfigured.
     MatchmadeRoom,
@@ -84,7 +86,7 @@ impl ServerError {
             Self::Paused(_) | Self::Updating | Self::AccountsUnreachable | Self::Draining => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
-            Self::Gone => StatusCode::GONE,
+            Self::Gone | Self::TrainingOff => StatusCode::GONE,
             Self::RoomNotFound => StatusCode::NOT_FOUND,
             Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::GameNotFound => StatusCode::NOT_FOUND,
@@ -146,6 +148,7 @@ impl ServerError {
                 "New games are paused for a server update; games in progress continue".into()
             }
             Self::Gone => "Skyjo accounts moved to the shared account service".into(),
+            Self::TrainingOff => "Genetic has finished learning and is not trained any more".into(),
             Self::MatchmadeRoom => "This room was created by matchmaking and is reserved".into(),
         }
     }

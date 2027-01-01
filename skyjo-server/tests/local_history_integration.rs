@@ -98,6 +98,7 @@ fn router(persistence: &Persistence) -> axum::Router {
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
     axum::Router::new()
         .route(

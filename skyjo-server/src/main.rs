@@ -15,6 +15,7 @@ use tower_http::compression::CompressionLayer;
 
 use skyjo_server::auth::{self, AuthUser, PermissionLevel};
 use skyjo_server::error::ServerError;
+use skyjo_server::features::{self, Features};
 use skyjo_server::genetic::{self, GeneticTrainingState};
 use skyjo_server::lobby::Lobby;
 use skyjo_server::messages::ServerMessage;
@@ -55,6 +56,9 @@ struct Args {
     /// Never publish this port; `game-admin` reaches it via `docker exec`.
     #[arg(long, env = "SKYJO_ADMIN_ADDR", default_value = "127.0.0.1:9090")]
     admin_addr: SocketAddr,
+
+    #[command(flatten)]
+    features: Features,
 }
 
 #[tokio::main]
@@ -76,9 +80,12 @@ async fn main() {
         .genetic_model_path
         .unwrap_or_else(|| args.data_dir.join("genetic_model.json"));
 
-    let genetic_state = Arc::new(Mutex::new(GeneticTrainingState::load_or_new(
-        genetic_model_path,
-    )));
+    let features = args.features;
+    let genetic_state = Arc::new(Mutex::new(if features.genetic_training {
+        GeneticTrainingState::load_or_new(genetic_model_path)
+    } else {
+        GeneticTrainingState::fixed()
+    }));
 
     // Initialize persistence (PostgreSQL)
     let persistence = Persistence::connect(&args.database_url)
@@ -126,6 +133,7 @@ async fn main() {
         persistence: persistence.clone(),
         rate_limiter,
         jwt_secret,
+        features,
     });
 
     // Resume in-progress games from their durable action logs first.
@@ -281,7 +289,17 @@ async fn main() {
         .layer(axum::middleware::from_fn_with_state(
             app_state.clone(),
             skyjo_server::require_moderator_middleware,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            (features.genetic_training, ServerError::TrainingOff),
+            features::gone_unless,
         ));
+    // Pages from before ask for the newest network, or for a saved one by its name.
+    let genetic_saved_model = if features.genetic_training {
+        get(genetic_saved_model)
+    } else {
+        get(genetic_model)
+    };
 
     // Admin routes (require admin auth)
     let admin_routes = Router::new()
@@ -336,6 +354,14 @@ async fn main() {
             app_state.clone(),
             skyjo_server::legacy_accounts_gone_middleware,
         ));
+    let legacy_login = Router::new()
+        .merge(admin_routes)
+        .merge(user_routes)
+        .merge(auth_routes)
+        .layer(axum::middleware::from_fn_with_state(
+            (features.legacy_login, ServerError::Gone),
+            features::gone_unless,
+        ));
 
     // API routes
     let api_routes = Router::new()
@@ -374,11 +400,10 @@ async fn main() {
         .route("/genetic/model", get(genetic_model))
         .route("/genetic/status", get(skyjo_server::genetic_status))
         .route("/genetic/saved", get(genetic_saved_list))
-        .route("/genetic/saved/{name}/model", get(genetic_saved_model))
+        .route("/genetic/saved/{name}/model", genetic_saved_model)
         .merge(genetic_mutation_routes)
-        .merge(admin_routes)
-        .merge(user_routes)
-        .merge(auth_routes);
+        .route("/features", get(features::features).with_state(features))
+        .merge(legacy_login);
 
     // Build the app — optionally serve static files for single-binary mode
     let app = if let Some(ref static_dir) = args.static_dir {

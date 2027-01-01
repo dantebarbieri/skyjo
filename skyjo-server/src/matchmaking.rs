@@ -529,7 +529,7 @@ pub async fn maybe_start(state: &Arc<AppStateInner>, room: &SharedRoom) {
     for p in guard.players.iter_mut() {
         p.ready = true;
     }
-    crate::ws::snapshot_genetic(&mut guard, state).await;
+    crate::ws::snapshot_genetic(&mut guard);
     if let Err(e) = guard.start_game_with_id(local_ref) {
         tracing::error!(room = %code, "matchmade game failed to start: {e}");
         accounts.abandon(local_ref).await;

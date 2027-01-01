@@ -12,6 +12,7 @@ use crate::error::ServerError;
 use crate::messages::{ClientMessage, PlayerSlotType, ServerMessage, WireFormat};
 use crate::persistence::Persistence;
 use crate::room::{Room, SharedRoom};
+use skyjo_core::genetic_nn;
 
 /// RFC 6455 close code "Service Restart": sent to every socket on SIGTERM.
 pub const WS_CLOSE_SERVICE_RESTART: u16 = 1012;
@@ -600,7 +601,7 @@ async fn handle_parsed_message(
                 return Some(error_msg(e));
             }
 
-            snapshot_genetic(&mut room_guard, state).await;
+            snapshot_genetic(&mut room_guard);
 
             match room_guard.start_game() {
                 Ok(()) => {
@@ -1204,32 +1205,16 @@ pub async fn commit_pending(room: &mut Room, persistence: &Persistence) -> Resul
     }
 }
 
-/// Snapshot the genetic genome into the room if any bot uses a Genetic strategy.
-pub async fn snapshot_genetic(room_guard: &mut Room, state: &Arc<AppStateInner>) {
-    let has_genetic = room_guard.players.iter().any(|p| {
+/// Keep the Genetic bot's network with a game that has one, so that it plays on with the same one
+/// after a restart. Older versions of it by name ("Genetic:Gen 50") are the same bot now.
+pub fn snapshot_genetic(room: &mut Room) {
+    let has_genetic = room.players.iter().any(|p| {
         matches!(&p.slot_type, PlayerSlotType::Bot { strategy } if strategy.starts_with("Genetic"))
     });
-    if !has_genetic {
-        return;
-    }
-    let genetic = state.genetic.lock().await;
-    // "Genetic" (latest) uses the best genome; "Genetic:<name>" a saved one.
-    room_guard.genetic_genome = Some(genetic.best_genome.clone());
-    room_guard.genetic_games_trained = genetic.total_games_trained;
-    room_guard.genetic_generation = genetic.generation;
-
-    let saved_name: Option<String> = room_guard.players.iter().find_map(|p| {
-        if let PlayerSlotType::Bot { strategy } = &p.slot_type {
-            strategy.strip_prefix("Genetic:").map(|s| s.to_string())
-        } else {
-            None
-        }
-    });
-    if let Some(name) = saved_name
-        && let Some((genome, games)) = genetic.get_saved_genome(&name)
-    {
-        room_guard.genetic_genome = Some(genome);
-        room_guard.genetic_games_trained = games;
+    if has_genetic {
+        room.genetic_genome = Some(genetic_nn::network());
+        room.genetic_games_trained = genetic_nn::NETWORK_GAMES_TRAINED;
+        room.genetic_generation = genetic_nn::NETWORK_GENERATION;
     }
 }
 

@@ -3,6 +3,7 @@ pub mod admin;
 pub mod auth;
 pub mod bot_names;
 pub mod error;
+pub mod features;
 pub mod genetic;
 pub mod leaderboard;
 pub mod legacy_sync;
@@ -34,6 +35,7 @@ use lobby::{
     RoomInfoResponse,
 };
 use persistence::Persistence;
+use skyjo_core::genetic_nn;
 use visitor::Visitor;
 
 pub struct AppStateInner {
@@ -42,6 +44,7 @@ pub struct AppStateInner {
     pub persistence: Persistence,
     pub rate_limiter: Arc<crate::rate_limit::RateLimiter>,
     pub jwt_secret: String,
+    pub features: features::Features,
 }
 
 pub type AppState = Arc<AppStateInner>;
@@ -203,17 +206,13 @@ pub async fn create_room(
 ) -> Result<Json<CreateRoomResponse>, ServerError> {
     check_accepting_rooms(&state)?;
     let (name, account_id, kind) = request_seat(&state, &headers, req.player_name)?;
-    let (genetic_games, genetic_gen) = {
-        let g = state.genetic.lock().await;
-        (g.total_games_trained, g.generation)
-    };
     let (code, token, player_index) = state.lobby.create_room_as(
         name,
         account_id,
         req.num_players,
         req.rules,
-        genetic_games,
-        genetic_gen,
+        genetic_nn::NETWORK_GAMES_TRAINED,
+        genetic_nn::NETWORK_GENERATION,
     )?;
     note_kind(&state, &code, account_id, kind).await;
 
@@ -288,10 +287,6 @@ pub async fn open_party(
         .parse()
         .map_err(|_| ServerError::PartyLinkInvalid)?;
     let (name, account_id, kind) = request_seat(&state, &headers, req.player_name)?;
-    let (genetic_games, genetic_gen) = {
-        let g = state.genetic.lock().await;
-        (g.total_games_trained, g.generation)
-    };
     let create = || {
         check_accepting_rooms(&state)?;
         // The middleware counts every open as a join; a new room also counts
@@ -307,8 +302,8 @@ pub async fn open_party(
             account_id,
             PARTY_NUM_PLAYERS,
             None,
-            genetic_games,
-            genetic_gen,
+            genetic_nn::NETWORK_GAMES_TRAINED,
+            genetic_nn::NETWORK_GENERATION,
         )
     };
     let ((room_code, token, player_index), created) = state

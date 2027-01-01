@@ -43,6 +43,7 @@ async fn new_state() -> Option<AppState> {
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     }))
 }
 
