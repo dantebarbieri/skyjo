@@ -4,6 +4,24 @@ import { button } from './table';
 
 const KEY = 'skyjo-manual-games-v1';
 
+test('a grid and a quick score can share a round', async ({ page }) => {
+  await page.goto('scorecard');
+  await button(page, 'New game').click();
+  await page.getByLabel('Player 1 name').fill('Ann');
+  await page.getByLabel('Player 2 name').fill('Ben');
+  await button(page, 'Start').click();
+  await page.getByText('Enter grid').first().click();
+  await page.getByLabel('Grid cards').fill('3 3 3 -2 0 1 x x x 12 10 1');
+  await page.getByLabel('Grid cards').press('Enter');
+  await expect(page.getByLabel('Round 1, Ben')).toBeFocused();
+  await page.keyboard.type('5');
+  await page.keyboard.press('Enter');
+  await page.reload();
+  await expect(page.getByLabel('Round 1, Ann')).toHaveValue('22');
+  await page.getByLabel('Round 1, Ann').click();
+  await expect(page.getByLabel('Grid cards')).toHaveValue('3 3 3 -2 0 1 x x x 12 10 1');
+});
+
 test('a game with real cards is kept until someone wins', async ({ page }) => {
   await page.goto('scorecard');
   await button(page, 'New game').click();
