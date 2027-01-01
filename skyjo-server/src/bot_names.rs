@@ -39,7 +39,7 @@ pub fn is_bot_name(name: &str) -> bool {
     };
     let strategy = name.strip_prefix("Bot (").and_then(|s| s.strip_suffix(')'));
     BOT_NAMES.contains(&base)
-        || crate::room::available_strategies()
+        || crate::strategies::available_strategies()
             .iter()
             .any(|known| known == strategy.unwrap_or(name))
 }
@@ -48,7 +48,7 @@ pub fn is_bot_name(name: &str) -> bool {
 /// "Genetic", and saved generations have names.
 pub fn public_strategy(strategy: &str) -> Option<String> {
     let base = strategy.split(':').next().unwrap_or_default();
-    crate::room::available_strategies()
+    crate::strategies::available_strategies()
         .into_iter()
         .find(|name| name == base || (name == "Genetic" && base.starts_with("Genetic")))
 }

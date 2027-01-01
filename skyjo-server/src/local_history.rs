@@ -123,7 +123,7 @@ fn canonical(value: &serde_json::Value) -> serde_json::Value {
 fn bot_strategy(player_type: &str) -> Option<&str> {
     player_type.strip_prefix("Bot:").filter(|s| {
         let base = s.split(':').next().unwrap_or_default();
-        crate::room::available_strategies()
+        crate::strategies::available_strategies()
             .iter()
             .any(|a| a == base)
     })
@@ -144,7 +144,8 @@ pub fn verify(
         return Err(LocalError::UnsupportedRules);
     }
     let cfg = &submission.record.config;
-    let rules = crate::room::make_rules(&cfg.rules).map_err(|_| LocalError::UnsupportedRules)?;
+    let rules =
+        crate::strategies::make_rules(&cfg.rules).map_err(|_| LocalError::UnsupportedRules)?;
     let n = cfg.num_players;
     if !(2..=8).contains(&n) || cfg.player_names.len() != n || cfg.player_types.len() != n {
         return invalid("player count does not match the seats");

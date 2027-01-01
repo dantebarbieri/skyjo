@@ -168,7 +168,7 @@ pub fn plan_room(
     let rules_name = if req.variant.is_empty() {
         "Standard".to_string()
     } else {
-        crate::room::available_rules()
+        crate::strategies::available_rules()
             .into_iter()
             .find(|r| r.eq_ignore_ascii_case(req.variant))
             .ok_or_else(|| format!("unknown variant {}", req.variant))?
@@ -179,7 +179,7 @@ pub fn plan_room(
             return Err("correspondence games are not supported".into());
         }
     };
-    let strategies = crate::room::available_strategies();
+    let strategies = crate::strategies::available_strategies();
     let mut seats = vec![None; n];
     for s in req.seats {
         let profile = bots.iter().find(|b| b.account_id == s.account_id);

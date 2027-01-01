@@ -145,7 +145,7 @@ pub fn rebuild_game(
             current: RULES_REV,
         });
     }
-    let rules = crate::room::make_rules(&config.rules_name)
+    let rules = crate::strategies::make_rules(&config.rules_name)
         .map_err(|e| ResumeError::BadLog(e.to_string()))?;
     let mut game = InteractiveGame::new(
         rules,
@@ -272,7 +272,7 @@ pub fn build_replay_bundle(
     rules_rev: u32,
     actions: &[LoggedAction],
 ) -> Result<ReplayBundle, ResumeError> {
-    let rules = crate::room::make_rules(&config.rules_name)
+    let rules = crate::strategies::make_rules(&config.rules_name)
         .map_err(|e| ResumeError::BadLog(e.to_string()))?;
     let mut game = InteractiveGame::new(
         rules,

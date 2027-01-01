@@ -18,6 +18,7 @@ pub mod resume;
 pub mod room;
 pub mod session;
 pub mod shared;
+pub mod strategies;
 pub mod visitor;
 pub mod ws;
 
