@@ -61,7 +61,7 @@ pub struct PlayerSlot {
     pub latency_ms: Option<u32>,
     /// Number of broadcast lag events (channel overflow).
     pub broadcast_lag_count: u32,
-    /// Authenticated user ID (set during WebSocket upgrade if JWT is valid).
+    /// Who had the seat in a room from when Skyjo had its own login. No longer set.
     pub user_id: Option<uuid::Uuid>,
     /// Shared account bound to this seat (accounts mode only).
     pub account_id: Option<uuid::Uuid>,

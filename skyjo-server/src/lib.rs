@@ -1,16 +1,14 @@
 pub mod accounts;
 pub mod admin;
-pub mod auth;
 pub mod bot_names;
 pub mod error;
-pub mod features;
-pub mod genetic;
 pub mod leaderboard;
 pub mod legacy_sync;
 pub mod lobby;
 pub mod local_history;
 pub mod matchmaking;
 pub mod messages;
+mod old_pages;
 pub mod persistence;
 pub mod quiesce;
 pub mod rate_limit;
@@ -25,7 +23,6 @@ pub mod ws;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
 
 use axum::Router;
 use axum::extract::{Path, State};
@@ -36,11 +33,7 @@ use axum::routing::{get, get_service, post};
 use serde::Serialize;
 use tower_http::compression::CompressionLayer;
 
-pub use auth::middleware::require_moderator_middleware;
-pub use genetic::routes::genetic_status;
-
 use error::ServerError;
-use genetic::GeneticTrainingState;
 use lobby::{
     CreateRoomRequest, CreateRoomResponse, JoinRoomRequest, JoinRoomResponse, Lobby, PartyResponse,
     RoomInfoResponse,
@@ -51,19 +44,14 @@ use visitor::Visitor;
 
 pub struct AppStateInner {
     pub lobby: Lobby,
-    pub genetic: Arc<Mutex<GeneticTrainingState>>,
     pub persistence: Persistence,
     pub rate_limiter: Arc<crate::rate_limit::RateLimiter>,
-    pub jwt_secret: String,
-    pub features: features::Features,
 }
 
 pub type AppState = Arc<AppStateInner>;
 
 /// The whole site: the API, and the pages when `static_dir` has them.
 pub fn build_app(app_state: AppState, static_dir: Option<PathBuf>) -> Router {
-    let features = app_state.features;
-
     // API routes
     let api_routes = Router::new()
         .route("/health", get(health))
@@ -86,9 +74,7 @@ pub fn build_app(app_state: AppState, static_dir: Option<PathBuf>) -> Router {
                 local_history::MAX_BODY_BYTES,
             )),
         )
-        .merge(genetic::routes::routes(&app_state, features))
-        .route("/features", get(features::features).with_state(features))
-        .merge(auth::routes::routes(&app_state, features));
+        .merge(old_pages::routes());
 
     // Build the app — optionally serve static files for single-binary mode
     if let Some(ref static_dir) = static_dir {
@@ -532,9 +518,6 @@ pub async fn rate_limit_middleware(
         }
         (p, &axum::http::Method::POST) if p.contains("/join") || p.starts_with("/api/party/") => {
             ("room_join", &rate_limit::limits::ROOM_JOIN)
-        }
-        (p, &axum::http::Method::POST) if p.starts_with("/api/genetic/") => {
-            ("genetic", &rate_limit::limits::GENETIC_API)
         }
         _ => return next.run(req).await,
     };

@@ -43,8 +43,8 @@ applyTo: "skyjo-core/**/*.rs"
 
 ## Genetic Strategy
 
-- Neural network architecture: feedforward (62→64→32→39) with ReLU activations.
-- Architecture is versioned (currently v2). Changes require version bumps.
+- Neural network architecture: feedforward (78→48→24→39) with ReLU activations.
+- Architecture is versioned (currently v3). Changes require version bumps.
 - `GENOME_SIZE` is derived from layer dimensions — do not hardcode.
 
 ## Key Review Checks

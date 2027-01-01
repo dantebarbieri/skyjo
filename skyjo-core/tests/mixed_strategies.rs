@@ -23,25 +23,21 @@ fn mixed_strategies_game_runs() {
 
 #[test]
 fn greedy_beats_random_over_many_games() {
-    let sim = Simulator::new(
-        SimulatorConfig {
-            num_games: 100,
-            base_seed: 1000,
-        },
-        Box::new(|| Box::new(StandardRules)),
-        vec![
-            Box::new(|| -> Box<dyn Strategy> { Box::new(GreedyStrategy) }),
-            Box::new(|| -> Box<dyn Strategy> { Box::new(GreedyStrategy) }),
-            Box::new(|| -> Box<dyn Strategy> { Box::new(RandomStrategy) }),
-            Box::new(|| -> Box<dyn Strategy> { Box::new(RandomStrategy) }),
-        ],
-    );
-
-    let stats = sim.run_stats_only();
-
-    // Greedy players (0,1) should generally win more than random players (2,3)
-    let greedy_wins: usize = stats.wins_per_player[0] + stats.wins_per_player[1];
-    let random_wins: usize = stats.wins_per_player[2] + stats.wins_per_player[3];
+    let mut wins = [0; 4];
+    for seed in 1000..1100 {
+        let strategies: Vec<Box<dyn Strategy>> = vec![
+            Box::new(GreedyStrategy),
+            Box::new(GreedyStrategy),
+            Box::new(RandomStrategy),
+            Box::new(RandomStrategy),
+        ];
+        let game = Game::new(Box::new(StandardRules), strategies, seed).unwrap();
+        for winner in game.play().unwrap().winners {
+            wins[winner] += 1;
+        }
+    }
+    let greedy_wins = wins[0] + wins[1];
+    let random_wins = wins[2] + wins[3];
 
     // This should be very likely over 100 games — greedy is much better than random
     assert!(

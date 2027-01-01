@@ -118,28 +118,19 @@ When enabled:
   and closes with **4401** if the session is later revoked;
 - games where every seat is an account (bots resolve to their bot profiles) are
   recorded in the accounts ledger as casual matches;
-- the legacy `/api/auth/*`, `/api/users/me/*` and `/api/admin/users*` endpoints
-  answer 410 Gone, while `password_hash` is kept for the rollback window;
 - every page shows the shared `<accounts-header>` widget in a strip under the
   nav bar (`src/components/account-header.tsx`). It shows the account and offers
   Sign in, Continue as guest, Save account, Sign out and Account settings, and it replaces the
   nav bar's own sign-in controls.
 
-### Features that are being removed
+### Features that were removed
 
-These are off unless the server is started with their setting. Nothing stored changes either way,
-and a later release removes the code.
-
-| Variable | Turns on again |
-|---|---|
-| `SKYJO_LEGACY_LOGIN=1` | Skyjo's own login, registration, setup, settings and admin pages with `/api/auth/*`, `/api/users/me/*` and `/api/admin/*`. While shared accounts are on, all but `/api/admin/settings` still answer 410 |
-| `SKYJO_GENETIC_TRAINING=1` | Training and the saved networks of Genetic at `/rules/strategies/Genetic/manage`, with the model file in the data folder. Games use the fixed network either way |
-| `SKYJO_GAME_LIST=1` | The list of everyone's games at `/leaderboard`. Off, `GET /api/games` gives callers only their own |
-
-Empty, `0` and `false` leave them off. `GET /api/features` tells the pages. Off, those addresses stay
-and say what replaced them, and `/leaderboard` also lists the caller's own games, because the history
-in shared accounts begins later and has none of guests. Score sheets (`/leaderboard/:id`) and replays
-open as before. `game-admin legacy-sync` needs none of these.
+Skyjo's own login, the training of Genetic and the list of everyone's games are gone. Their pages
+still say what replaced them, and `/leaderboard` also lists the caller's own games, because the
+history in shared accounts begins later and has none of guests. `/api/auth/*`, `/api/users/me/*`,
+`/api/admin/*` and the routes that trained Genetic answer 410. `SKYJO_LEGACY_LOGIN`,
+`SKYJO_GENETIC_TRAINING`, `SKYJO_GAME_LIST`, `SKYJO_JWT_SECRET` and `SKYJO_DATA_DIR` do nothing any
+more. All stored data is kept, also the model file in the `skyjo-data` volume.
 
 #### Legacy account migration (§14)
 

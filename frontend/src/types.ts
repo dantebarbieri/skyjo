@@ -10,14 +10,10 @@ import {
   RoundHistorySchema,
   GameHistorySchema,
   GameStatsSchema,
-  AggregateStatsSchema,
   ProgressStatsSchema,
-  SimWithHistoriesSchema,
   SimConfigSchema,
   PlayerTypeSchema,
   PlayConfigSchema,
-  CacheEntrySchema,
-  CacheExportFileSchema,
   WorkerRequestSchema,
   WorkerResponseSchema,
   VisibleSlotSchema,
@@ -33,9 +29,6 @@ import {
   ConceptReferenceSchema,
   CommonConceptSchema,
   StrategyDescriptionsDataSchema,
-  GeneticModelDataSchema,
-  SavedGenerationInfoSchema,
-  GeneticTrainingStatusSchema,
   GamePlayerSummarySchema,
   GameSummarySchema,
   GameListResponseSchema,
@@ -56,13 +49,7 @@ export type TurnRecord = z.infer<typeof TurnRecordSchema>;
 export type RoundHistory = z.infer<typeof RoundHistorySchema>;
 export type GameHistory = z.infer<typeof GameHistorySchema>;
 export type GameStats = z.infer<typeof GameStatsSchema>;
-export type AggregateStats = z.infer<typeof AggregateStatsSchema>;
 export type ProgressStats = z.infer<typeof ProgressStatsSchema>;
-export type SimWithHistories = z.infer<typeof SimWithHistoriesSchema>;
-
-// Cache types
-export type CacheEntry = z.infer<typeof CacheEntrySchema>;
-export type CacheExportFile = z.infer<typeof CacheExportFileSchema>;
 
 // Worker message types
 export type SimConfig = z.infer<typeof SimConfigSchema>;
@@ -106,11 +93,6 @@ export type DecisionNode = z.infer<typeof DecisionNodeSchema>;
 export type ConceptReference = z.infer<typeof ConceptReferenceSchema>;
 export type CommonConcept = z.infer<typeof CommonConceptSchema>;
 export type StrategyDescriptionsData = z.infer<typeof StrategyDescriptionsDataSchema>;
-
-// Genetic model types
-export type GeneticModelData = z.infer<typeof GeneticModelDataSchema>;
-export type SavedGenerationInfo = z.infer<typeof SavedGenerationInfoSchema>;
-export type GeneticTrainingStatus = z.infer<typeof GeneticTrainingStatusSchema>;
 
 // Leaderboard / Game History types
 export type GamePlayerSummary = z.infer<typeof GamePlayerSummarySchema>;

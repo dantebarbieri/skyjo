@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FindMatch } from '@/components/find-match';
-import { useAuth } from '@/contexts/auth-context';
 import { MAX_PLAYER_NAME_LENGTH, ROOM_CODE_LENGTH, lastPlayerName, roomCodeIn } from '@/lib/online-session';
 import { accountsClient, useSharedAccount } from '@/lib/shared-accounts';
 
@@ -28,7 +27,6 @@ export function JoinOrCreate({ invitedTo, onCreate, onJoin, error }: {
   onJoin: (code: string, name: string) => Promise<void>;
   error: string | null;
 }) {
-  const { user, isAuthenticated } = useAuth();
   const shared = useSharedAccount();
   const [name, setName] = useState(lastPlayerName);
   const [numPlayers, setNumPlayers] = useState(2);
@@ -36,7 +34,7 @@ export function JoinOrCreate({ invitedTo, onCreate, onJoin, error }: {
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const known = shared.account?.name ?? (isAuthenticated ? user?.display_name : undefined) ?? '';
+  const known = shared.account?.name ?? '';
   const playerName = name.trim() || known;
 
   const submit = (go: () => Promise<void>) => (event: FormEvent) => {

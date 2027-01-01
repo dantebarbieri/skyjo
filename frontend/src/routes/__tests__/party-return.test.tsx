@@ -5,9 +5,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 vi.hoisted(() => {
   window.matchMedia = (() => ({ matches: false, addEventListener: () => {} })) as unknown as typeof window.matchMedia;
 });
-vi.mock('@/contexts/auth-context', () => ({
-  useAuth: () => ({ user: null, isAuthenticated: false, isLoading: false, backendAvailable: true, accessToken: null }),
-}));
+vi.mock('@/contexts/connection-context', () => ({ useConnection: () => ({ connectivityStatus: 'online' }) }));
 
 import PartyRoute from '@/routes/party';
 import PlayOnlineRoute from '@/routes/play-online';

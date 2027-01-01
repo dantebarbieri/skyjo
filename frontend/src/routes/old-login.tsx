@@ -1,15 +1,10 @@
-import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Explanation, Removed } from '@/components/removed';
+import { Explanation } from '@/components/removed';
 import { Button } from '@/components/ui/button';
 import { useSharedAccount } from '@/lib/shared-accounts';
 
 /** `/login`, `/register`, `/setup`, `/settings` and `/admin`, from when Skyjo had accounts of its own. */
-export default function OldLoginRoute({ page }: { page: ReactNode }) {
-  return <Removed feature="legacy_login" page={page}><AccountMoved /></Removed>;
-}
-
-function AccountMoved() {
+export default function OldLoginRoute() {
   const { client, account, loginUrl } = useSharedAccount();
   return (
     <Explanation

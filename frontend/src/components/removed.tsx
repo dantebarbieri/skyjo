@@ -1,12 +1,7 @@
 import type { ReactNode } from 'react';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { useFeature, type Features } from '@/lib/features';
 
-/** Shows what replaced a page, or the page itself while the server has it turned on again. */
-export function Removed({ feature, page, children }: { feature: keyof Features; page: ReactNode; children: ReactNode }) {
-  return useFeature(feature) ? page : children;
-}
-
+/** What replaced a page, for who still has its address. */
 export function Explanation({ title, actions, children }: { title: string; actions: ReactNode; children: ReactNode }) {
   useDocumentTitle(title);
   return (

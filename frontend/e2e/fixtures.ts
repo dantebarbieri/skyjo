@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { test as base } from '@playwright/test';
@@ -38,7 +37,6 @@ export async function startServer(sample = LATEST) {
   await database.end();
 
   const issuer = await startIssuer();
-  const data = mkdtempSync(join(tmpdir(), 'skyjo-e2e-'));
   const [port, adminPort] = [await freePort(), await freePort()];
   const api = `http://127.0.0.1:${port}`;
   let process_: ChildProcess;
@@ -47,9 +45,9 @@ export async function startServer(sample = LATEST) {
     issuer,
     sample: readSample(sample),
     async start() {
-      process_ = spawn(SERVER, ['--port', String(port), '--admin-addr', `127.0.0.1:${adminPort}`, '--data-dir', data], {
+      process_ = spawn(SERVER, ['--port', String(port), '--admin-addr', `127.0.0.1:${adminPort}`], {
         env: {
-          PATH: process.env.PATH, DATABASE_URL: own.href, SKYJO_JWT_SECRET: 'e2e', RUST_LOG: 'error',
+          PATH: process.env.PATH, DATABASE_URL: own.href, RUST_LOG: 'error',
           ACCOUNTS_INTERNAL_URL: issuer.url, ACCOUNTS_PUBLIC_URL: ISSUER, ACCOUNTS_CREDENTIAL: 'e2e',
         },
         stdio: 'inherit',
@@ -66,7 +64,6 @@ export async function startServer(sample = LATEST) {
     async close() {
       await server.stop();
       issuer.close();
-      rmSync(data, { recursive: true, force: true });
       await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
       await admin.end();
     },

@@ -83,14 +83,14 @@ async fn legacy_sync_apply_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(bound, vec![Some(accounts[0]), Some(accounts[1])]);
-    assert_eq!(
-        store.account_role(accounts[1]).await.unwrap(),
-        skyjo_server::auth::PermissionLevel::Moderator
-    );
-    assert_eq!(
-        store.account_role(accounts[0]).await.unwrap(),
-        skyjo_server::auth::PermissionLevel::User
-    );
+    let roles: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT account_id, permission_level_id FROM skyjo_roles WHERE account_id = ANY($1)",
+    )
+    .bind(accounts)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(roles, vec![(accounts[1], 2)]);
 
     // Rerun: nothing new.
     let second = apply(pool, &mappings).await.unwrap();

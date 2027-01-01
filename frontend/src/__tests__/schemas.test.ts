@@ -9,12 +9,9 @@ import {
   RoundHistorySchema,
   GameHistorySchema,
   GameStatsSchema,
-  AggregateStatsSchema,
   ProgressStatsSchema,
   SimConfigSchema,
   PlayConfigSchema,
-  CacheEntrySchema,
-  CacheExportFileSchema,
   WorkerRequestSchema,
   WorkerResponseSchema,
   ActionNeededSchema,
@@ -26,17 +23,12 @@ import {
   DecisionNodeSchema,
   DecisionLogicSchema,
   StrategyDescriptionSchema,
-  GeneticModelDataSchema,
-  GeneticTrainingStatusSchema,
-  GameStatsWithHistorySchema,
   GamePlayerSummarySchema,
   GameSummarySchema,
   GameListResponseSchema,
   RoundScoreDetailSchema,
   GameDetailSchema,
   StateDeltaSchema,
-  parseJson,
-  safeParseJson,
 } from '@/schemas';
 
 // ─── Test Data Factories ────────────────────────────────────────────
@@ -105,8 +97,6 @@ function makeSimConfig() {
     seed: 42,
     strategies: ['Random', 'Random'],
     rules: 'Standard',
-    withHistories: false,
-    realtimeVisualization: false,
     maxTurnsPerRound: 50,
   };
 }
@@ -215,7 +205,6 @@ describe('Discriminated unions', () => {
         stats: makeProgressStats(),
         gamesCompleted: 50,
         totalGames: 100,
-        elapsedMs: 1234,
       };
       expect(WorkerResponseSchema.parse(msg)).toEqual(msg);
     });
@@ -226,8 +215,6 @@ describe('Discriminated unions', () => {
         stats: makeProgressStats(),
         gamesCompleted: 100,
         totalGames: 100,
-        elapsedMs: 5000,
-        histories: null,
       };
       expect(WorkerResponseSchema.parse(msg)).toEqual(msg);
     });
@@ -247,11 +234,8 @@ describe('Discriminated unions', () => {
   });
 
   describe('WorkerRequest', () => {
-    it('parses all valid variants', () => {
-      expect(WorkerRequestSchema.parse({ type: 'pause' })).toEqual({ type: 'pause' });
-      expect(WorkerRequestSchema.parse({ type: 'resume' })).toEqual({ type: 'resume' });
+    it('parses "stop" variant', () => {
       expect(WorkerRequestSchema.parse({ type: 'stop' })).toEqual({ type: 'stop' });
-      expect(WorkerRequestSchema.parse({ type: 'requestRealtimeGame' })).toEqual({ type: 'requestRealtimeGame' });
     });
 
     it('parses "start" variant with config', () => {
@@ -544,14 +528,6 @@ describe('Schema composition', () => {
     expect(() => RoundHistorySchema.parse(round)).toThrow();
   });
 
-  it('GameStatsWithHistory composes GameStats and GameHistory', () => {
-    const data = {
-      stats: { winners: [0], final_scores: [10, 20], num_rounds: 3, total_turns: 15 },
-      history: makeGameHistory(),
-    };
-    expect(GameStatsWithHistorySchema.parse(data)).toEqual(data);
-  });
-
   it('InteractiveGameState composes ActionNeeded, VisibleSlot, ColumnClearEvent', () => {
     expect(InteractiveGameStateSchema.parse(makeInteractiveGameState())).toEqual(makeInteractiveGameState());
   });
@@ -591,84 +567,6 @@ describe('Value constraints', () => {
   });
 });
 
-// ─── 6. Cache Import Validation (Integration-style) ────────────────
-
-describe('Cache schema validation', () => {
-  it('validates a correct CacheEntry', () => {
-    const entry = {
-      version: 1,
-      key: 'abc123',
-      config: makeSimConfig(),
-      stats: makeProgressStats(),
-      gamesCompleted: 100,
-      totalGames: 100,
-      elapsedMs: 5000,
-      hasHistories: false,
-      savedAt: Date.now(),
-    };
-    expect(CacheEntrySchema.parse(entry)).toEqual(entry);
-  });
-
-  it('rejects CacheEntry with wrong version', () => {
-    const entry = {
-      version: 2,
-      key: 'abc',
-      config: makeSimConfig(),
-      stats: makeProgressStats(),
-      gamesCompleted: 100,
-      totalGames: 100,
-      elapsedMs: 5000,
-      hasHistories: false,
-      savedAt: Date.now(),
-    };
-    expect(() => CacheEntrySchema.parse(entry)).toThrow();
-  });
-
-  it('validates a correct CacheExportFile', () => {
-    const exportFile = {
-      format: 'skyjo-sim-cache',
-      version: 1,
-      config: makeSimConfig(),
-      stats: makeProgressStats(),
-      gamesCompleted: 100,
-      totalGames: 100,
-      elapsedMs: 5000,
-      histories: null,
-      exportedAt: Date.now(),
-    };
-    expect(CacheExportFileSchema.parse(exportFile)).toEqual(exportFile);
-  });
-
-  it('rejects CacheExportFile with wrong format', () => {
-    const exportFile = {
-      format: 'wrong-format',
-      version: 1,
-      config: makeSimConfig(),
-      stats: makeProgressStats(),
-      gamesCompleted: 100,
-      totalGames: 100,
-      elapsedMs: 5000,
-      histories: null,
-      exportedAt: Date.now(),
-    };
-    expect(() => CacheExportFileSchema.parse(exportFile)).toThrow();
-  });
-
-  it('rejects CacheExportFile with missing config', () => {
-    const exportFile = {
-      format: 'skyjo-sim-cache',
-      version: 1,
-      stats: makeProgressStats(),
-      gamesCompleted: 100,
-      totalGames: 100,
-      elapsedMs: 5000,
-      histories: null,
-      exportedAt: Date.now(),
-    };
-    expect(() => CacheExportFileSchema.parse(exportFile)).toThrow();
-  });
-});
-
 // ─── 7. Recursive Schemas ───────────────────────────────────────────
 
 describe('Recursive DecisionNode schema', () => {
@@ -701,88 +599,6 @@ describe('Recursive DecisionNode schema', () => {
       ],
     };
     expect(DecisionNodeSchema.parse(node)).toEqual(node);
-  });
-});
-
-// ─── 8. JSON Parse Helpers ──────────────────────────────────────────
-
-describe('parseJson helper', () => {
-  it('parses valid JSON with schema', () => {
-    const json = JSON.stringify({ type: 'ready' });
-    expect(parseJson(WorkerResponseSchema, json)).toEqual({ type: 'ready' });
-  });
-
-  it('throws on invalid JSON', () => {
-    expect(() => parseJson(WorkerResponseSchema, 'not json')).toThrow();
-  });
-
-  it('throws on valid JSON that fails schema', () => {
-    expect(() => parseJson(WorkerResponseSchema, JSON.stringify({ type: 'invalid' }))).toThrow();
-  });
-});
-
-describe('safeParseJson helper', () => {
-  it('returns success for valid JSON + schema', () => {
-    const json = JSON.stringify({ type: 'error', message: 'oops' });
-    const result = safeParseJson(WorkerResponseSchema, json);
-    expect(result.success).toBe(true);
-  });
-
-  it('returns failure for invalid JSON', () => {
-    const result = safeParseJson(WorkerResponseSchema, 'not json');
-    expect(result.success).toBe(false);
-  });
-
-  it('returns failure for valid JSON that fails schema', () => {
-    const result = safeParseJson(WorkerResponseSchema, JSON.stringify({ type: 'unknown' }));
-    expect(result.success).toBe(false);
-  });
-});
-
-// ─── 9. Genetic Model Schemas ───────────────────────────────────────
-
-describe('Genetic model schemas', () => {
-  it('validates GeneticModelData', () => {
-    const model = {
-      best_genome: [0.1, 0.2, 0.3],
-      input_size: 10,
-      hidden_size: 5,
-      hidden1_size: 5,
-      hidden2_size: 3,
-      output_size: 3,
-      generation: 50,
-      total_games_trained: 10000,
-      input_labels: ['a', 'b'],
-      output_labels: ['x'],
-      input_groups: [['group1', 0, 5]],
-      output_groups: [['out1', 0, 3]],
-      lineage_hash: 'abc123',
-      architecture_version: 2,
-    };
-    expect(GeneticModelDataSchema.parse(model)).toEqual(model);
-  });
-
-  it('validates GeneticTrainingStatus', () => {
-    const status = {
-      is_training: true,
-      generation: 10,
-      total_games_trained: 5000,
-      best_fitness: 0.85,
-      training_start_generation: 0,
-      training_target_generation: 100,
-      training_elapsed_ms: 30000,
-      training_last_gen_elapsed_ms: 300,
-      training_mode: 'standard',
-      training_target_fitness: 0.95,
-      training_start_fitness: 0.5,
-      lineage_hash: 'def456',
-      current_mutation_rate: 0.05,
-      current_mutation_sigma: 0.3,
-      individuals_evaluated: 150,
-      population_size: 300,
-      games_per_eval: 30,
-    };
-    expect(GeneticTrainingStatusSchema.parse(status)).toEqual(status);
   });
 });
 

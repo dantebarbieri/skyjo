@@ -15,14 +15,13 @@ use game_accounts::{AccountsClient, Store};
 use http_body_util::BodyExt;
 use serde::Deserialize;
 use sqlx::{Connection, PgConnection};
-use tokio::sync::Mutex;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 use skyjo_core::{ActionNeeded, RandomStrategy};
 use skyjo_server::accounts::{Accounts, store_url};
 use skyjo_server::admin;
-use skyjo_server::persistence::{Persistence, Viewer};
+use skyjo_server::persistence::Persistence;
 use skyjo_server::resume::{REPLAY_FORMAT, ReplayBundle, resume_active_rooms};
 use skyjo_server::room::{Room, RoomPhase};
 use skyjo_server::{AppState, AppStateInner};
@@ -138,16 +137,10 @@ async fn state(url: &str) -> AppState {
     .await
     .unwrap();
     persistence.set_accounts(Arc::new(Accounts::from_client(client)));
-    let model = std::env::temp_dir().join(format!("skyjo_samples_{}.json", std::process::id()));
     Arc::new(AppStateInner {
         lobby: skyjo_server::lobby::Lobby::new(100),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(model),
-        )),
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     })
 }
 
@@ -176,12 +169,11 @@ fn needs(action: &ActionNeeded) -> String {
 /// The score sheet, the moves and the replay of a finished game.
 async fn open_finished(store: &Persistence, sample: &str, game: &Finished) {
     let what = format!("{sample}, {}", game.kind);
-    let viewer = Viewer {
-        account: game.account,
-        user: None,
-    };
     if !game.on_one_device() {
-        let sheet = store.get_game_detail(game.local_ref, viewer).await.unwrap();
+        let sheet = store
+            .get_game_detail(game.local_ref, game.account)
+            .await
+            .unwrap();
         let totals: Vec<i64> = sheet.players.iter().map(|p| p.final_score.into()).collect();
         let expected: Vec<i64> = game.final_scores.iter().map(|&s| s.into()).collect();
         assert_eq!(totals, expected, "{what}");
@@ -189,7 +181,12 @@ async fn open_finished(store: &Persistence, sample: &str, game: &Finished) {
         if sheet.yours {
             let names: Vec<_> = sheet.players.iter().map(|p| p.name.as_str()).collect();
             assert_eq!(names, game.names, "{what}");
-            assert!(store.can_open_replay(game.local_ref, viewer).await.unwrap());
+            assert!(
+                store
+                    .can_open_replay(game.local_ref, game.account)
+                    .await
+                    .unwrap()
+            );
         }
         let moves = store
             .reconstruct_game_history(game.local_ref)

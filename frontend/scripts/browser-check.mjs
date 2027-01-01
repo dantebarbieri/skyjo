@@ -11,8 +11,7 @@
 // /api/ is not used: that always goes to the server started here.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import * as playwright from 'playwright';
@@ -524,10 +523,9 @@ async function checkSharing(browser, host, accounts, issuer) {
   ben.close();
 }
 
-const data = mkdtempSync(join(tmpdir(), 'skyjo-check-'));
 const [port, adminPort] = [await freePort(), await freePort()];
-const args = ['--port', String(port), '--admin-addr', `127.0.0.1:${adminPort}`, '--data-dir', data];
-const env = { PATH: process.env.PATH, DATABASE_URL: process.env.DATABASE_URL, SKYJO_JWT_SECRET: randomUUID(), RUST_LOG: 'warn' };
+const args = ['--port', String(port), '--admin-addr', `127.0.0.1:${adminPort}`];
+const env = { PATH: process.env.PATH, DATABASE_URL: process.env.DATABASE_URL, RUST_LOG: 'warn' };
 let game = spawn(options.server, args, { env, stdio: 'inherit' });
 const api = `http://127.0.0.1:${port}`;
 let browser, host, issuer;
@@ -556,7 +554,6 @@ try {
   host?.close();
   issuer?.close();
   game.kill();
-  rmSync(data, { recursive: true, force: true });
 }
 console.log(failed ? `${failed} failed` : 'browser check: ok');
 process.exit(failed ? 1 : 0);

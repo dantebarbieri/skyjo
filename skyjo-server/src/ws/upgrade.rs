@@ -19,9 +19,6 @@ pub struct WsQuery {
     /// Wire format preference: "json" (default) or "msgpack"
     #[serde(default)]
     format: Option<String>,
-    /// Optional JWT access token for associating the connection with an authenticated user.
-    #[serde(default)]
-    access_token: Option<String>,
 }
 
 pub async fn ws_upgrade(
@@ -60,13 +57,6 @@ pub async fn ws_upgrade(
 
     let initial_format = wire_format(&query);
 
-    // Optionally extract authenticated user_id from JWT access token
-    let user_id = query
-        .access_token
-        .as_deref()
-        .and_then(|token| crate::auth::validate_access_token(token, &state.jwt_secret).ok())
-        .map(|auth_user| auth_user.id);
-
     Ok(ws.on_upgrade(move |socket| async move {
         ws::handle_ws(
             socket,
@@ -76,7 +66,6 @@ pub async fn ws_upgrade(
             player_index,
             client_ip,
             initial_format,
-            user_id,
             None,
         )
         .await;
@@ -163,7 +152,6 @@ async fn ws_upgrade_hello(
             seat,
             client_ip,
             initial_format,
-            None,
             Some(player),
         )
         .await;

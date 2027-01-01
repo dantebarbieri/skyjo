@@ -38,8 +38,6 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
           seed,
           strategies: bots.map(({ strategy }) => strategy),
           rules: ruleSet,
-          withHistories: false,
-          realtimeVisualization: false,
           maxTurnsPerRound: MAX_TURNS,
         });
       }}
