@@ -185,8 +185,7 @@ pub fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Opt
                 let game_over_data = if room_guard.phase == crate::room::RoomPhase::GameOver {
                     room_guard.game_id.map(|id| {
                         let history = room_guard.game.as_ref().map(|g| g.build_history());
-                        let players = extract_player_data(&room_guard);
-                        (id, history, players)
+                        (id, history)
                     })
                 } else {
                     None
@@ -207,13 +206,12 @@ pub fn schedule_turn_timeout_with_persistence(room: SharedRoom, persistence: Opt
                 }
 
                 // Persist game completion if it ended
-                if let Some((game_id, history, players)) = game_over_data
+                if let Some((game_id, history)) = game_over_data
                     && let Some(persistence) = &persistence
                 {
                     let persistence = persistence.clone();
                     tokio::spawn(async move {
-                        persist_game_completion(&persistence, game_id, history.as_ref(), &players)
-                            .await;
+                        persist_game_completion(&persistence, game_id, history.as_ref()).await;
                     });
                 }
             }
@@ -264,17 +262,10 @@ pub async fn run_bot_turns_with_persistence(room: SharedRoom, persistence: Optio
                 if room_guard.phase == crate::room::RoomPhase::GameOver {
                     if let (Some(persistence), Some(game_id)) = (&persistence, room_guard.game_id) {
                         let history = room_guard.game.as_ref().map(|g| g.build_history());
-                        let players = extract_player_data(&room_guard);
                         let persistence = persistence.clone();
                         drop(room_guard);
                         tokio::spawn(async move {
-                            persist_game_completion(
-                                &persistence,
-                                game_id,
-                                history.as_ref(),
-                                &players,
-                            )
-                            .await;
+                            persist_game_completion(&persistence, game_id, history.as_ref()).await;
                         });
                     }
                     break;

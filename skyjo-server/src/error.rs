@@ -13,10 +13,7 @@ pub enum ServerError {
     MaxRoomsReached,
     PartyLinkInvalid,
 
-    // User errors
-    UserNotFound,
-
-    // Game/leaderboard errors
+    // Finished games
     GameNotFound,
     /// A shared replay is there, but this version cannot read it.
     ReplayUnreadable,
@@ -44,7 +41,6 @@ pub enum ServerError {
     // Permission errors
     NotHost,
     Unauthorized,
-    Forbidden,
     Banned,
 
     // Rate limiting
@@ -71,9 +67,9 @@ pub enum ServerError {
     /// `game-admin drain on`: no new games until the pending deploy lands.
     Draining,
 
-    /// Legacy local accounts are retired once shared accounts are enabled.
+    /// Skyjo's own login, which shared accounts replaced.
     Gone,
-    /// The Genetic bot has a fixed network now (`features::Features::genetic_training`).
+    /// The Genetic bot has a fixed network now.
     TrainingOff,
 
     /// Matchmade rooms (design §10.2) are reserved and cannot be reconfigured.
@@ -88,11 +84,10 @@ impl ServerError {
             }
             Self::Gone | Self::TrainingOff => StatusCode::GONE,
             Self::RoomNotFound => StatusCode::NOT_FOUND,
-            Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::GameNotFound => StatusCode::NOT_FOUND,
             Self::ReplayUnreadable => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Banned | Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Banned => StatusCode::FORBIDDEN,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::RoomFull | Self::MaxRoomsReached => StatusCode::CONFLICT,
@@ -103,7 +98,6 @@ impl ServerError {
     pub fn message(&self) -> String {
         match self {
             Self::RoomNotFound => "Room not found".into(),
-            Self::UserNotFound => "User not found".into(),
             Self::GameNotFound => "Game not found".into(),
             Self::ReplayUnreadable => {
                 "This replay was recorded by another version of the game".into()
@@ -128,7 +122,6 @@ impl ServerError {
             Self::InvalidPosition(p) => format!("Invalid position: {p}"),
             Self::NotHost => "Only the host can perform this action".into(),
             Self::Unauthorized => "Unauthorized".into(),
-            Self::Forbidden => "Forbidden — insufficient permissions".into(),
             Self::Banned => "You are banned from this room".into(),
             Self::RateLimited => "Too many requests, please slow down".into(),
             Self::PlayerNameTooLong => "Player name must be 32 characters or fewer".into(),

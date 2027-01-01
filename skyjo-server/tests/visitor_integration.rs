@@ -12,7 +12,6 @@ use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode};
 use axum::routing::post;
-use tokio::sync::Mutex;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -31,19 +30,10 @@ async fn new_state() -> Option<AppState> {
     let persistence = Persistence::connect(&database_url)
         .await
         .expect("Failed to connect to test database");
-    let model_path = std::env::temp_dir().join(format!(
-        "skyjo_visitor_test_model_{}.json",
-        std::process::id()
-    ));
     Some(Arc::new(AppStateInner {
         lobby: skyjo_server::lobby::Lobby::new(100),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(model_path),
-        )),
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     }))
 }
 
@@ -148,12 +138,9 @@ impl Server {
     fn start_with(env: &[(&str, &str)]) -> Self {
         let free = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
         let (port, admin) = (free().unwrap().port(), free().unwrap());
-        let data = std::env::temp_dir().join(format!("skyjo_visitor_test_{port}"));
         let child = Command::new(env!("CARGO_BIN_EXE_skyjo-server"))
             .args(["--port", &port.to_string()])
             .args(["--admin-addr", &admin.to_string()])
-            .arg("--data-dir")
-            .arg(data)
             .env_remove("ACCOUNTS_INTERNAL_URL")
             .envs(env.iter().copied())
             .spawn()

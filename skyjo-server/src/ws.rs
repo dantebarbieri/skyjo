@@ -24,7 +24,7 @@ pub use turns::{
 };
 pub use upgrade::ws_upgrade;
 
-use record::{extract_player_data, persist_game_completion};
+use record::persist_game_completion;
 use turns::schedule_host_promotion;
 
 /// RFC 6455 close code "Service Restart": sent to every socket on SIGTERM.
@@ -77,7 +77,6 @@ pub async fn handle_ws(
     player_index: usize,
     client_ip: String,
     initial_format: WireFormat,
-    user_id: Option<uuid::Uuid>,
     account: Option<game_accounts::Player>,
 ) {
     let (mut ws_tx, mut ws_rx) = ws.split();
@@ -102,7 +101,6 @@ pub async fn handle_ws(
         room_guard.players[player_index].connected = true;
         room_guard.players[player_index].ip = Some(client_ip);
         room_guard.players[player_index].disconnected_at = None;
-        room_guard.players[player_index].user_id = user_id;
 
         // Register per-player targeted channel
         room_guard.set_player_tx(player_index, player_msg_tx);
@@ -648,8 +646,7 @@ async fn handle_parsed_message(
                     let game_over_data = if room_guard.phase == crate::room::RoomPhase::GameOver {
                         room_guard.game_id.map(|id| {
                             let history = room_guard.game.as_ref().map(|g| g.build_history());
-                            let players = extract_player_data(&room_guard);
-                            (id, history, players)
+                            (id, history)
                         })
                     } else {
                         None
@@ -673,16 +670,10 @@ async fn handle_parsed_message(
                     }
 
                     // Persist game completion in background
-                    if let Some((game_id, history, players)) = game_over_data {
+                    if let Some((game_id, history)) = game_over_data {
                         let persistence = state.persistence.clone();
                         tokio::spawn(async move {
-                            persist_game_completion(
-                                &persistence,
-                                game_id,
-                                history.as_ref(),
-                                &players,
-                            )
-                            .await;
+                            persist_game_completion(&persistence, game_id, history.as_ref()).await;
                         });
                     }
 

@@ -71,9 +71,6 @@ pub mod limits {
 
     /// Opening shared replays: 300 in 10 minutes
     pub const SHARED_VIEW: RateLimitConfig = RateLimitConfig::new(300.0, 300.0 / 600.0);
-
-    /// Genetic API: burst of 10, refill 10 per minute
-    pub const GENETIC_API: RateLimitConfig = RateLimitConfig::new(10.0, 10.0 / 60.0);
 }
 
 /// Per-IP rate limiter using token buckets.
@@ -207,6 +204,5 @@ mod tests {
         let _ = limits::ROOM_CREATION;
         let _ = limits::ROOM_JOIN;
         let _ = limits::WS_MESSAGE;
-        let _ = limits::GENETIC_API;
     }
 }

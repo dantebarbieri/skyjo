@@ -1,4 +1,5 @@
-//! The real server with the features that are being removed off, as they are by default, and on.
+//! What the real server answers to pages from before the old login, the list of everyone's games
+//! and the training of Genetic were removed, also with the settings that once turned them on.
 
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -28,13 +29,13 @@ async fn free_address() -> String {
 }
 
 impl Server {
-    async fn start(settings: &[(&str, &str)]) -> Option<Self> {
+    async fn start() -> Option<Self> {
         let Ok(database) = std::env::var("DATABASE_URL") else {
             eprintln!("Skipping test: DATABASE_URL not set");
             return None;
         };
         let address = free_address().await;
-        let data = std::env::temp_dir().join(format!("skyjo-features-{}", uuid::Uuid::new_v4()));
+        let data = std::env::temp_dir().join(format!("skyjo-old-pages-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&data).unwrap();
         // A model in the folder must be left alone.
         std::fs::write(data.join("genetic_model.json"), "not a model").unwrap();
@@ -46,18 +47,15 @@ impl Server {
             .arg(&data)
             .args(["--admin-addr", &free_address().await])
             .env("DATABASE_URL", database)
-            .env("SKYJO_JWT_SECRET", "test-secret")
-            .env_remove("SKYJO_ACCOUNTS")
+            .envs([
+                ("SKYJO_LEGACY_LOGIN", "1"),
+                ("SKYJO_GENETIC_TRAINING", "1"),
+                ("SKYJO_GAME_LIST", "1"),
+                ("SKYJO_JWT_SECRET", "test-secret"),
+            ])
+            .env("SKYJO_DATA_DIR", &data)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        for name in [
-            "SKYJO_LEGACY_LOGIN",
-            "SKYJO_GENETIC_TRAINING",
-            "SKYJO_GAME_LIST",
-        ] {
-            command.env_remove(name);
-        }
-        command.envs(settings.iter().copied());
         let server = Self {
             process: command.spawn().unwrap(),
             address,
@@ -69,7 +67,7 @@ impl Server {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        panic!("the server did not start with {settings:?}");
+        panic!("the server did not start");
     }
 
     async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -93,7 +91,7 @@ impl Server {
     }
 }
 
-const LOGIN: [(&str, &str); 12] = [
+const LOGIN: [(&str, &str); 14] = [
     ("GET", "/auth/setup-status"),
     ("POST", "/auth/setup"),
     ("POST", "/auth/login"),
@@ -104,6 +102,8 @@ const LOGIN: [(&str, &str); 12] = [
     ("PATCH", "/users/me/password"),
     ("PATCH", "/users/me/display-name"),
     ("GET", "/admin/users"),
+    ("PATCH", "/admin/users/1/permission"),
+    ("DELETE", "/admin/users/1"),
     ("GET", "/admin/settings"),
     ("PATCH", "/admin/settings"),
 ];
@@ -119,9 +119,8 @@ const TRAINING: [(&str, &str); 7] = [
 ];
 
 #[tokio::test]
-async fn removed_features_are_off_by_default() {
-    let Some(server) = Server::start(&[("SKYJO_LEGACY_LOGIN", ""), ("SKYJO_GAME_LIST", "0")]).await
-    else {
+async fn removed_features_answer_older_pages() {
+    let Some(server) = Server::start().await else {
         return;
     };
     assert_eq!(
@@ -170,36 +169,4 @@ async fn removed_features_are_off_by_default() {
         std::fs::read_to_string(server.data.join("genetic_model.json")).unwrap(),
         "not a model"
     );
-}
-
-#[tokio::test]
-async fn each_feature_can_be_turned_on_again() {
-    let Some(server) = Server::start(&[
-        ("SKYJO_LEGACY_LOGIN", "1"),
-        ("SKYJO_GENETIC_TRAINING", "1"),
-        ("SKYJO_GAME_LIST", "1"),
-    ])
-    .await
-    else {
-        return;
-    };
-    assert_eq!(
-        server.get("/features").await,
-        (
-            200,
-            json!({ "legacy_login": true, "genetic_training": true, "game_list": true })
-        )
-    );
-    assert_eq!(server.get("/auth/setup-status").await.0, 200);
-    for (method, path) in LOGIN {
-        let (status, _) = server.ask(method, path, Some(json!({}))).await;
-        assert_ne!(status, 410, "{method} {path}");
-    }
-    for (method, path) in TRAINING {
-        // Still only for people who may train it.
-        let (status, _) = server.ask(method, path, Some(json!({}))).await;
-        assert_eq!(status, 401, "{method} {path}");
-    }
-    assert_eq!(server.get("/genetic/saved/Gen%2050/model").await.0, 404);
-    assert_eq!(server.get("/genetic/status").await.1["is_training"], false);
 }
