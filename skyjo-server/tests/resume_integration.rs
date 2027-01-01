@@ -318,3 +318,91 @@ async fn a_waiting_room_with_genetic_starts_after_an_update() {
         assert_eq!(room.phase, RoomPhase::GameOver, "{strategy}");
     }
 }
+
+/// Survivor once asked for a place that was already cleared, and the room stood still. Its
+/// record ends before that move, so the room goes on after a restart.
+#[tokio::test]
+async fn a_room_stuck_on_survivor_goes_on_after_an_update() {
+    use skyjo_core::{InteractiveGame, PlayerAction, StandardRules, SurvivorStrategy};
+    use skyjo_server::messages::PlayerSlotType;
+
+    const MOVES: usize = 325;
+    let Some(before) = new_state().await else {
+        return;
+    };
+    let (code, _, _) = before
+        .lobby
+        .create_room("Alice".to_string(), 3, None, 0, 0)
+        .unwrap();
+    let room = before.lobby.get_room(&code).unwrap();
+    let local_ref = {
+        let mut guard = room.lock().await;
+        guard.configure_slot(1, "Bot:Survivor").unwrap();
+        guard.configure_slot(2, "Bot:Survivor").unwrap();
+        guard.start_game().unwrap();
+        // The cards of a game that got stuck, with the bot in seat 0 and the person in seat 1.
+        guard.players.swap(0, 1);
+        let (seats, config) = guard.game_record.as_mut().unwrap();
+        config.seed = 10893;
+        let (first, second) = seats.split_at_mut(1);
+        std::mem::swap(&mut first[0].slot_type, &mut second[0].slot_type);
+        let (seats, config) = guard.game_record.clone().unwrap();
+        guard.game_seed = Some(config.seed);
+        guard.game = Some(
+            InteractiveGame::new(
+                Box::new(StandardRules),
+                3,
+                config.player_names.clone(),
+                config.seed,
+            )
+            .unwrap(),
+        );
+        let local_ref = guard.game_id.unwrap();
+        before
+            .persistence
+            .create_game_room(local_ref, &code, &seats, &config)
+            .await
+            .unwrap();
+        for _ in 0..MOVES {
+            let game = guard.game.as_mut().unwrap();
+            match game.current_player_index() {
+                None => guard.continue_round().unwrap(),
+                Some(seat) if guard.players[seat].slot_type == PlayerSlotType::Human => {
+                    let game = guard.game.as_mut().unwrap();
+                    let action = game.get_bot_action(&SurvivorStrategy).unwrap();
+                    guard.apply_action(seat, action).map(|_| ()).unwrap();
+                }
+                Some(_) => guard.apply_bot_action().map(|_| ()).unwrap(),
+            }
+        }
+        skyjo_server::ws::commit_pending(&mut guard, &before.persistence)
+            .await
+            .unwrap();
+        local_ref
+    };
+
+    let after = new_state().await.unwrap();
+    let resumed = skyjo_server::resume::resume_active_rooms(&after).await;
+    let (_, room) = resumed.iter().find(|(c, _)| *c == code).unwrap();
+    assert_eq!(room.lock().await.action_log.len(), MOVES);
+    skyjo_server::resume::restart_room_tasks(&after, room.clone()).await;
+
+    for _ in 0..100 {
+        if room.lock().await.committed_actions > MOVES {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let guard = room.lock().await;
+    assert!(guard.committed_actions > MOVES, "the bot has to move");
+    assert_eq!(
+        guard.action_log[MOVES].action,
+        PlayerAction::KeepDeckDraw { position: 3 }
+    );
+    drop(guard);
+    after
+        .persistence
+        .set_game_room_status(local_ref, "abandoned")
+        .await
+        .unwrap();
+}

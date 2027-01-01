@@ -487,6 +487,9 @@ export function useInteractiveGame(): UseInteractiveGame {
         return;
       }
       const botData = BotActionResponseSchema.parse(result);
+      if (botData.replaced) {
+        console.error(`[Bot] ${strategyName} chose an illegal move, played another:`, botData.replaced);
+      }
 
       const botAction: PlayerAction = botData.action;
       const newState: InteractiveGameState = botData.state;

@@ -95,8 +95,8 @@ fn play_block(
 /// Results by network, then by block. `opponents` are drawn with replacement; `players` fixes the
 /// size of the table, or leaves it to chance.
 ///
-/// About once in 100,000 games Survivor chooses a place that is already cleared, and the game cannot
-/// go on. Such a block is left out for every network, so that they still play the same ones.
+/// A block with a game that cannot go on is left out for every network, so that they still play the
+/// same ones. (Survivor once caused this about once in 100,000 games.)
 pub fn compare(
     networks: &[Network],
     opponents: &[&str],

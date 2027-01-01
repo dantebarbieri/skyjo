@@ -223,3 +223,13 @@ test('a game with an older version of Genetic goes on without the server', async
   await expect(page.getByText('100 of 100 games played')).toBeVisible();
   expect(asked).toEqual([]);
 });
+
+test('a game that stood still because Survivor chose a cleared place goes on to its end', async ({ page }) => {
+  // Written by the version that got stuck, just before the move it could not make.
+  const save = JSON.parse(readFileSync(new URL('./stuck-survivor-save.json', import.meta.url), 'utf8'));
+  await openSave(page, save);
+  await expect.poll(() => actionsSaved(page)).toBeGreaterThan(save.actions.length);
+  const next = await page.evaluate((at) => JSON.parse(localStorage.getItem('skyjo-play-save')!).actions[at], save.actions.length);
+  expect(next).toEqual({ type: 'KeepDeckDraw', position: 3 });
+  await expect(gameOver(page)).toBeVisible({ timeout: 45_000 });
+});

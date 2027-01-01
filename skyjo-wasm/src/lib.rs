@@ -5,8 +5,8 @@ use wasm_bindgen::prelude::*;
 
 use skyjo_core::genetic_nn;
 use skyjo_core::{
-    AggregateStats, ClearerStrategy, DefensiveStrategy, GENOME_SIZE, GamblerStrategy, Game,
-    GameHistory, GameStats, GeneticStrategy, GreedyStrategy, InteractiveGame, MimicStrategy,
+    AggregateStats, BotMove, ClearerStrategy, DefensiveStrategy, GENOME_SIZE, GamblerStrategy,
+    Game, GameHistory, GameStats, GeneticStrategy, GreedyStrategy, InteractiveGame, MimicStrategy,
     PlayerAction, RandomStrategy, Rules, RusherStrategy, SaboteurStrategy, Simulator,
     SimulatorConfig, StandardRules, StatisticianStrategy, Strategy, SurvivorStrategy,
     common_concepts,
@@ -436,9 +436,13 @@ pub fn apply_action(game_id: u32, action_json: &str) -> String {
 struct BotActionResponse {
     action: PlayerAction,
     state: skyjo_core::InteractiveGameState,
+    /// What was wrong with the bot's own choice, when a legal move replaces it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaced: Option<String>,
 }
 
 /// Compute and apply the action a bot strategy would take, returning both the action and new state.
+/// If the bot chooses an impossible move, a legal one is played instead.
 #[wasm_bindgen]
 pub fn apply_bot_action(game_id: u32, strategy_name: &str) -> String {
     to_json_or_error(|| {
@@ -447,13 +451,17 @@ pub fn apply_bot_action(game_id: u32, strategy_name: &str) -> String {
         INTERACTIVE_GAMES.with(|games| {
             let mut games = games.borrow_mut();
             let game = games.get_mut(&game_id).ok_or("Game not found")?;
-            let action = game
-                .get_bot_action(&*strategy)
+            let BotMove { action, replaced } = game
+                .get_bot_move(&*strategy)
                 .map_err(|e| format!("Bot action failed: {e}"))?;
             game.apply_action(action.clone())
                 .map_err(|e| format!("Applying bot action failed: {e}"))?;
             let state = game.get_full_state();
-            Ok(BotActionResponse { action, state })
+            Ok(BotActionResponse {
+                action,
+                state,
+                replaced,
+            })
         })
     })
 }

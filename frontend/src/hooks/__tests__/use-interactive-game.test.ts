@@ -199,6 +199,28 @@ describe('useInteractiveGame', () => {
     expect((action as { player: number }).player).toBe(1);
   });
 
+  it('applyBotTurn plays on and logs it when an illegal bot move was replaced', async () => {
+    const state = makeGameState({ type: 'ChooseInitialFlips', player: 0, count: 2 });
+    mockWasm.create_interactive_game.mockReturnValue(JSON.stringify({ game_id: 1, state }));
+    mockWasm.apply_bot_action.mockReturnValue(
+      JSON.stringify({ action: { type: 'InitialFlip', position: 0 }, state, replaced: 'not possible' }),
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { result } = renderHook(() => useInteractiveGame());
+    await act(async () => {
+      result.current.createGame(makeConfig());
+    });
+    act(() => {
+      result.current.applyBotTurn('Random');
+    });
+
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('Random'), 'not possible');
+    expect(result.current.error).toBeNull();
+    expect(result.current.lastAction).toEqual({ type: 'InitialFlip', position: 0 });
+    log.mockRestore();
+  });
+
   it('resetGame clears state back to setup', async () => {
     const initialState = makeGameState({
       type: 'ChooseInitialFlips',

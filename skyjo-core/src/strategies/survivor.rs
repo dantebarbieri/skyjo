@@ -250,6 +250,13 @@ impl Strategy for SurvivorStrategy {
         };
 
         if should_keep {
+            // A low card is kept even with nothing face up: the revealed cards can all be in
+            // cleared columns. It then replaces the first hidden card.
+            let highest_or_hidden = highest
+                .map(|(pos, _)| pos)
+                .or_else(|| hidden.first().copied())
+                .unwrap_or(0);
+
             // Find the best position to place the card
             let pos = match danger {
                 DangerLevel::Low => {
@@ -259,7 +266,7 @@ impl Strategy for SurvivorStrategy {
                 DangerLevel::High => {
                     // If drawn <= 0, replace highest revealed; otherwise replace the card >= 8
                     if drawn_card <= 0 {
-                        highest.map(|(pos, _)| pos).unwrap_or(0)
+                        highest_or_hidden
                     } else {
                         highest_revealed_at_least(&view.my_board, 8)
                             .map(|(pos, _)| pos)
@@ -268,7 +275,7 @@ impl Strategy for SurvivorStrategy {
                 }
                 DangerLevel::Critical => {
                     if drawn_card <= 0 {
-                        highest.map(|(pos, _)| pos).unwrap_or(0)
+                        highest_or_hidden
                     } else {
                         highest_revealed_at_least(&view.my_board, 10)
                             .map(|(pos, _)| pos)

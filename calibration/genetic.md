@@ -19,9 +19,10 @@ better was found after generation 3706, so all later ones are the same network.
 `skyjo-calibrate networks` lets each network play the same deals against the same opponents: a table
 of 2 to 8 players with bots drawn from the nine rated ones, played once with the network in each
 seat. The measure, set before the large runs, is how often it finishes ahead of an opponent (ties
-count half) over all table sizes, as in the calibration. ± is one standard error over deals. About
-once in 100,000 games Survivor chooses a place that is already cleared and the game cannot go on;
-those deals are left out for every network.
+count half) over all table sizes, as in the calibration. ± is one standard error over deals. When
+this was measured, about once in 100,000 games Survivor chose a place that was already cleared and
+the game could not go on; those deals were left out for every network. That is fixed, and all its
+other moves are the same, so a repeat also counts those deals and can differ in the last digit.
 
 All networks, seed 20270101:
 

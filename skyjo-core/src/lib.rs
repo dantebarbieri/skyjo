@@ -15,8 +15,8 @@ pub use error::{Result, SkyjoError};
 pub use game::{DEFAULT_MAX_TURNS_PER_ROUND, Game};
 pub use history::{GameHistory, RngMode};
 pub use interactive::{
-    ActionNeeded, GameSnapshot, InteractiveGame, InteractiveGameState, PlayerAction, RULES_REV,
-    strategy_seed,
+    ActionNeeded, BotMove, GameSnapshot, InteractiveGame, InteractiveGameState, PlayerAction,
+    RULES_REV, strategy_seed,
 };
 pub use rules::{Rules, StandardRules};
 pub use simulator::{AggregateStats, GameStats, Simulator, SimulatorConfig};

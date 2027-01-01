@@ -265,6 +265,8 @@ export const InteractiveGameStateSchema = z.object({
 export const BotActionResponseSchema = z.object({
   action: PlayerActionSchema,
   state: InteractiveGameStateSchema,
+  /** What was wrong with the bot's own choice, when a legal move replaces it. */
+  replaced: z.string().optional(),
 });
 
 export const WasmErrorResponseSchema = z.object({

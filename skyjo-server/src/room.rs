@@ -537,18 +537,7 @@ impl Room {
         let (current, action, delta) = {
             let game = self.game.as_mut().ok_or(ServerError::NotInGame)?;
             let current = game.current_player_index().ok_or(ServerError::NotInGame)?;
-            let strategy = RandomStrategy;
-            let action = game
-                .get_bot_action(&strategy)
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let before = game.get_player_state(current);
-
-            game.apply_action(action.clone())
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let after = game.get_player_state(current);
-            let delta = compute_delta(&before, &after);
+            let (action, delta) = play_bot_move(game, current, &RandomStrategy, self.game_id)?;
 
             (current, action, delta)
         };
@@ -874,17 +863,7 @@ impl Room {
                 self.genetic_genome.as_ref(),
                 self.genetic_games_trained,
             )?;
-            let action = game
-                .get_bot_action(strategy.as_ref())
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let before = game.get_player_state(current);
-
-            game.apply_action(action.clone())
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let after = game.get_player_state(current);
-            let delta = compute_delta(&before, &after);
+            let (action, delta) = play_bot_move(game, current, strategy.as_ref(), self.game_id)?;
 
             (current, action, delta)
         };
@@ -1843,6 +1822,35 @@ fn make_strategy(
     }
 }
 
+/// Play one move for the seat whose turn it is. A bot that asks for an impossible move gets a
+/// legal one instead, and the log says so: a bot that cannot move would stop the room.
+fn play_bot_move(
+    game: &mut InteractiveGame,
+    seat: usize,
+    strategy: &dyn Strategy,
+    game_id: Option<uuid::Uuid>,
+) -> Result<(PlayerAction, StateDelta), ServerError> {
+    let chosen = game
+        .get_bot_move(strategy)
+        .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
+    if let Some(problem) = &chosen.replaced {
+        tracing::error!(
+            game_id = ?game_id,
+            seat,
+            bot = strategy.name(),
+            action_index = game.action_count(),
+            played = ?chosen.action,
+            "Bot chose an illegal move, played another: {problem}"
+        );
+    }
+
+    let before = game.get_player_state(seat);
+    game.apply_action(chosen.action.clone())
+        .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
+    let after = game.get_player_state(seat);
+    Ok((chosen.action, compute_delta(&before, &after)))
+}
+
 pub(crate) fn make_rules(name: &str) -> Result<Box<dyn Rules>, ServerError> {
     match name {
         "Standard" | "" => Ok(Box::new(StandardRules)),
@@ -2367,6 +2375,63 @@ mod tests {
             assert!(player_idx < room.num_players);
         }
         // At minimum we've verified bot action doesn't error
+    }
+
+    #[test]
+    fn a_bot_that_chooses_an_illegal_move_plays_a_legal_one() {
+        struct Broken;
+        impl Strategy for Broken {
+            fn name(&self) -> &str {
+                "Broken"
+            }
+            fn describe(&self) -> skyjo_core::StrategyDescription {
+                RandomStrategy.describe()
+            }
+            fn choose_initial_flips(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: usize,
+                _: &mut dyn rand::Rng,
+            ) -> Vec<usize> {
+                vec![99]
+            }
+            fn choose_draw(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: &mut dyn rand::Rng,
+            ) -> skyjo_core::DrawChoice {
+                skyjo_core::DrawChoice::DrawFromDiscard(9)
+            }
+            fn choose_deck_draw_action(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: skyjo_core::CardValue,
+                _: &mut dyn rand::Rng,
+            ) -> skyjo_core::DeckDrawAction {
+                skyjo_core::DeckDrawAction::Keep(99)
+            }
+            fn choose_discard_draw_placement(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: skyjo_core::CardValue,
+                _: &mut dyn rand::Rng,
+            ) -> usize {
+                99
+            }
+        }
+
+        let names = vec!["Alice".to_string(), "Bob".to_string()];
+        let mut game = InteractiveGame::new(Box::new(StandardRules), 2, names, 7).unwrap();
+        while !game.is_game_over() {
+            let Some(seat) = game.current_player_index() else {
+                game.apply_action(PlayerAction::ContinueToNextRound)
+                    .unwrap();
+                continue;
+            };
+            let before = game.action_count();
+            play_bot_move(&mut game, seat, &Broken, None).unwrap();
+            assert_eq!(game.action_count(), before + 1);
+        }
     }
 
     #[test]
