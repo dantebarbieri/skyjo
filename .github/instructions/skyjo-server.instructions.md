@@ -15,8 +15,7 @@ applyTo: "skyjo-server/**/*.rs"
 ## Concurrency
 
 - Room and session state uses `DashMap` for lock-free concurrent access.
-- Genetic training state uses `Arc<Mutex<>>`.
-- `Persistence` (SQLite via rusqlite) is optional in `AppStateInner`.
+- `Persistence` (PostgreSQL via sqlx) is always there: the server does not start without `DATABASE_URL`.
 - Be careful with lock ordering to avoid deadlocks — never hold a DashMap guard while awaiting.
 
 ## WebSocket Protocol
@@ -47,23 +46,12 @@ applyTo: "skyjo-server/**/*.rs"
 
 ## Persistence
 
-- SQLite (rusqlite bundled) stored under `SKYJO_DATA_DIR` (default `./data`, Docker: `/var/lib/skyjo`).
-- Schema: `game_replays`, `player_stats`, `room_snapshots`.
-- Migrations tracked in `_migrations` table using `sqlx::raw_sql(include_str!(...))`.
+- PostgreSQL, from `DATABASE_URL`. SQL lives in `src/persistence.rs` and `src/persistence/`.
+- The schema is what `migrations/` makes of it. Never change a migration that was released.
+- Migrations are tracked in `_migrations` table using `sqlx::raw_sql(include_str!(...))`.
 
 ## Testing
 
 - Server tests require the database and run with `--test-threads=1` due to shared DB state.
 - Integration tests in `tests/` directory; unit tests inline, in the same file as what they test (helpers that make rooms: `src/room/testing.rs`).
 - Use `cargo test --manifest-path skyjo-server/Cargo.toml` to run.
-
-## Genetic Training API
-
-Off unless `SKYJO_GENETIC_TRAINING=1`; games always use the fixed network in `skyjo-core` (`src/features.rs`). Code: `src/genetic.rs`, routes in `src/genetic/routes.rs`.
-
-- Population of 100, 30 games per evaluation, 3-way tournament selection.
-- Adaptive mutation with stagnation detection.
-- BLX-α crossover.
-- Parallel evaluation via `rayon`.
-- Max 10,000 generations per session (100,000 in `until_fitness` mode).
-- Checkpoint interval: 1,000 generations.

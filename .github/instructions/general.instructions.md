@@ -14,7 +14,7 @@ The codebase is split into four components with strict separation of concerns:
 
 - **`skyjo-core/`** — Pure Rust library. Game engine, simulation, and AI strategies. No async, no I/O, fully deterministic. This is the source of truth for all game logic.
 - **`skyjo-wasm/`** — Thin wasm-bindgen wrapper over `skyjo-core`. Exposes functions to JavaScript via JSON strings. Must remain a thin layer — no game logic here.
-- **`skyjo-server/`** — Axum binary. WebSocket multiplayer, REST API, genetic training, static file serving. Server is authoritative for online play.
+- **`skyjo-server/`** — Axum binary. WebSocket multiplayer, REST API, static file serving. Server is authoritative for online play.
 - **`frontend/`** — React + TypeScript UI. **Purely a consumer** — never computes game state. Reads histories and stats from WASM (local) or server (online).
 
 When reviewing changes, verify they respect these boundaries:

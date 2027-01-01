@@ -22,7 +22,7 @@ React 19 + TypeScript (strict mode) + Tailwind CSS 4 + shadcn/ui, bundled with V
 - **Route components**: `src/routes/` (page-level components)
 - **Custom hooks**: `src/hooks/` (state management, async flows, WebSocket, Web Worker)
 - **Pure logic**: `src/lib/` (replay engine, utilities)
-- **Contexts**: `src/contexts/` (WASM provider, auth)
+- **Contexts**: `src/contexts/` (WASM provider, connection to the server)
 - **Types**: `src/types.ts` (shared interfaces, worker message types, Zod schemas)
 
 ## Styling
@@ -41,7 +41,7 @@ React 19 + TypeScript (strict mode) + Tailwind CSS 4 + shadcn/ui, bundled with V
 
 - **Heavy computation runs in Web Workers** — simulation uses a dedicated worker (`src/worker.ts`) that loads WASM independently and posts incremental progress every ~50ms.
 - Never run batch simulation on the main thread.
-- The worker supports pause/resume/stop messages.
+- The worker supports start and stop messages.
 - WASM is loaded once via `WasmProvider` context.
 
 ## Frontend is a Consumer

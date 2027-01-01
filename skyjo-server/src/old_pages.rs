@@ -5,7 +5,7 @@
 
 use axum::Router;
 use axum::response::Json;
-use axum::routing::{MethodFilter, any, get, on};
+use axum::routing::{any, get};
 use serde::Serialize;
 use serde_json::{Value, json};
 use skyjo_core::{
@@ -32,14 +32,13 @@ const LOGIN: [&str; 13] = [
     "/admin/settings",
 ];
 
-const TRAINING: [(MethodFilter, &str); 7] = [
-    (MethodFilter::POST, "/genetic/train"),
-    (MethodFilter::POST, "/genetic/stop"),
-    (MethodFilter::POST, "/genetic/reset"),
-    (MethodFilter::POST, "/genetic/load"),
-    (MethodFilter::POST, "/genetic/saved"),
-    (MethodFilter::POST, "/genetic/saved/import"),
-    (MethodFilter::DELETE, "/genetic/saved/{name}"),
+const TRAINING: [&str; 6] = [
+    "/genetic/train",
+    "/genetic/stop",
+    "/genetic/reset",
+    "/genetic/load",
+    "/genetic/saved/import",
+    "/genetic/saved/{name}",
 ];
 
 pub fn routes() -> Router<AppState> {
@@ -47,13 +46,16 @@ pub fn routes() -> Router<AppState> {
         .route("/features", get(features))
         .route("/genetic/model", get(network))
         .route("/genetic/saved/{name}/model", get(network))
-        .route("/genetic/saved", get(async || Json(json!([]))))
+        .route(
+            "/genetic/saved",
+            get(async || Json(json!([]))).fallback(async || ServerError::TrainingOff),
+        )
         .route("/genetic/status", get(training));
     for path in LOGIN {
         routes = routes.route(path, any(async || ServerError::Gone));
     }
-    for (method, path) in TRAINING {
-        routes = routes.route(path, on(method, async || ServerError::TrainingOff));
+    for path in TRAINING {
+        routes = routes.route(path, any(async || ServerError::TrainingOff));
     }
     routes
 }
