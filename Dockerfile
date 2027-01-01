@@ -63,10 +63,10 @@ COPY --from=frontend-build /app/dist/ /var/www/static/
 
 EXPOSE 8080
 
+# Nothing is written here any more. It can hold the model file of earlier versions.
 VOLUME ["/var/lib/skyjo"]
-ENV SKYJO_DATA_DIR=/var/lib/skyjo
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD curl --fail --silent --show-error --max-time 2 http://localhost:8080/api/health || exit 1
 
-CMD ["skyjo-server", "--static-dir", "/var/www/static", "--port", "8080", "--data-dir", "/var/lib/skyjo"]
+CMD ["skyjo-server", "--static-dir", "/var/www/static", "--port", "8080"]

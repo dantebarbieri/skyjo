@@ -125,11 +125,13 @@ const keep = (kind, { code, host, tokens }, more) =>
 try {
   await answering(api);
   const password = 'sample-password';
-  await ask('POST', '/api/auth/setup', { username: 'sample', password, confirm_password: password, display_name: null });
-  const legacy = (await ask('POST', '/api/auth/login', { username: 'sample', password })).access_token;
+  // Versions since January 2027 have no sign-in of their own.
+  const legacy = await ask('POST', '/api/auth/setup', { username: 'sample', password, confirm_password: password, display_name: null })
+    .then(() => ask('POST', '/api/auth/login', { username: 'sample', password }))
+    .then((answer) => answer.access_token, (error) => { if (error.status !== 410) throw error; });
   const ada = { id: randomUUID(), name: 'Sample Ada', kind: 'full' };
   // Turning shared accounts on ends the old sign-in, so its game comes first.
-  const old = await play(['Sample Cleo', 'Sample Dan'], { account: legacy });
+  const old = legacy && await play(['Sample Cleo', 'Sample Dan'], { account: legacy });
   const withAccounts = await has('/api/history/local');
   await stop(server);
   server = start({ ACCOUNTS_INTERNAL_URL: issuer.url, ACCOUNTS_PUBLIC_URL: ISSUER, ACCOUNTS_CREDENTIAL: 'sample' });
@@ -142,7 +144,7 @@ try {
     withAccounts && play(['', 'Sample Gus'], { account }),
   ]);
   keep('anonymous', plain);
-  keep('legacy user', old);
+  if (old) keep('legacy user', old);
   keep('friend left', left);
   if (own) keep('account', own, { account: ada.id });
 

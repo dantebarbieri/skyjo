@@ -42,8 +42,7 @@ applyTo: "**/*.rs"
 ## Performance
 
 - Release builds use `opt-level = "s"` (size-optimized) with LTO.
-- Avoid unnecessary allocations in hot paths (game simulation, genetic evaluation).
-- Genetic algorithm evaluation uses `rayon` for parallelism.
+- Avoid unnecessary allocations in hot paths (game simulation).
 
 ## Common Review Flags
 

@@ -1,22 +1,17 @@
 import { Link } from 'react-router-dom';
-import { Explanation, Removed } from '@/components/removed';
+import { Explanation } from '@/components/removed';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { useOwnGames } from '@/hooks/use-own-games';
 import { formatGameDate } from '@/lib/game-date';
 import { HISTORY_URL } from '@/lib/paths';
 import { useSharedAccount } from '@/lib/shared-accounts';
-import LeaderboardRoute from '@/routes/leaderboard';
 import type { GameSummary } from '@/types';
 
 const list = new Intl.ListFormat('en');
 
 /** `/leaderboard`, which listed the games of everyone. */
 export default function YourGamesRoute() {
-  return <Removed feature="game_list" page={<LeaderboardRoute />}><YourGames /></Removed>;
-}
-
-function YourGames() {
   const { enabled } = useSharedAccount();
   return (
     <div className="space-y-8">

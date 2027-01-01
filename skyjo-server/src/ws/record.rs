@@ -208,7 +208,6 @@ pub(super) async fn persist_game_completion(
     persistence: &Persistence,
     game_id: uuid::Uuid,
     history: Option<&skyjo_core::GameHistory>,
-    _players: &[(usize, String, Option<uuid::Uuid>, Option<String>)],
 ) {
     if let Some(history) = history {
         // Only mark as completed if history save succeeds

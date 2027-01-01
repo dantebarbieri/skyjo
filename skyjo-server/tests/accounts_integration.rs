@@ -16,7 +16,6 @@ use uuid::Uuid;
 use skyjo_core::{ActionNeeded, RandomStrategy};
 use skyjo_server::accounts::{Accounts, admit_hello, should_close, store_url};
 use skyjo_server::error::ServerError;
-use skyjo_server::features::Features;
 use skyjo_server::lobby::Lobby;
 use skyjo_server::persistence::Persistence;
 use skyjo_server::room::{Room, RoomPhase};
@@ -709,15 +708,8 @@ async fn replay_status(
     use tower::ServiceExt;
     let state = Arc::new(skyjo_server::AppStateInner {
         lobby: Lobby::new(10),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(
-                std::env::temp_dir().join("skyjo_history_test_model.json"),
-            ),
-        )),
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     });
     let router = axum::Router::new()
         .route(
@@ -786,29 +778,12 @@ async fn replay_requires_a_seated_account() {
 
 // ── Leaderboard privacy ────────────────────────────────────────────
 
-const JWT_SECRET: &str = "test-secret";
-
 fn leaderboard_router(persistence: &Persistence) -> axum::Router {
-    let features = Features {
-        game_list: true,
-        ..Features::default()
-    };
-    leaderboard_router_with(persistence, features)
-}
-
-fn leaderboard_router_with(persistence: &Persistence, features: Features) -> axum::Router {
     use axum::routing::get;
     let state = Arc::new(skyjo_server::AppStateInner {
         lobby: Lobby::new(10),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(
-                std::env::temp_dir().join("skyjo_leaderboard_test_model.json"),
-            ),
-        )),
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: JWT_SECRET.to_string(),
-        features,
     });
     axum::Router::new()
         .route("/api/games", get(skyjo_server::leaderboard::list_games))
@@ -922,18 +897,27 @@ async fn save_old_game(
     (game_id, public_id(persistence, game_id).await)
 }
 
-async fn legacy_user(persistence: &Persistence) -> (Uuid, String) {
-    let user = skyjo_server::auth::create_user(
-        persistence.pool(),
-        &format!("lb_{}", Uuid::new_v4().simple()),
-        "password123",
-        "Legacy",
-        skyjo_server::auth::PermissionLevel::User,
+/// Someone with a login from before shared accounts.
+async fn legacy_user(persistence: &Persistence) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO users (username, password_hash, display_name, permission_level_id)
+         VALUES ($1, '$argon2id$v=19$m=19456,t=2,p=1$x$y', 'Legacy', 1) RETURNING id",
     )
+    .bind(format!("lb_{}", Uuid::new_v4().simple()))
+    .fetch_one(persistence.pool())
     .await
-    .unwrap();
-    let token = skyjo_server::auth::create_access_token(&user, JWT_SECRET).unwrap();
-    (user.id, token)
+    .unwrap()
+}
+
+/// Tells the server, as `game-admin legacy-sync` does, which account is theirs now.
+async fn link_legacy_user(persistence: &Persistence, legacy_user_id: Uuid, account_id: Uuid) {
+    let mapping = skyjo_server::legacy_sync::Mapping {
+        legacy_user_id,
+        account_id,
+    };
+    skyjo_server::legacy_sync::apply(persistence.pool(), &[mapping])
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -995,21 +979,10 @@ async fn leaderboard_replay_of_an_anonymous_game_is_closed_but_its_link_works() 
     );
 }
 
-/// What someone can read about games in the list and the score sheets.
+/// What someone can read about these games.
 async fn public_text(router: &axum::Router, ids: &[Uuid], bearer: Option<&str>) -> String {
-    let (status, mut text) = get_text(router, "/api/games?per_page=100", bearer).await;
-    assert_eq!(status, axum::http::StatusCode::OK);
-    let list: serde_json::Value = serde_json::from_str(&text).unwrap();
-    // Other tests save games with the same names.
-    text = list["games"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|g| ids.iter().any(|id| g["id"] == id.to_string()))
-        .map(|g| g.to_string())
-        .collect();
+    let mut text = String::new();
     for id in ids {
-        assert!(text.contains(&id.to_string()));
         for page in ["", "/replay"] {
             let uri = format!("/api/games/{id}{page}");
             text += &get_text(router, &uri, bearer).await.1;
@@ -1025,7 +998,8 @@ async fn found(router: &axum::Router, query: &str, bearer: Option<&str>) -> Vec<
     assert_eq!(status, axum::http::StatusCode::OK, "{query}");
     let list: serde_json::Value = serde_json::from_str(&text).unwrap();
     let games = list["games"].as_array().unwrap();
-    assert!(games.len() == 100 || list["total"] == games.len());
+    assert_eq!(list["total"], games.len());
+    assert!(games.iter().all(|g| g["yours"] == true));
     games
         .iter()
         .map(|g| g["id"].as_str().unwrap().to_owned())
@@ -1046,7 +1020,9 @@ async fn names_are_only_in_the_callers_own_games() {
     let room_game = save_to_leaderboard(&guard, &persistence).await;
     let bot = guard.players[2].name.clone();
 
-    let (user, legacy) = legacy_user(&persistence).await;
+    let user = legacy_user(&persistence).await;
+    let account = Uuid::new_v4();
+    let legacy = token(&fake, account, Uuid::new_v4());
     let tag = Uuid::new_v4().simple().to_string();
     let [ada, ben, cleo, dora] = ["Ada", "Ben", "Cleo", "Dora"].map(|n| format!("{n}{tag}"));
     let stand_in = format!("{cleo} (Bot)");
@@ -1074,6 +1050,7 @@ async fn names_are_only_in_the_callers_own_games() {
     )
     .await;
     let ids = [room_game, old_game, typed_game, bot_game];
+    link_legacy_user(&persistence, user, account).await;
     let secrets = [tag.as_str(), "Alice", "Bob", &guard.code, "OLD234"];
 
     let own = token(&fake, owner, Uuid::new_v4());
@@ -1087,18 +1064,8 @@ async fn names_are_only_in_the_callers_own_games() {
             assert!(text.contains(shown), "{shown} not in {text}");
         }
         let day = |text: &str| text.matches("T00:00:00Z").count();
-        assert_eq!(day(&text), 8, "only the day: {text}");
+        assert_eq!(day(&text), 4, "only the day: {text}");
         assert!(!text.contains("\"yours\":true") && !text.contains("your_score"));
-        for name in [&ada, &ben, &cleo, &dora, &format!("Bot ({genetic})")] {
-            for name in [name.clone(), format!("{name} (Bot)")] {
-                let query = format!("player_name={}", name.replace(' ', "%20"));
-                assert!(found(&router, &query, bearer).await.is_empty(), "{name}");
-            }
-        }
-        for name in ["Alice", "Bob"] {
-            let games = found(&router, &format!("player_name={name}"), bearer).await;
-            assert!(!games.contains(&room_game.to_string()));
-        }
         let uri = "/api/games?mine=true";
         let (status, body) = get_text(&router, uri, bearer).await;
         if bearer == Some(&stranger) {
@@ -1107,71 +1074,85 @@ async fn names_are_only_in_the_callers_own_games() {
             assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED);
         }
     }
-    let games = found(&router, "player_name=Mia", None).await;
-    assert!(games.contains(&bot_game.to_string()));
-
-    // Without the list, pages from before get an empty one, or only the caller's own games.
-    let off = leaderboard_router_with(&persistence, Features::default());
+    // Older pages ask for everyone's games, and get only the caller's own.
+    let old = "sort_by=num_rounds&player_name=Mia";
     for bearer in [None, Some(stranger.as_str())] {
-        for query in ["", "player_name=Mia"] {
-            assert!(found(&off, query, bearer).await.is_empty());
+        for query in ["", old] {
+            assert!(found(&router, query, bearer).await.is_empty());
         }
     }
     for (bearer, mine) in [(&own, room_game), (&legacy, old_game)] {
-        for query in ["", "mine=true"] {
-            assert_eq!(found(&off, query, Some(bearer)).await, [mine.to_string()]);
+        for query in ["", "mine=true", old] {
+            assert_eq!(
+                found(&router, query, Some(bearer)).await,
+                [mine.to_string()]
+            );
         }
-    }
-    for id in &ids {
-        // Score sheets still open from their links.
-        let uri = format!("/api/games/{id}");
-        assert_eq!(get_text(&off, &uri, None).await.0, 200);
     }
 
     // Each person sees their own game as it was, and no other.
-    for (bearer, mine, names, others) in [
-        (&own, room_game, ["Alice", "Bob"], [&ada, &ben]),
-        (&legacy, old_game, [&ada, &stand_in], [&ben, &dora]),
+    for (bearer, names, others) in [
+        (&own, ["Alice", "Bob"], [&ada, &ben]),
+        (&legacy, [&ada, &stand_in], [&ben, &dora]),
     ] {
         let text = public_text(&router, &ids, Some(bearer)).await;
+        let uri = "/api/games?mine=true";
+        let list = get_text(&router, uri, Some(bearer)).await.1;
+        assert!(list.contains("your_score") && !list.contains("T00:00:00Z"));
         for name in names {
             assert!(text.contains(name), "{name} not in {text}");
-            let query = format!("player_name={}", name.replace(' ', "%20"));
-            let games = found(&router, &query, Some(bearer)).await;
-            assert_eq!(games, [mine.to_string()]);
+            assert!(list.contains(name), "{name} not in {list}");
         }
         for name in others {
             assert!(!text.contains(name.as_str()), "{name} in {text}");
-            let query = format!("player_name={name}");
-            assert!(found(&router, &query, Some(bearer)).await.is_empty());
+            assert!(!list.contains(name.as_str()), "{name} in {list}");
         }
-        let games = found(&router, "mine=true", Some(bearer)).await;
-        assert_eq!(games, [mine.to_string()]);
     }
-    let games = found(&router, &format!("user_id={user}"), Some(&legacy)).await;
-    assert_eq!(games, [old_game.to_string()]);
 }
 
 #[tokio::test]
-async fn a_bot_name_finds_no_person_who_used_it() {
+async fn own_games_come_newest_first_in_pages() {
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let (user, account) = (legacy_user(&persistence).await, Uuid::new_v4());
+    let own = token(&fake, account, Uuid::new_v4());
+    let players = [
+        (0, "Ada", Some(user), None),
+        (1, "Leo", None, Some("Greedy")),
+    ];
+    let mut newest_first = Vec::new();
+    for age in 0..3 {
+        let (id, public_id) = save_old_game(&persistence, &players).await;
+        sqlx::query(
+            "UPDATE games SET created_at = created_at - $2 * INTERVAL '1 hour' WHERE id = $1",
+        )
+        .bind(id)
+        .bind(age)
+        .execute(persistence.pool())
+        .await
+        .unwrap();
+        newest_first.push(public_id.to_string());
+    }
+    link_legacy_user(&persistence, user, account).await;
+    for (page, expected) in [(1, &newest_first[..2]), (2, &newest_first[2..]), (3, &[])] {
+        let uri = format!("/api/games?mine=true&per_page=2&page={page}");
+        let (_, text) = get_text(&router, &uri, Some(&own)).await;
+        let list: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((&list["total"], &list["page"]), (&3.into(), &page.into()));
+        let games = list["games"].as_array().unwrap();
+        let ids: Vec<_> = games.iter().map(|g| g["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_bot_that_was_a_person_has_no_name() {
     let Some((persistence, _accounts, _fake)) = postgres().await else {
         return;
     };
     let router = leaderboard_router(&persistence);
-    let (_, person) = save_old_game(
-        &persistence,
-        &[
-            (0, "Mia 77", None, None),
-            (1, "Leo 77", None, Some("Greedy")),
-        ],
-    )
-    .await;
-    let games = found(&router, "player_name=Mia%2077", None).await;
-    assert!(!games.contains(&person.to_string()));
-    let games = found(&router, "player_name=Leo%2077", None).await;
-    assert!(games.contains(&person.to_string()));
-
-    // The bot was a person when the game began.
     let lobby = Lobby::new(10);
     let room = mixed_room(&lobby, &persistence, None).await;
     let mut guard = room.lock().await;
@@ -1185,8 +1166,6 @@ async fn a_bot_name_finds_no_person_who_used_it() {
     .execute(persistence.pool())
     .await
     .unwrap();
-    let games = found(&router, "player_name=Zoe%2077", None).await;
-    assert!(!games.contains(&public_id.to_string()));
     let (_, text) = get_text(&router, &format!("/api/games/{public_id}"), None).await;
     assert!(!text.contains("Zoe"), "{text}");
 }
@@ -1240,15 +1219,12 @@ async fn leaderboard_replay_matches_legacy_users_only_through_the_account_map() 
         return;
     };
     let router = leaderboard_router(&persistence);
-    let (user, own) = legacy_user(&persistence).await;
-    let (_, other) = legacy_user(&persistence).await;
+    let user = legacy_user(&persistence).await;
     let players = [
         (0, "Ada", Some(user), None),
         (1, "Leo", None, Some("Greedy")),
     ];
     let (_, public_id) = save_old_game(&persistence, &players).await;
-    assert!(may_open(&router, public_id, Some(&own)).await);
-    assert!(!may_open(&router, public_id, Some(&other)).await);
 
     // An account that happens to share the legacy id is not that person.
     let same_id = token(&fake, user, Uuid::new_v4());
@@ -1257,15 +1233,7 @@ async fn leaderboard_replay_matches_legacy_users_only_through_the_account_map() 
     let account = Uuid::new_v4();
     let mapped = token(&fake, account, Uuid::new_v4());
     assert!(!may_open(&router, public_id, Some(&mapped)).await);
-    skyjo_server::legacy_sync::apply(
-        persistence.pool(),
-        &[skyjo_server::legacy_sync::Mapping {
-            legacy_user_id: user,
-            account_id: account,
-        }],
-    )
-    .await
-    .unwrap();
+    link_legacy_user(&persistence, user, account).await;
     assert!(may_open(&router, public_id, Some(&mapped)).await);
 }
 
@@ -1286,12 +1254,14 @@ async fn public_responses_contain_no_internal_ids() {
     let public_id = save_to_leaderboard(&guard, &persistence).await;
     assert_ne!(public_id, game_id);
 
-    let (user, legacy) = legacy_user(&persistence).await;
+    let (user, account) = (legacy_user(&persistence).await, Uuid::new_v4());
+    let legacy = token(&fake, account, Uuid::new_v4());
     let players = [
         (0, "Ada", Some(user), None),
         (1, "Leo", None, Some("Greedy")),
     ];
     let (old_id, old_public) = save_old_game(&persistence, &players).await;
+    link_legacy_user(&persistence, user, account).await;
 
     let own = token(&fake, alice, Uuid::new_v4());
     let mut bodies = vec![
@@ -1302,8 +1272,9 @@ async fn public_responses_contain_no_internal_ids() {
     for bearer in [None, Some(own.as_str()), Some(legacy.as_str())] {
         let (status, list) = get_text(&router, "/api/games?per_page=100", bearer).await;
         assert_eq!(status, StatusCode::OK);
-        assert!(list.contains(&public_id.to_string()));
-        assert!(list.contains(&old_public.to_string()));
+        for (id, owner) in [(public_id, &own), (old_public, &legacy)] {
+            assert_eq!(list.contains(&id.to_string()), bearer == Some(owner));
+        }
         bodies.push(list);
         for id in [public_id, old_public] {
             bodies.push(
@@ -1382,15 +1353,8 @@ fn seat_router(persistence: &Persistence) -> (Arc<skyjo_server::AppStateInner>, 
     use axum::routing::{get, post};
     let state = Arc::new(skyjo_server::AppStateInner {
         lobby: Lobby::new(20),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(
-                std::env::temp_dir().join("skyjo_history_test_model.json"),
-            ),
-        )),
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     });
     let router = axum::Router::new()
         .route("/api/rooms", post(skyjo_server::create_room))

@@ -51,15 +51,6 @@ export function useWasm(): WasmState {
   return state;
 }
 
-export function getRulesInfo(rulesName: string): Record<string, string> | null {
-  if (!wasmModule) return null;
-  try {
-    return JSON.parse(wasmModule.get_rules_info(rulesName));
-  } catch {
-    return null;
-  }
-}
-
 export function getStrategyDescriptions(): import('@/types').StrategyDescriptionsData | null {
   if (!wasmModule) return null;
   try {

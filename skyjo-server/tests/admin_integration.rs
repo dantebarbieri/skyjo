@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use tokio::sync::Mutex;
 
 use skyjo_core::{ActionNeeded, RandomStrategy};
 use skyjo_server::admin;
@@ -28,20 +27,11 @@ async fn new_state() -> Option<(AppState, String)> {
     let persistence = Persistence::connect(&database_url)
         .await
         .expect("Failed to connect to test database");
-    let model_path = std::env::temp_dir().join(format!(
-        "skyjo_admin_test_model_{}.json",
-        std::process::id()
-    ));
     Some((
         Arc::new(AppStateInner {
             lobby: skyjo_server::lobby::Lobby::new(100),
-            genetic: Arc::new(Mutex::new(
-                skyjo_server::genetic::GeneticTrainingState::load_or_new(model_path),
-            )),
             persistence,
             rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-            jwt_secret: "test-secret".to_string(),
-            features: Default::default(),
         }),
         database_url,
     ))

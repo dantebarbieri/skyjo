@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { TriangleAlert, WifiOff, type LucideIcon } from 'lucide-react';
-import { useAuth, type ConnectivityStatus } from '@/contexts/auth-context';
+import { useConnection, type ConnectivityStatus } from '@/contexts/connection-context';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -32,7 +32,7 @@ const bannerConfig: Record<
 };
 
 export default function ConnectionBanner() {
-  const { connectivityStatus, retryConnection } = useAuth();
+  const { connectivityStatus, retryConnection } = useConnection();
   const [dismissed, setDismissed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const prevStatusRef = useRef(connectivityStatus);

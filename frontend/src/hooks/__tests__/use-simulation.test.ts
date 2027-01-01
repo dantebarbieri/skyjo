@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import type { SimConfig, ProgressStats, CacheEntry } from '@/types';
+import type { SimConfig, ProgressStats } from '@/types';
 
 // --- Mocks ---
 
@@ -18,16 +18,6 @@ vi.stubGlobal('Worker', vi.fn(function () {
   return lastWorker;
 }));
 
-vi.mock('@/cache', () => ({
-  saveCacheEntry: vi.fn(),
-  getCacheEntry: vi.fn(),
-  getCacheHistories: vi.fn(() => []),
-}));
-
-// Mock URL.createObjectURL / revokeObjectURL (used by exportResult)
-URL.createObjectURL = vi.fn(() => 'blob:mock');
-URL.revokeObjectURL = vi.fn();
-
 import { useSimulation } from '../use-simulation';
 
 const makeConfig = (overrides?: Partial<SimConfig>): SimConfig => ({
@@ -35,8 +25,6 @@ const makeConfig = (overrides?: Partial<SimConfig>): SimConfig => ({
   seed: 42,
   strategies: ['Random', 'Greedy'],
   rules: 'Standard',
-  withHistories: false,
-  realtimeVisualization: false,
   maxTurnsPerRound: 200,
   ...overrides,
 });
@@ -73,7 +61,6 @@ describe('useSimulation', () => {
     expect(result.current.stats).toBeNull();
     expect(result.current.error).toBeNull();
     expect(result.current.gamesCompleted).toBe(0);
-    expect(result.current.histories).toBeNull();
   });
 
   it('start() sets status to running and creates a Worker', () => {
@@ -111,13 +98,11 @@ describe('useSimulation', () => {
         stats,
         gamesCompleted: 50,
         totalGames: 100,
-        elapsedMs: 1234,
       }),
     );
 
     expect(result.current.stats).toEqual(stats);
     expect(result.current.gamesCompleted).toBe(50);
-    expect(result.current.elapsedMs).toBe(1234);
   });
 
   it('Worker "complete" message sets status to complete', () => {
@@ -132,8 +117,6 @@ describe('useSimulation', () => {
         stats,
         gamesCompleted: 100,
         totalGames: 100,
-        elapsedMs: 5000,
-        histories: null,
       }),
     );
 
@@ -155,42 +138,12 @@ describe('useSimulation', () => {
     expect(result.current.error).toBe('Something broke');
   });
 
-  it('pause() and resume() send correct messages to worker', () => {
+  it('stop() asks the worker to stop', () => {
     const { result } = renderHook(() => useSimulation());
-    const cfg = makeConfig();
 
-    act(() => result.current.start(cfg));
+    act(() => result.current.start(makeConfig()));
+    act(() => result.current.stop());
 
-    act(() => result.current.pause());
-    expect(result.current.status).toBe('paused');
-    expect(lastWorker.postMessage).toHaveBeenCalledWith({ type: 'pause' });
-
-    act(() => result.current.resume());
-    expect(result.current.status).toBe('running');
-    expect(lastWorker.postMessage).toHaveBeenCalledWith({ type: 'resume' });
-  });
-
-  it('loadFromCache() sets status to cached and populates stats', () => {
-    const { result } = renderHook(() => useSimulation());
-    const stats = makeStats();
-
-    const cached: CacheEntry = {
-      version: 1,
-      key: 'test-key',
-      config: makeConfig(),
-      stats,
-      gamesCompleted: 100,
-      totalGames: 100,
-      elapsedMs: 3000,
-      hasHistories: false,
-      savedAt: Date.now(),
-    };
-
-    act(() => result.current.loadFromCache(cached));
-
-    expect(result.current.status).toBe('cached');
-    expect(result.current.stats).toEqual(stats);
-    expect(result.current.gamesCompleted).toBe(100);
-    expect(result.current.elapsedMs).toBe(3000);
+    expect(lastWorker.postMessage).toHaveBeenCalledWith({ type: 'stop' });
   });
 });

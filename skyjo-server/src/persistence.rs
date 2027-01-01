@@ -1,18 +1,16 @@
 mod game_log;
 mod games;
 mod history;
-mod leaderboard;
+mod own_games;
 mod score_sheets;
 mod snapshots;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use uuid::Uuid;
 
 pub use game_log::{FinalCommit, FinishedGame};
-pub use games::{ColumnClearRow, RoundTurnRow};
-pub use leaderboard::{GameListParams, GameListResponse, GameSummary};
-pub use score_sheets::{GameDetail, GamePlayerSummary, RoundDetail, RoundScoreDetail, Viewer};
+pub use own_games::{GameListResponse, GameSummary};
+pub use score_sheets::{GameDetail, GamePlayerSummary, RoundDetail, RoundScoreDetail};
 
 #[derive(Debug)]
 pub enum PersistenceError {
@@ -237,21 +235,6 @@ impl Persistence {
         }
 
         Ok(())
-    }
-
-    /// A shared account's Skyjo role (`skyjo_roles`); `User` when unassigned.
-    pub async fn account_role(
-        &self,
-        account_id: Uuid,
-    ) -> Result<crate::auth::PermissionLevel, PersistenceError> {
-        let id: Option<i32> =
-            sqlx::query_scalar("SELECT permission_level_id FROM skyjo_roles WHERE account_id = $1")
-                .bind(account_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(id
-            .map(crate::auth::PermissionLevel::from_id)
-            .unwrap_or(crate::auth::PermissionLevel::User))
     }
 
     /// How many of this build's migrations the store has not had yet.

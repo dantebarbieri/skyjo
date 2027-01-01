@@ -103,25 +103,6 @@ pub fn count_remaining(view: &StrategyView, value: CardValue) -> usize {
     total.saturating_sub(visible)
 }
 
-/// Total number of unknown cards (deck + all hidden slots on all boards).
-pub fn total_unknown(view: &StrategyView) -> usize {
-    let hidden_own = view
-        .my_board
-        .iter()
-        .filter(|s| matches!(s, VisibleSlot::Hidden))
-        .count();
-    let hidden_opp: usize = view
-        .opponent_boards
-        .iter()
-        .map(|b| {
-            b.iter()
-                .filter(|s| matches!(s, VisibleSlot::Hidden))
-                .count()
-        })
-        .sum();
-    view.deck_remaining + hidden_own + hidden_opp
-}
-
 /// Average value of an unknown card based on the remaining card distribution.
 pub fn average_unknown_value(view: &StrategyView) -> f64 {
     let dist = deck_distribution();

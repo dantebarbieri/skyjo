@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
 import { Input } from '@/components/ui/input';
-import { useAuth } from '@/contexts/auth-context';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import {
   MAX_PLAYER_NAME_LENGTH,
@@ -58,7 +57,6 @@ export default function PartyRoute() {
   const { hash, state } = useLocation();
   const rejoin = (state as PartyReturn | null)?.rejoin;
   const navigate = useNavigate();
-  const { user, isLoading } = useAuth();
   const shared = useSharedAccount();
   const [timedOut, setTimedOut] = useState(false);
   const [step, setStep] = useState<'joining' | 'name' | 'error'>(rejoin === 'failed' ? 'error' : 'joining');
@@ -99,8 +97,7 @@ export default function PartyRoute() {
       }
 
       if (!seat) {
-        const playerName = name.trim() || shared.account?.name || user?.display_name
-          || nameFromHash(hash) || lastPlayerName();
+        const playerName = name.trim() || shared.account?.name || nameFromHash(hash) || lastPlayerName();
         if (!playerName) {
           setStep('name');
           return;
@@ -131,7 +128,7 @@ export default function PartyRoute() {
     }
   };
 
-  const accountKnown = timedOut || (shared.enabled ? shared.settled : !isLoading);
+  const accountKnown = timedOut || shared.settled;
   useEffect(() => {
     if (accountKnown && rejoin !== 'failed') void join();
   }, [accountKnown, partyId]);

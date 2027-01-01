@@ -14,7 +14,7 @@ import { Results } from '@/components/table/results';
 import { viewOfGame } from '@/components/table/view';
 import { GameErrorBoundary } from '@/components/game-error-boundary';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/auth-context';
+import { useConnection } from '@/contexts/connection-context';
 import { ACCOUNT_SESSION, useSharedAccount } from '@/lib/shared-accounts';
 import {
   fetchAsPlayer,
@@ -87,7 +87,7 @@ export default function PlayOnlineRoute() {
   useDocumentTitle('Play online');
   const { roomCode: urlRoomCode } = useParams<{ roomCode?: string }>();
   const navigate = useNavigate();
-  const { backendAvailable } = useAuth();
+  const { connectivityStatus } = useConnection();
   const shared = useSharedAccount();
   const sharedSignedIn = shared.account != null;
   const getGameToken = shared.getGameToken;
@@ -255,7 +255,7 @@ export default function PlayOnlineRoute() {
     );
   }
 
-  if (!backendAvailable) {
+  if (connectivityStatus !== 'online') {
     return (
       <OnlineMessage title="No connection" actions={<Button size="lg" asChild><Link to="/play/local">Play on this device</Link></Button>}>
         <p>The game server cannot be reached, so you cannot play online right now. Games on this device still work.</p>

@@ -1029,7 +1029,7 @@ mod tests {
 
     #[test]
     fn lobby_state_includes_ready() {
-        let mut room = filled_room();
+        let room = filled_room();
         let state = room.lobby_state();
         // Creator (slot 0) is always ready
         assert!(state.players[0].ready);

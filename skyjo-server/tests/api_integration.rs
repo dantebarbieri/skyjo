@@ -5,7 +5,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::routing::{get, post};
 use http_body_util::BodyExt;
-use tokio::sync::Mutex;
 use tower::ServiceExt;
 
 use skyjo_server::persistence::Persistence;
@@ -24,18 +23,10 @@ async fn test_app() -> Option<Router> {
         .await
         .expect("Failed to connect to test database");
 
-    let model_path =
-        std::env::temp_dir().join(format!("skyjo_test_model_{}.json", std::process::id()));
-    let genetic_state = Arc::new(Mutex::new(
-        skyjo_server::genetic::GeneticTrainingState::load_or_new(model_path),
-    ));
     let state: AppState = Arc::new(AppStateInner {
         lobby: skyjo_server::lobby::Lobby::new(100),
-        genetic: genetic_state,
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     });
 
     let api_routes = Router::new()
@@ -45,8 +36,7 @@ async fn test_app() -> Option<Router> {
         .route(
             "/rooms/{code}/validate-session",
             get(skyjo_server::validate_session),
-        )
-        .route("/genetic/status", get(skyjo_server::genetic_status));
+        );
 
     Some(Router::new().nest("/api", api_routes).with_state(state))
 }
@@ -258,141 +248,6 @@ async fn join_room_fails_with_nonexistent_room() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
-}
-
-// --- Genetic status test ---
-
-#[tokio::test]
-async fn genetic_status_returns_valid_response() {
-    let Some(app) = test_app().await else {
-        return;
-    };
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/api/genetic/status")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
-    let json = body_json(response).await;
-    assert_eq!(json["is_training"], false);
-    assert!(json["generation"].is_number());
-}
-
-// --- Genetic auth tests ---
-
-async fn test_app_with_auth() -> Option<Router> {
-    use axum::routing::post;
-
-    let database_url = match std::env::var("DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => {
-            eprintln!("Skipping test: DATABASE_URL not set");
-            return None;
-        }
-    };
-
-    let persistence = Persistence::connect(&database_url)
-        .await
-        .expect("Failed to connect to test database");
-
-    let model_path =
-        std::env::temp_dir().join(format!("skyjo_test_model_auth_{}.json", std::process::id()));
-    let genetic_state = Arc::new(Mutex::new(
-        skyjo_server::genetic::GeneticTrainingState::load_or_new(model_path),
-    ));
-    let state: AppState = Arc::new(AppStateInner {
-        lobby: skyjo_server::lobby::Lobby::new(100),
-        genetic: genetic_state,
-        persistence,
-        rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
-    });
-
-    // Protected mutation routes behind moderator auth middleware
-    let genetic_mutation_routes = Router::new()
-        .route("/genetic/train", post(skyjo_server::genetic_status))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            skyjo_server::require_moderator_middleware,
-        ));
-
-    // Read-only routes (no auth)
-    let api_routes = Router::new()
-        .route("/genetic/status", get(skyjo_server::genetic_status))
-        .merge(genetic_mutation_routes);
-
-    Some(Router::new().nest("/api", api_routes).with_state(state))
-}
-
-#[tokio::test]
-async fn genetic_train_without_token_returns_401() {
-    let Some(app) = test_app_with_auth().await else {
-        return;
-    };
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/genetic/train")
-                .header("content-type", "application/json")
-                .body(Body::from(r#"{"mode":"generations","generations":1}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn genetic_train_with_invalid_token_returns_401() {
-    let Some(app) = test_app_with_auth().await else {
-        return;
-    };
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/genetic/train")
-                .header("content-type", "application/json")
-                .header("authorization", "Bearer invalid-jwt-token")
-                .body(Body::from(r#"{"mode":"generations","generations":1}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn genetic_status_no_auth_required() {
-    let Some(app) = test_app_with_auth().await else {
-        return;
-    };
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/api/genetic/status")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
 }
 
 // --- Session validation tests ---

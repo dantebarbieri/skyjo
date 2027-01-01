@@ -14,7 +14,6 @@ use skyjo_core::{
     ActionNeeded, GreedyStrategy, InteractiveGame, PlayerAction, RandomStrategy, StandardRules,
     Strategy,
 };
-use tokio::sync::Mutex;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -90,15 +89,8 @@ fn token(fake: &FakeAccounts, account: Uuid, kind: AccountKind) -> String {
 fn router(persistence: &Persistence) -> axum::Router {
     let state = Arc::new(skyjo_server::AppStateInner {
         lobby: Lobby::new(10),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(
-                std::env::temp_dir().join("skyjo_local_history_test_model.json"),
-            ),
-        )),
         persistence: persistence.clone(),
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     });
     axum::Router::new()
         .route(

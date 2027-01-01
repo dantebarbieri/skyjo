@@ -27,9 +27,8 @@ services:
         condition: service_healthy
     environment:
       - DATABASE_URL=postgres://skyjo:${DB_PASSWORD:-skyjo}@db:5432/skyjo
-      - SKYJO_JWT_SECRET=${JWT_SECRET:-}
-      - SKYJO_DATA_DIR=/var/lib/skyjo
     volumes:
+      # Only the model file of earlier versions, which trained the Genetic bot.
       - skyjo-data:/var/lib/skyjo
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "2", "http://localhost:8080/api/health"]

@@ -15,9 +15,6 @@ vi.mock('@/lib/shared-accounts', () => ({
   accountsClient: null,
   useSharedAccount: () => mockShared,
 }));
-vi.mock('@/contexts/auth-context', () => ({
-  useAuth: () => ({ user: null, isLoading: false }),
-}));
 
 import PartyRoute from '@/routes/party';
 import { loadOnlineSession, loadPartySeat, savePartySeat } from '@/lib/online-session';

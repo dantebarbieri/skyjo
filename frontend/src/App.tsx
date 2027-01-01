@@ -7,8 +7,6 @@ import AccountHeader from '@/components/account-header';
 import ConnectionBanner from '@/components/connection-banner';
 import PwaUpdatePrompt from '@/components/pwa-update-prompt';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/auth-context';
-import { initApiClient } from '@/lib/api';
 import { useGameOnScreen } from '@/lib/game-screen';
 import { isSharedPage } from '@/lib/paths';
 
@@ -45,20 +43,8 @@ function SiteFooter() {
 
 export default function App() {
   useFreshPages();
-  const auth = useAuth();
   const location = useLocation();
   const playing = useGameOnScreen();
-
-  // Initialize the API client with auth callbacks
-  useEffect(() => {
-    initApiClient(
-      () => auth.accessToken,
-      () => auth.refresh(),
-      () => {
-        // Auth failure — do nothing (user will see login button in navbar)
-      },
-    );
-  }, [auth.accessToken, auth.refresh]);
 
   return (
     <TooltipProvider>

@@ -58,14 +58,10 @@ describe('base path', () => {
       // The links that leave the game.
       '/src/lib/paths.ts: /',
       '/src/lib/paths.ts: /accounts/history?game=skyjo',
-      // Base64, not a path.
-      '/src/contexts/auth-context.tsx: /',
       // The rest go to the router.
       '/src/lib/paths.ts: /rooms/${roomCode}',
       '/src/lib/paths.ts: /scorecard/shared',
       '/src/lib/paths.ts: /shared/',
-      '/src/routes/genetic-manage.tsx: /rules/strategies/Genetic/manage',
-      '/src/routes/login.tsx: /',
     ].sort());
   });
 });

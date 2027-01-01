@@ -4,11 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
-use tokio::sync::Mutex;
 
-use skyjo_server::auth;
-use skyjo_server::features::Features;
-use skyjo_server::genetic::GeneticTrainingState;
 use skyjo_server::lobby::Lobby;
 use skyjo_server::messages::ServerMessage;
 use skyjo_server::persistence::Persistence;
@@ -26,29 +22,18 @@ struct Args {
     #[arg(long)]
     static_dir: Option<PathBuf>,
 
-    /// Path to the genetic model file.
-    #[arg(long)]
-    genetic_model_path: Option<PathBuf>,
-
-    /// Directory for persistent data (genetic model files)
-    #[arg(long, env = "SKYJO_DATA_DIR", default_value = "./data")]
-    data_dir: PathBuf,
+    /// Ignored. No files are kept any more, but what starts an earlier version passes it.
+    #[arg(long = "data-dir", hide = true)]
+    _data_dir: Option<PathBuf>,
 
     /// PostgreSQL connection URL
     #[arg(long, env = "DATABASE_URL")]
     database_url: String,
 
-    /// JWT signing secret
-    #[arg(long, env = "SKYJO_JWT_SECRET")]
-    jwt_secret: Option<String>,
-
     /// Container-local admin listener (quiesce/release for gated deploys).
     /// Never publish this port; `game-admin` reaches it via `docker exec`.
     #[arg(long, env = "SKYJO_ADMIN_ADDR", default_value = "127.0.0.1:9090")]
     admin_addr: SocketAddr,
-
-    #[command(flatten)]
-    features: Features,
 }
 
 #[tokio::main]
@@ -62,20 +47,6 @@ async fn main() {
         .init();
 
     let args = Args::parse();
-
-    // Ensure data directory exists
-    std::fs::create_dir_all(&args.data_dir).expect("Failed to create data directory");
-
-    let genetic_model_path = args
-        .genetic_model_path
-        .unwrap_or_else(|| args.data_dir.join("genetic_model.json"));
-
-    let features = args.features;
-    let genetic_state = Arc::new(Mutex::new(if features.genetic_training {
-        GeneticTrainingState::load_or_new(genetic_model_path)
-    } else {
-        GeneticTrainingState::fixed()
-    }));
 
     // Initialize persistence (PostgreSQL)
     let persistence = Persistence::connect(&args.database_url)
@@ -96,34 +67,12 @@ async fn main() {
         Err(e) => panic!("Invalid shared accounts configuration: {e}"),
     }
 
-    // JWT secret — generate one if not provided or empty (warn about it)
-    let jwt_secret = args
-        .jwt_secret
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| {
-            let secret = uuid::Uuid::new_v4().to_string();
-            tracing::warn!(
-                "No SKYJO_JWT_SECRET set — generated ephemeral secret. Sessions will not survive restart."
-            );
-            secret
-        });
-
-    // Check setup status
-    match auth::user_count(persistence.pool()).await {
-        Ok(0) => tracing::info!("No users found — setup wizard will be required on first access"),
-        Ok(n) => tracing::info!("Database has {n} user(s)"),
-        Err(e) => tracing::error!("Failed to check user count: {e}"),
-    }
-
     let rate_limiter = Arc::new(skyjo_server::rate_limit::RateLimiter::new());
 
     let app_state = Arc::new(AppStateInner {
         lobby: Lobby::new(100),
-        genetic: genetic_state,
         persistence: persistence.clone(),
         rate_limiter,
-        jwt_secret,
-        features,
     });
 
     // Resume in-progress games from their durable action logs first.

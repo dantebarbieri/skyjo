@@ -6,7 +6,6 @@ pub mod history;
 pub mod interactive;
 pub mod review;
 pub mod rules;
-pub mod simulator;
 pub mod strategies;
 pub mod strategy;
 
@@ -20,7 +19,6 @@ pub use interactive::{
     RULES_REV, strategy_seed,
 };
 pub use rules::{Rules, StandardRules};
-pub use simulator::{AggregateStats, GameStats, Simulator, SimulatorConfig};
 pub use strategies::common::common_concepts;
 pub use strategies::genetic::{
     self as genetic_nn, ARCHITECTURE_VERSION, GENOME_SIZE, HIDDEN_SIZE, HIDDEN1_SIZE, HIDDEN2_SIZE,

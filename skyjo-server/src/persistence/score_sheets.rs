@@ -6,16 +6,8 @@ use uuid::Uuid;
 
 use super::{Persistence, PersistenceError};
 
-/// Who asks for games. A shared account and a legacy Skyjo user are only
-/// matched through `legacy_account_map`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Viewer {
-    pub account: Option<Uuid>,
-    pub user: Option<Uuid>,
-}
-
 /// When a game was saved, or only the day for people who weren't in it.
-pub(super) fn shown_time(at: DateTime<Utc>, yours: bool) -> DateTime<Utc> {
+fn shown_time(at: DateTime<Utc>, yours: bool) -> DateTime<Utc> {
     if yours {
         at
     } else {
@@ -106,23 +98,23 @@ impl Persistence {
             .ok_or_else(|| PersistenceError::NotFound(format!("game {public_id}")))
     }
 
-    /// The viewer's seat in each game they played, or in one of them.
+    /// The viewer's seat in each game they played, or in one of them. Those from before shared
+    /// accounts are theirs through `legacy_account_map`.
     pub(super) async fn own_seats(
         &self,
-        viewer: Viewer,
+        viewer: Option<Uuid>,
         game_id: Option<Uuid>,
     ) -> Result<std::collections::HashMap<Uuid, usize>, PersistenceError> {
-        if viewer.account.is_none() && viewer.user.is_none() {
+        let Some(account) = viewer else {
             return Ok(Default::default());
-        }
+        };
         let rows: Vec<(Uuid, i32)> = sqlx::query_as(
             "SELECT gp.game_id, gp.player_index::INT FROM game_players gp
-             LEFT JOIN legacy_account_map lam ON lam.legacy_user_id = gp.user_id
-             WHERE gp.strategy_name IS NULL AND (gp.user_id = $1 OR lam.account_id = $2)
-               AND ($3::uuid IS NULL OR gp.game_id = $3)",
+             JOIN legacy_account_map lam ON lam.legacy_user_id = gp.user_id
+             WHERE gp.strategy_name IS NULL AND lam.account_id = $1
+               AND ($2::uuid IS NULL OR gp.game_id = $2)",
         )
-        .bind(viewer.user)
-        .bind(viewer.account)
+        .bind(account)
         .bind(game_id)
         .fetch_all(&self.pool)
         .await?;
@@ -130,23 +122,21 @@ impl Persistence {
             .into_iter()
             .map(|(game, seat)| (game, seat as usize))
             .collect();
-        if let Some(account) = viewer.account {
-            let rows: Vec<(Uuid, String)> = sqlx::query_as(
-                "SELECT local_ref, seats::text FROM game_rooms
-                 WHERE seats @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
-                   AND ($2::uuid IS NULL OR local_ref = $2)",
-            )
-            .bind(account.to_string())
-            .bind(game_id)
-            .fetch_all(&self.pool)
-            .await?;
-            for (game, seats) in rows {
-                let seats: Vec<crate::resume::SeatRecord> = serde_json::from_str(&seats)?;
-                let seat = seats
-                    .iter()
-                    .find(|s| crate::accounts::is_human(s) && s.account_id == Some(account));
-                own.extend(seat.map(|s| (game, s.seat)));
-            }
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT local_ref, seats::text FROM game_rooms
+             WHERE seats @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
+               AND ($2::uuid IS NULL OR local_ref = $2)",
+        )
+        .bind(account.to_string())
+        .bind(game_id)
+        .fetch_all(&self.pool)
+        .await?;
+        for (game, seats) in rows {
+            let seats: Vec<crate::resume::SeatRecord> = serde_json::from_str(&seats)?;
+            let seat = seats
+                .iter()
+                .find(|s| crate::accounts::is_human(s) && s.account_id == Some(account));
+            own.extend(seat.map(|s| (game, s.seat)));
         }
         Ok(own)
     }
@@ -196,7 +186,7 @@ impl Persistence {
     pub async fn can_open_replay(
         &self,
         game_id: Uuid,
-        viewer: Viewer,
+        viewer: Option<Uuid>,
     ) -> Result<bool, PersistenceError> {
         let (finished, bots_only): (bool, bool) = sqlx::query_as(
             "SELECT
@@ -235,7 +225,7 @@ impl Persistence {
     pub async fn get_game_detail(
         &self,
         game_id: Uuid,
-        viewer: Viewer,
+        viewer: Option<Uuid>,
     ) -> Result<GameDetail, PersistenceError> {
         // Game summary
         let summary: Option<GameDetailRow> = sqlx::query_as(

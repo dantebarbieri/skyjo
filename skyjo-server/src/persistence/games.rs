@@ -6,29 +6,13 @@ use uuid::Uuid;
 
 use super::{Persistence, PersistenceError};
 
-/// Input row for `save_round_turns`.
-#[derive(Debug, Clone)]
-pub struct RoundTurnRow {
-    pub turn_index: i32,
-    pub player_index: i32,
-    pub action_kind_id: i32,
-    pub drawn_card: Option<i16>,
-    pub target_position: Option<i32>,
-    pub replaced_card: Option<i16>,
-    pub flipped_card: Option<i16>,
-    /// Which discard pile was drawn from (only for `drew_discard` actions).
-    pub pile_index: Option<i32>,
-}
-
-/// Input row for `save_column_clears`.
-#[derive(Debug, Clone)]
-pub struct ColumnClearRow {
-    pub clear_kind_id: i32,
-    pub turn_index: Option<i32>,
-    pub column_index: i32,
-    pub card_value: i16,
-    pub player_index: i32,
-    pub cards_cleared: i32,
+struct ColumnClearRow {
+    clear_kind_id: i32,
+    turn_index: Option<i32>,
+    column_index: i32,
+    card_value: i16,
+    player_index: i32,
+    cards_cleared: i32,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -206,50 +190,6 @@ fn reconstruct_turn_action(row: &TurnDbRow, boards: &[Vec<i16>]) -> TurnAction {
 }
 
 impl Persistence {
-    /// Insert a new game row with state = in_progress.
-    pub async fn save_game(
-        &self,
-        game_id: Uuid,
-        room_code: &str,
-        rules_name: &str,
-        seed: Option<i64>,
-    ) -> Result<(), PersistenceError> {
-        sqlx::query(
-            "INSERT INTO games (id, room_code, rules_name, seed, game_state_id)
-             VALUES ($1, $2, $3, $4, (SELECT id FROM game_states WHERE name = 'in_progress'))",
-        )
-        .bind(game_id)
-        .bind(room_code)
-        .bind(rules_name)
-        .bind(seed)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    /// Insert players for a game.
-    /// Each tuple: (player_index, player_name, user_id, strategy_name).
-    pub async fn save_game_players(
-        &self,
-        game_id: Uuid,
-        players: &[(usize, &str, Option<Uuid>, Option<&str>)],
-    ) -> Result<(), PersistenceError> {
-        for &(idx, name, user_id, strategy) in players {
-            sqlx::query(
-                "INSERT INTO game_players (game_id, player_index, player_name, user_id, strategy_name)
-                 VALUES ($1, $2, $3, $4, $5)",
-            )
-            .bind(game_id)
-            .bind(idx as i32)
-            .bind(name)
-            .bind(user_id)
-            .bind(strategy)
-            .execute(&self.pool)
-            .await?;
-        }
-        Ok(())
-    }
-
     /// Insert a game row and its players atomically in a single transaction.
     pub async fn save_game_with_players(
         &self,
@@ -303,152 +243,6 @@ impl Persistence {
             .bind(game_id)
             .bind(idx as i32)
             .bind(account_id)
-            .execute(&self.pool)
-            .await?;
-        }
-        Ok(())
-    }
-
-    /// Insert a round and its associated initial deck, dealt cards, and setup flips.
-    /// Returns the auto-generated round_id.
-    ///
-    /// `dealt_cards`: (player_index, slot_index, card_value)
-    /// `setup_flips`: (player_index, flip_index, slot_index)
-    #[allow(clippy::too_many_arguments)]
-    pub async fn save_game_round(
-        &self,
-        game_id: Uuid,
-        round_number: i32,
-        starting_player: i32,
-        going_out_player: Option<i32>,
-        truncated: bool,
-        initial_deck: &[i8],
-        dealt_cards: &[(i32, i32, i8)],
-        setup_flips: &[(i32, i32, i32)],
-    ) -> Result<i32, PersistenceError> {
-        let round_id: i32 = sqlx::query_scalar(
-            "INSERT INTO game_rounds (game_id, round_number, starting_player, going_out_player, truncated)
-             VALUES ($1, $2, $3, $4, $5) RETURNING id",
-        )
-        .bind(game_id)
-        .bind(round_number)
-        .bind(starting_player)
-        .bind(going_out_player)
-        .bind(truncated)
-        .fetch_one(&self.pool)
-        .await?;
-
-        // Initial deck order
-        for (pos, &card) in initial_deck.iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO round_initial_deck (round_id, position, card_value)
-                 VALUES ($1, $2, $3)",
-            )
-            .bind(round_id)
-            .bind(pos as i32)
-            .bind(card as i16)
-            .execute(&self.pool)
-            .await?;
-        }
-
-        // Dealt cards
-        for &(player_idx, slot_idx, card_val) in dealt_cards {
-            sqlx::query(
-                "INSERT INTO round_dealt_cards (round_id, player_index, slot_index, card_value)
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(round_id)
-            .bind(player_idx)
-            .bind(slot_idx)
-            .bind(card_val as i16)
-            .execute(&self.pool)
-            .await?;
-        }
-
-        // Setup flips
-        for &(player_idx, flip_idx, slot_idx) in setup_flips {
-            sqlx::query(
-                "INSERT INTO round_setup_flips (round_id, player_index, flip_index, slot_index)
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(round_id)
-            .bind(player_idx)
-            .bind(flip_idx)
-            .bind(slot_idx)
-            .execute(&self.pool)
-            .await?;
-        }
-
-        Ok(round_id)
-    }
-
-    /// Insert round scores. Each tuple: (player_index, raw_score, adjusted_score).
-    pub async fn save_round_scores(
-        &self,
-        round_id: i32,
-        scores: &[(i32, i32, i32)],
-    ) -> Result<(), PersistenceError> {
-        for &(player_idx, raw, adjusted) in scores {
-            sqlx::query(
-                "INSERT INTO round_scores (round_id, player_index, raw_score, adjusted_score)
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(round_id)
-            .bind(player_idx)
-            .bind(raw)
-            .bind(adjusted)
-            .execute(&self.pool)
-            .await?;
-        }
-        Ok(())
-    }
-
-    /// Insert round turns.
-    pub async fn save_round_turns(
-        &self,
-        round_id: i32,
-        turns: &[RoundTurnRow],
-    ) -> Result<(), PersistenceError> {
-        for t in turns {
-            sqlx::query(
-                "INSERT INTO round_turns (round_id, turn_index, player_index, action_kind_id,
-                    drawn_card, target_position, replaced_card, flipped_card, pile_index)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-            )
-            .bind(round_id)
-            .bind(t.turn_index)
-            .bind(t.player_index)
-            .bind(t.action_kind_id)
-            .bind(t.drawn_card)
-            .bind(t.target_position)
-            .bind(t.replaced_card)
-            .bind(t.flipped_card)
-            .bind(t.pile_index)
-            .execute(&self.pool)
-            .await?;
-        }
-        Ok(())
-    }
-
-    /// Insert column clears for a round.
-    pub async fn save_column_clears(
-        &self,
-        round_id: i32,
-        clears: &[ColumnClearRow],
-    ) -> Result<(), PersistenceError> {
-        for c in clears {
-            sqlx::query(
-                "INSERT INTO column_clears (round_id, clear_kind_id, turn_index,
-                    column_index, card_value, player_index, cards_cleared)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            )
-            .bind(round_id)
-            .bind(c.clear_kind_id)
-            .bind(c.turn_index)
-            .bind(c.column_index)
-            .bind(c.card_value)
-            .bind(c.player_index)
-            .bind(c.cards_cleared)
             .execute(&self.pool)
             .await?;
         }

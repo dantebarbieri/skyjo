@@ -200,7 +200,7 @@ if [ -n "$IMAGE" ]; then
 
     log "starting skyjo-server from $IMAGE against the restored copy (runs migrations)"
     docker run -d --name "$SERVER" --network "container:$SCRATCH" \
-        -e DATABASE_URL="$URL" -e SKYJO_JWT_SECRET=restore-test \
+        -e DATABASE_URL="$URL" \
         "$IMAGE" >/dev/null
     HEALTHY=0
     for _ in $(seq 1 60); do

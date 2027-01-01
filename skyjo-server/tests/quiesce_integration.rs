@@ -9,7 +9,6 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use tokio::sync::Mutex;
 use tower::ServiceExt;
 
 use skyjo_core::{ActionNeeded, RandomStrategy};
@@ -31,19 +30,10 @@ async fn new_state() -> Option<AppState> {
     let persistence = Persistence::connect(&database_url)
         .await
         .expect("Failed to connect to test database");
-    let model_path = std::env::temp_dir().join(format!(
-        "skyjo_quiesce_test_model_{}.json",
-        std::process::id()
-    ));
     Some(Arc::new(AppStateInner {
         lobby: skyjo_server::lobby::Lobby::new(100),
-        genetic: Arc::new(Mutex::new(
-            skyjo_server::genetic::GeneticTrainingState::load_or_new(model_path),
-        )),
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
-        jwt_secret: "test-secret".to_string(),
-        features: Default::default(),
     }))
 }
 
