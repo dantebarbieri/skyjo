@@ -1,8 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import type { Features } from '@/lib/features';
 
 const ada = { id: 'a', name: 'Ada', kind: 'full' as const };
 const client = { settingsUrl: () => 'https://host/accounts/settings' };
@@ -14,9 +13,6 @@ const mockShared = {
   loginUrl: () => 'https://host/accounts/login',
 };
 vi.mock('@/lib/shared-accounts', () => ({ useSharedAccount: () => mockShared }));
-vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ accessToken: null }) }));
-vi.mock('@/routes/leaderboard', () => ({ default: () => <h1>All online games</h1> }));
-vi.mock('@/routes/genetic-manage', () => ({ default: () => <h1>Train it</h1> }));
 
 import { NavLinks } from '@/components/nav-bar';
 import OldLoginRoute from '@/routes/old-login';
@@ -33,13 +29,8 @@ const game = (id: string, your_score: number) => ({
 
 describe('removed pages', () => {
   const fetchMock = vi.fn();
-  const answer = (features: Partial<Features> | null, games: unknown[] = [], total = games.length) =>
-    fetchMock.mockImplementation((url: string) =>
-      Promise.resolve(
-        url.endsWith('/features')
-          ? features ? new Response(JSON.stringify(features)) : new Response('', { status: 404 })
-          : new Response(JSON.stringify({ games, total, page: 1, per_page: 25 })),
-      ));
+  const answer = (games: unknown[], total = games.length) =>
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ games, total, page: 1, per_page: 25 }))));
   const show = (page: ReactNode) => render(<MemoryRouter>{page}</MemoryRouter>);
   const asked = () => fetchMock.mock.calls.map(([url]) => url as string);
 
@@ -52,21 +43,19 @@ describe('removed pages', () => {
     fetchMock.mockReset();
   });
 
-  it('/leaderboard says where the games went and asks for no list', async () => {
-    answer({});
+  it('/leaderboard says where the games went and asks for no list', () => {
     show(<YourGamesRoute />);
     expect(screen.getByRole('link', { name: 'Open your history' })).toHaveAttribute('href', '/accounts/history?game=skyjo');
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(asked()).toEqual(['/skyjo/api/features']);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('/leaderboard leads a player to their own games', async () => {
     mockShared.account = ada;
-    answer({}, [game('old', 12)]);
+    answer([game('old', 12)]);
     show(<YourGamesRoute />);
     const link = await screen.findByRole('link', { name: /2026.*Ada and Mia\. You had 12 points\./ });
     expect(link).toHaveAttribute('href', '/leaderboard/old');
-    const [url, init] = fetchMock.mock.calls.find(([url]) => url.includes('/games'))!;
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toContain('mine=true');
     expect(init.headers).toEqual({ Authorization: 'Bearer game-token' });
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
@@ -74,10 +63,10 @@ describe('removed pages', () => {
 
   it('/leaderboard shows more of them on request', async () => {
     mockShared.account = ada;
-    answer({}, Array.from({ length: 25 }, (_, i) => game(`first-${i}`, i)), 26);
+    answer(Array.from({ length: 25 }, (_, i) => game(`first-${i}`, i)), 26);
     show(<YourGamesRoute />);
     const more = await screen.findByRole('button', { name: 'Show more' });
-    answer({}, [game('last', 77)], 26);
+    answer([game('last', 77)], 26);
     fireEvent.click(more);
     expect(await screen.findByRole('link', { name: /77 points/ })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /points/ })).toHaveLength(26);
@@ -86,30 +75,18 @@ describe('removed pages', () => {
   });
 
   it('the pages of the old login lead to the shared account', () => {
-    answer({});
-    const { unmount } = show(<OldLoginRoute page={<h1>Old page</h1>} />);
+    const { unmount } = show(<OldLoginRoute />);
     expect(screen.getByRole('heading', { name: 'One account for all games' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', 'https://host/accounts/login');
     unmount();
     mockShared.account = ada;
-    show(<OldLoginRoute page={<h1>Old page</h1>} />);
+    show(<OldLoginRoute />);
     expect(screen.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', 'https://host/accounts/settings');
   });
 
   it('the page to train Genetic says that it is over', () => {
-    answer(null);
     show(<TrainingOverRoute />);
     expect(screen.getByRole('heading', { name: 'Genetic has finished learning' })).toBeInTheDocument();
-  });
-
-  it.each([
-    ['game_list', <YourGamesRoute />, 'All online games'],
-    ['legacy_login', <OldLoginRoute page={<h1>Old page</h1>} />, 'Old page'],
-    ['genetic_training', <TrainingOverRoute />, 'Train it'],
-  ])('come back while the server has %s on', async (feature, page, heading) => {
-    answer({ [feature]: true });
-    show(page);
-    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
   it('are not in the menu', () => {

@@ -1,19 +1,15 @@
 import { useCallback } from 'react';
-import { useAuth } from '@/contexts/auth-context';
 import { useSharedAccount } from '@/lib/shared-accounts';
 
-/** How requests say who is asking: with the shared account, or else a legacy login. */
+/** How requests say who is asking. */
 export function useAuthHeaders() {
-  const { accessToken } = useAuth();
   const shared = useSharedAccount();
-  const accountId = shared.enabled ? (shared.account?.id ?? null) : null;
+  const accountId = shared.account?.id ?? null;
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
-    const token = accountId
-      ? await shared.getGameToken().catch(() => null)
-      : accessToken;
+    const token = accountId && await shared.getGameToken().catch(() => null);
     return token ? { Authorization: `Bearer ${token}` } : {};
-  }, [accessToken, accountId]);
+  }, [accountId]);
 
-  return { authHeaders, signedIn: accountId !== null || accessToken !== null };
+  return { authHeaders, signedIn: accountId !== null };
 }

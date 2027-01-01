@@ -89,20 +89,7 @@ export const GameStatsSchema = z.object({
   total_turns: z.number().int().nonnegative(),
 });
 
-// ─── Aggregate Stats Schemas ────────────────────────────────────────
-
-export const AggregateStatsSchema = z.object({
-  num_games: z.number().int().nonnegative(),
-  num_players: z.number().int().positive(),
-  wins_per_player: z.array(z.number().int().nonnegative()),
-  win_rate_per_player: z.array(z.number()),
-  avg_score_per_player: z.array(z.number()),
-  min_score_per_player: z.array(z.number()),
-  max_score_per_player: z.array(z.number()),
-  avg_rounds_per_game: z.number(),
-  avg_turns_per_game: z.number(),
-  score_distributions: z.array(z.array(z.number())),
-});
+// ─── Progress Stats Schemas ────────────────────────────────────────
 
 export const ProgressStatsSchema = z.object({
   num_games: z.number().int().nonnegative(),
@@ -116,11 +103,6 @@ export const ProgressStatsSchema = z.object({
   avg_turns_per_game: z.number(),
 });
 
-export const SimWithHistoriesSchema = z.object({
-  stats: AggregateStatsSchema,
-  histories: z.array(GameHistorySchema),
-});
-
 // ─── Config Schemas ─────────────────────────────────────────────────
 
 export const SimConfigSchema = z.object({
@@ -128,8 +110,6 @@ export const SimConfigSchema = z.object({
   seed: z.number(),
   strategies: z.array(z.string()).min(2),
   rules: z.string(),
-  withHistories: z.boolean(),
-  realtimeVisualization: z.boolean(),
   maxTurnsPerRound: z.number().int().positive(),
 });
 
@@ -148,40 +128,11 @@ export const PlayConfigSchema = z.object({
   seed: z.number(),
 });
 
-// ─── Cache Schemas ──────────────────────────────────────────────────
-
-export const CacheEntrySchema = z.object({
-  version: z.literal(1),
-  key: z.string(),
-  config: SimConfigSchema,
-  stats: ProgressStatsSchema,
-  gamesCompleted: z.number().int().nonnegative(),
-  totalGames: z.number().int().nonnegative(),
-  elapsedMs: z.number().nonnegative(),
-  hasHistories: z.boolean(),
-  savedAt: z.number(),
-});
-
-export const CacheExportFileSchema = z.object({
-  format: z.literal('skyjo-sim-cache'),
-  version: z.literal(1),
-  config: SimConfigSchema,
-  stats: ProgressStatsSchema,
-  gamesCompleted: z.number().int().nonnegative(),
-  totalGames: z.number().int().nonnegative(),
-  elapsedMs: z.number().nonnegative(),
-  histories: z.array(GameHistorySchema).nullable(),
-  exportedAt: z.number(),
-});
-
 // ─── Worker Message Schemas ─────────────────────────────────────────
 
 export const WorkerRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('start'), config: SimConfigSchema }),
-  z.object({ type: z.literal('pause') }),
-  z.object({ type: z.literal('resume') }),
   z.object({ type: z.literal('stop') }),
-  z.object({ type: z.literal('requestRealtimeGame') }),
 ]);
 
 export const WorkerResponseSchema = z.discriminatedUnion('type', [
@@ -191,17 +142,13 @@ export const WorkerResponseSchema = z.discriminatedUnion('type', [
     stats: ProgressStatsSchema,
     gamesCompleted: z.number().int().nonnegative(),
     totalGames: z.number().int().nonnegative(),
-    elapsedMs: z.number().nonnegative(),
   }),
   z.object({
     type: z.literal('complete'),
     stats: ProgressStatsSchema,
     gamesCompleted: z.number().int().nonnegative(),
     totalGames: z.number().int().nonnegative(),
-    elapsedMs: z.number().nonnegative(),
-    histories: z.array(GameHistorySchema).nullable(),
   }),
-  z.object({ type: z.literal('realtimeGame'), history: GameHistorySchema }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 
@@ -428,55 +375,6 @@ export const StrategyDescriptionsDataSchema = z.object({
   common_concepts: z.array(CommonConceptSchema),
 });
 
-// ─── Genetic Model Schemas ──────────────────────────────────────────
-
-export const GeneticModelDataSchema = z.object({
-  best_genome: z.array(z.number()),
-  input_size: z.number().int().nonnegative(),
-  hidden_size: z.number().int().nonnegative(),
-  hidden1_size: z.number().int().nonnegative().default(0),
-  hidden2_size: z.number().int().nonnegative().default(0),
-  output_size: z.number().int().nonnegative(),
-  generation: z.number().int().nonnegative(),
-  total_games_trained: z.number().int().nonnegative(),
-  input_labels: z.array(z.string()),
-  output_labels: z.array(z.string()),
-  input_groups: z.array(z.tuple([z.string(), z.number(), z.number()])),
-  output_groups: z.array(z.tuple([z.string(), z.number(), z.number()])),
-  lineage_hash: z.string(),
-  architecture_version: z.number().int().nonnegative().default(0),
-});
-
-export const SavedGenerationInfoSchema = z.object({
-  name: z.string(),
-  generation: z.number().int().nonnegative(),
-  total_games_trained: z.number().int().nonnegative(),
-  best_fitness: z.number(),
-  saved_at: z.string(),
-  lineage_hash: z.string(),
-  architecture_version: z.number().int().nonnegative().default(0),
-});
-
-export const GeneticTrainingStatusSchema = z.object({
-  is_training: z.boolean(),
-  generation: z.number().int().nonnegative(),
-  total_games_trained: z.number().int().nonnegative(),
-  best_fitness: z.number(),
-  training_start_generation: z.number().int().nonnegative(),
-  training_target_generation: z.number().int().nonnegative(),
-  training_elapsed_ms: z.number().nonnegative(),
-  training_last_gen_elapsed_ms: z.number().nonnegative(),
-  training_mode: z.string(),
-  training_target_fitness: z.number(),
-  training_start_fitness: z.number(),
-  lineage_hash: z.string(),
-  current_mutation_rate: z.number().nonnegative().default(0),
-  current_mutation_sigma: z.number().nonnegative().default(0),
-  individuals_evaluated: z.number().int().nonnegative().default(0),
-  population_size: z.number().int().nonnegative().default(0),
-  games_per_eval: z.number().int().nonnegative().default(0),
-});
-
 // ─── Leaderboard / Game History API Schemas ─────────────────────────
 
 export const GamePlayerSummarySchema = z.object({
@@ -543,17 +441,6 @@ export const GameDetailSchema = z.object({
   can_replay: z.boolean().optional(),
 });
 
-// ─── WASM Response Wrapper Schemas ──────────────────────────────────
-// WASM functions return JSON that either has the data or { error: string }
-
-export const WasmResultSchema = <T extends z.ZodType>(dataSchema: T) =>
-  z.union([dataSchema, z.object({ error: z.string() })]);
-
-export const GameStatsWithHistorySchema = z.object({
-  stats: GameStatsSchema,
-  history: GameHistorySchema,
-});
-
 // ─── Party links ────────────────────────────────────────────────────
 
 /** `POST /api/party/{party_id}`. Account seats get no session token. */
@@ -565,36 +452,3 @@ export const PartyResponseSchema = z.object({
 
 /** An online seat this browser holds. */
 export const PartySeatSchema = PartyResponseSchema.required();
-
-// ─── Helper: parse JSON with schema ─────────────────────────────────
-
-/** Parse a JSON string with a Zod schema. Throws on invalid JSON or schema mismatch. */
-export function parseJson<T extends z.ZodType>(schema: T, json: string): z.infer<T> {
-  return schema.parse(JSON.parse(json));
-}
-
-/** Safely parse a JSON string with a Zod schema. Returns { success, data, error }. */
-export function safeParseJson<T extends z.ZodType>(
-  schema: T,
-  json: string,
-): { success: true; data: z.infer<T> } | { success: false; error: z.ZodError } {
-  try {
-    const data = JSON.parse(json);
-    const result = schema.safeParse(data);
-    if (result.success) {
-      return { success: true, data: result.data };
-    }
-    return { success: false, error: result.error as z.ZodError };
-  } catch {
-    return {
-      success: false,
-      error: new z.ZodError([
-        {
-          code: 'custom',
-          message: 'Invalid JSON',
-          path: [],
-        },
-      ]),
-    };
-  }
-}

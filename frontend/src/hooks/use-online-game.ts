@@ -8,7 +8,6 @@ import {
   PlayerSlotTypeSchema,
 } from '@/schemas';
 import { COLUMN_CLEAR_DELAY_MS, buildPreClearState, completesColumn, type PendingColumnClear } from './use-interactive-game';
-import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, WS_CLOSE_ACCOUNT_REVOKED, useSharedAccount } from '@/lib/shared-accounts';
 import type { z } from 'zod';
 import { API } from '@/lib/paths';
@@ -122,7 +121,6 @@ export function useOnlineGame(
   const reconnectAttemptRef = useRef(0);
   const pendingClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectAbortRef = useRef<AbortController | null>(null);
-  const { accessToken } = useAuth();
   const shared = useSharedAccount();
   // Account-bound seats have no room session token; they authenticate the
   // socket with a first-frame Hello carrying a game-scoped accounts token.
@@ -205,12 +203,9 @@ export function useOnlineGame(
         if (abortController.signal.aborted) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        let wsUrl = accountSession
+        const wsUrl = accountSession
           ? `${protocol}//${window.location.host}${API}/rooms/${roomCode}/ws`
           : `${protocol}//${window.location.host}${API}/rooms/${roomCode}/ws?token=${encodedToken}`;
-        if (accessToken && !accountSession) {
-          wsUrl += `&access_token=${encodeURIComponent(accessToken)}`;
-        }
         const ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
@@ -481,7 +476,7 @@ export function useOnlineGame(
           }, delay);
         }
       });
-  }, [roomCode, sessionToken, accessToken, accountSession, isParty, clearPaused]);
+  }, [roomCode, sessionToken, accountSession, isParty, clearPaused]);
 
   // Connect when we have room code and token
   useEffect(() => {

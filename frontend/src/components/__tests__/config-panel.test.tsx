@@ -12,12 +12,12 @@ const run = () => userEvent.click(screen.getByRole('button', { name: 'Let them p
 describe('ConfigPanel', () => {
   beforeEach(() => onStart.mockReset());
 
-  it('can start as it opens, without keeping anything', async () => {
+  it('can start as it opens', async () => {
     panel();
     await run();
     expect(onStart).toHaveBeenCalledWith({
       num_games: 100, seed: 42, strategies: ['Greedy', 'Statistician'], rules: 'Standard',
-      withHistories: false, realtimeVisualization: false, maxTurnsPerRound: 10000,
+      maxTurnsPerRound: 10000,
     });
   });
 

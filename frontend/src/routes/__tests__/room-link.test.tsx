@@ -20,9 +20,7 @@ vi.mock('@/lib/shared-accounts', () => ({
   accountsClient: null,
   useSharedAccount: () => mockShared,
 }));
-vi.mock('@/contexts/auth-context', () => ({
-  useAuth: () => ({ user: null, isAuthenticated: false, isLoading: false, backendAvailable: true, accessToken: null }),
-}));
+vi.mock('@/contexts/connection-context', () => ({ useConnection: () => ({ connectivityStatus: 'online' }) }));
 
 import PlayOnlineRoute, { OldRoomRoute } from '@/routes/play-online';
 import { loadOnlineSession, storeOnlineSession } from '@/lib/online-session';

@@ -1,13 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
-// --- Mock auth context ---
-
-const mockAuth = { accessToken: null as string | null };
-vi.mock('@/contexts/auth-context', () => ({
-  useAuth: () => mockAuth,
-}));
-
 // --- Mock shared accounts ---
 
 const mockShared = {
@@ -79,7 +72,6 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   mockWsInstances = [];
   fetchResponses = [];
-  mockAuth.accessToken = null;
   mockShared.enabled = false;
   mockShared.signedOut = false;
   mockShared.account = null;

@@ -1,15 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 const mockShared = {
-  enabled: true,
   account: null as { id: string; name: string; kind: 'full' } | null,
   getGameToken: vi.fn(() => Promise.resolve('game-token')),
 };
-const mockAuth = { accessToken: null as string | null };
 vi.mock('@/lib/shared-accounts', () => ({ useSharedAccount: () => mockShared }));
-vi.mock('@/contexts/auth-context', () => ({ useAuth: () => mockAuth }));
 vi.mock('@/components/replay-section', () => ({ default: () => <div>Replay viewer</div> }));
 
 import GameDetailRoute from '@/routes/game-detail';
@@ -73,9 +70,7 @@ describe('/leaderboard/:gameId', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
-    mockShared.enabled = true;
     mockShared.account = null;
-    mockAuth.accessToken = null;
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -116,18 +111,5 @@ describe('/leaderboard/:gameId', () => {
       ['/skyjo/api/games/public-id', auth],
       ['/skyjo/api/games/public-id/replay', auth],
     ]);
-  });
-
-  it('sends the legacy token without shared accounts', async () => {
-    mockShared.enabled = false;
-    mockAuth.accessToken = 'legacy-token';
-    respond(true);
-    renderPage();
-    await screen.findByText('Watch the game again');
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/skyjo/api/games/public-id', {
-        headers: { Authorization: 'Bearer legacy-token' },
-      }),
-    );
   });
 });

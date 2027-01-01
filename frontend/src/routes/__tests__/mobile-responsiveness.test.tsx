@@ -13,31 +13,8 @@ vi.mock('@/hooks/use-document-title', () => ({
   useDocumentTitle: vi.fn(),
 }));
 
-// Mock auth context for admin route
-vi.mock('@/contexts/auth-context', () => ({
-  useAuth: () => ({
-    user: { id: '1', username: 'admin', display_name: 'Admin', permission: 'admin' },
-    isAuthenticated: true,
-    isLoading: false,
-    backendAvailable: true,
-    accessToken: 'test-token',
-    refresh: vi.fn(),
-  }),
-}));
-
-vi.mock('@/lib/api', () => ({
-  apiFetch: vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) })),
-}));
-
-// Mock neural network viz (heavy component with its own state)
-vi.mock('@/components/neural-network-viz', () => ({
-  NeuralNetworkViz: () => <div data-testid="neural-network-viz">Neural Network</div>,
-}));
-
 import StrategiesRoute from '../strategies';
 import RulesRoute from '../rules';
-import AdminRoute from '../admin';
-import GeneticManageRoute from '../genetic-manage';
 import NavBar from '@/components/nav-bar';
 
 function renderWithRouter(ui: React.ReactElement, initialEntries = ['/']) {
@@ -65,25 +42,6 @@ describe('Mobile responsiveness regression tests', () => {
       // Split into individual classes and check none is exactly "self-start"
       const classes = nav!.className.split(/\s+/);
       expect(classes).not.toContain('self-start');
-    });
-  });
-
-  describe('Admin page', () => {
-    it('table is rendered inside shadcn scroll container', async () => {
-      const { container } = renderWithRouter(<AdminRoute />, ['/admin']);
-      // shadcn <Table> wraps <table> in a div with overflow-x-auto
-      const table = container.querySelector('table');
-      expect(table).not.toBeNull();
-      expect(table!.parentElement?.className).toContain('overflow-x-auto');
-    });
-
-    it('permission select uses responsive width', () => {
-      const { container } = renderWithRouter(<AdminRoute />, ['/admin']);
-      // Find the create-user form's select trigger — it should use w-full sm:w-[140px]
-      const form = container.querySelector('form');
-      expect(form).not.toBeNull();
-      const selectTrigger = form!.querySelector('[class*="w-full"][class*="sm\\:w-"]');
-      expect(selectTrigger).not.toBeNull();
     });
   });
 
@@ -143,18 +101,6 @@ describe('Mobile responsiveness regression tests', () => {
       const dialog = await screen.findByRole('dialog');
       await user.click(within(dialog).getByRole('link', { name: 'Rules' }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-  });
-
-  describe('Genetic manage page', () => {
-    it('renders without crashing when no model is loaded', () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(() => Promise.resolve({ ok: false, json: () => Promise.resolve(null) })),
-      );
-      renderWithRouter(<GeneticManageRoute />, ['/rules/strategies/Genetic/manage']);
-      // Should render breadcrumb at minimum
-      expect(screen.getByText('Manage')).toBeInTheDocument();
     });
   });
 });
