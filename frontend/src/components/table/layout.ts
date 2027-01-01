@@ -9,6 +9,8 @@ export interface TableLayout {
   mini: number;
   /** Seats too small for more than a name and a number. Tapping one looks closer. */
   compact: boolean;
+  /** Width of a seat. */
+  seat: number;
   /** Less air around the messages, for the smallest phones. */
   tight: boolean;
 }
@@ -25,7 +27,8 @@ export const miniHeight = (width: number) => Math.round(width < 26 ? width * 1.0
 export const miniGap = (width: number) => (width < 24 ? 1 : width < 44 ? 3 : 5);
 const isCompact = (mini: number) => mini < 24;
 /** What a seat needs around its cards: a frame, and lines for the name and the numbers. */
-const seatWidth = (mini: number, cols: number) => cols * mini + (cols - 1) * miniGap(mini) + (isCompact(mini) ? 8 : 20);
+const seatWidth = (mini: number, cols: number, rem: number) =>
+  Math.max(cols * mini + (cols - 1) * miniGap(mini), (isCompact(mini) ? 3.6 : 8) * rem) + (isCompact(mini) ? 8 : 20);
 const seatHeight = (mini: number, rows: number, rem: number) =>
   rows * miniHeight(mini) + (rows - 1) * miniGap(mini) + (isCompact(mini) ? 2 * rem + 12 : 2.75 * rem + 32);
 
@@ -61,17 +64,17 @@ export function layoutTable({ width, height, players, rem, said = 0, rows = 3, c
       const lines = Math.ceil(others / seats);
       const slot = (wide - (seats - 1) * GAP) / seats;
       const fits = (mini: number) =>
-        seatWidth(mini, cols) <= slot && lines * seatHeight(mini, rows, rem) + (lines - 1) * 8 <= high;
+        seatWidth(mini, cols, rem) <= slot && lines * seatHeight(mini, rows, rem) + (lines - 1) * 8 <= high;
       let mini = Math.floor(Math.min(own * 0.85, 64));
       while (mini > MINI && !fits(mini)) mini -= 1;
-      if (seatWidth(mini, cols) > slot) continue;
+      if (seatWidth(mini, cols, rem) > slot) continue;
       // A large window has room for names and numbers in full.
       const roomy = !isCompact(mini) && width > 48 * rem ? 20 : 0;
       const worth = (fits(mini) ? 1000 : 0) + roomy + Math.min(own, 68) * 4 + own * 0.5 + Math.min(mini, 26) * 2 + mini - lines;
-      if (!best || worth > best.worth) best = { side, tight, seats, own, pile: Math.round(own * 0.95), mini, compact: isCompact(mini), worth };
+      if (!best || worth > best.worth) best = { side, tight, seats, own, pile: Math.round(own * 0.95), mini, compact: isCompact(mini), seat: Math.min(slot, seatWidth(mini, cols, rem) + 24), worth };
     }
   }
-  if (!best) return { side: false, tight, seats: 1, own: OWN, pile: OWN, mini: MINI, compact: true };
+  if (!best) return { side: false, tight, seats: 1, own: OWN, pile: OWN, mini: MINI, compact: true, seat: width - 2 * EDGE };
   const { worth: _, ...layout } = best;
   return layout;
 }

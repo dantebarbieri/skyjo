@@ -20,12 +20,12 @@ export function GameBar({ title, status, scores, children }: {
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(false);
   return (
-    <div className="border-b bg-card pt-(--inset-top)">
+    <div className="@container border-b bg-card pt-(--inset-top)">
       <div className="mx-auto flex min-h-11 max-w-[90rem] flex-wrap items-center gap-x-1 pr-[max(0.25rem,var(--inset-right))] pl-[max(0.75rem,var(--inset-left))]">
         <h1 className="mr-auto text-[1.6rem]">{title}</h1>
         {status}
         <Button variant="ghost" className="min-h-11 px-2" onClick={() => setSheet(true)}>
-          <ListOrdered className="size-5" aria-hidden /> Scores
+          <ListOrdered className="size-5" aria-hidden /> <span className="@max-[17rem]:sr-only">Scores</span>
         </Button>
         <Dialog open={sheet} onOpenChange={setSheet}>
           <DialogContent aria-describedby={undefined} className="px-3 sm:max-w-3xl sm:px-6">
@@ -38,7 +38,7 @@ export function GameBar({ title, status, scores, children }: {
         <Sheet open={menu} onOpenChange={setMenu}>
           <SheetTrigger asChild>
             <Button variant="ghost" className="min-h-11 px-2">
-              <Menu className="size-5" aria-hidden /> Menu
+              <Menu className="size-5" aria-hidden /> <span className="@max-[17rem]:sr-only">Menu</span>
             </Button>
           </SheetTrigger>
           <SheetContent side="right" className="w-80 max-w-[90vw] gap-0 p-0" aria-describedby={undefined}>

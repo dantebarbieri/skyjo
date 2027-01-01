@@ -63,7 +63,7 @@ export function Results({ state, view, you, live, history, ready, children }: {
         {!over && <p className="text-muted-foreground">{list.format(ahead)} {ahead.length > 1 || ahead[0] === 'you' ? 'are' : 'is'} ahead. The game ends when someone has 100 points or more.</p>}
       </div>
 
-      <table className="w-full rounded-lg bg-card tabular-nums">
+      <table className="w-full rounded-lg bg-card wrap-anywhere tabular-nums">
         <caption className="sr-only">{over ? 'Final scores' : `Scores after round ${view.round}`}</caption>
         <thead>
           <tr className="border-b text-sm">
@@ -84,7 +84,7 @@ export function Results({ state, view, you, live, history, ready, children }: {
                 {ready?.[player] && <span className="ml-1.5 inline-flex items-center gap-0.5 text-sm text-good"><Check className="size-4" aria-hidden /> Ready</span>}
               </td>
               {!over && <td className={cn('p-2 text-right', scores[player] !== raw[player] && 'font-semibold text-destructive')}>
-                {scores[player] !== raw[player] && <span className="text-sm whitespace-nowrap">{raw[player]} doubled: </span>}
+                {scores[player] !== raw[player] && <span className="text-sm">{raw[player]} doubled: </span>}
                 {scores[player]}
               </td>}
               <td className="p-2 text-right text-lg font-bold">{totals[player]}</td>

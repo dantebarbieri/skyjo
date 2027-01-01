@@ -148,7 +148,7 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
     <ol
       aria-label={you === null ? 'Other players, in playing order' : 'Other players, in the order they play after you'}
       className="grid w-full justify-center gap-y-2"
-      style={{ gridTemplateColumns: `repeat(${layout.seats}, minmax(0, ${layout.mini * view.cols + (layout.compact ? 30 : 80)}px))`, columnGap: 10 }}
+      style={{ gridTemplateColumns: `repeat(${layout.seats}, minmax(0, ${layout.seat}px))`, columnGap: 10 }}
     >
       {others.map((player) => (
         <Seat key={player} view={view} player={player} layout={layout} live={live} onLook={() => setCloser(player)} />
@@ -259,15 +259,13 @@ export function NearSide({ view, near, you, live, own, pile, tight, flipping, on
     >
       <div className={cn('flex items-center gap-x-2', tight ? 'min-h-6' : 'min-h-8')} style={{ maxWidth: own * (view.cols + 0.95) + 40 }}>
         <ChevronRight className="-mr-1 size-4 shrink-0" strokeWidth={3} aria-hidden />
-        <h3 className="min-w-0 font-semibold">
-          {you === near ? 'You' : view.bots[near]
-            ? <SeatName name={view.names[near]} bot={view.bots[near]} live={live} />
-            : <span className="block truncate" title={view.names[near]}>{view.names[near]}</span>}
+        <h3 className="min-w-12 font-semibold">
+          {you === near ? 'You' : <SeatName name={view.names[near]} bot={view.bots[near]} live={live} oneLine />}
         </h3>
         <Score view={view} player={near} />
         <Tags view={view} player={near} />
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-4">
         <div
           role="group"
           aria-label={`${view.cols} columns of ${view.rows} cards. Arrow keys move between them.`}
@@ -313,9 +311,9 @@ function Score({ view, player }: { view: TableView; player: number }) {
 function Tags({ view, player, plain }: { view: TableView; player: number; plain?: boolean }) {
   return (
     <>
-      {view.out === player && <span className="rounded-sm bg-last px-1.5 text-xs leading-4 font-bold whitespace-nowrap text-card">Out</span>}
+      {view.out === player && <span className="shrink-0 rounded-sm bg-last px-1.5 text-xs leading-4 font-bold whitespace-nowrap text-card">Out</span>}
       {view.starter === player && view.out !== player && (
-        <span className={cn('text-xs font-bold whitespace-nowrap', plain ? 'leading-4' : 'rounded-sm border border-current px-1 leading-3.5')}>{plain && '· '}Starts</span>
+        <span className={cn('shrink-0 text-xs font-bold whitespace-nowrap', plain ? 'leading-4' : 'rounded-sm border border-current px-1 leading-3.5')}>{plain && '· '}Starts</span>
       )}
     </>
   );
@@ -358,9 +356,9 @@ function Seat({ view, player, layout, live, onLook }: {
     return (
       <li className={frame}>
         {arrow}
-        <div className="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1.5 text-sm">
+        <div className="flex w-full min-w-0 items-center justify-center gap-x-1.5 text-sm">
           {sign}
-          <span className="min-w-0 text-base font-semibold"><SeatName name={name} bot={view.bots[player]} live={live} /></span>
+          <span className="min-w-0 text-base font-semibold"><SeatName name={name} bot={view.bots[player]} live={live} oneLine /></span>
           <Tags view={view} player={player} />
         </div>
         <MiniBoard view={view} player={player} width={layout.mini} />
