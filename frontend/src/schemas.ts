@@ -195,6 +195,7 @@ export const ReviewsSchema = z.array(z.object({
   choices: z.array(z.object({
     round: z.number(), turn: z.number(), played: z.string(), alternative: z.string(),
     advantage: z.number(), agrees: z.boolean(),
+    grandmaster: z.object({ play: z.string(), matched: z.boolean() }).optional(),
   })),
   draws: z.number(), luck: z.number(),
   estimate: z.tuple([z.number().int(), z.number().int(), z.number().int()]).nullable(),
