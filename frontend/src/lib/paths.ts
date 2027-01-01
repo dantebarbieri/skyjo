@@ -13,5 +13,5 @@ export const HISTORY_URL = '/accounts/history?game=skyjo';
 /** The page of an online room, within the app. Turn alerts and invitations open it too. */
 export const roomPath = (roomCode: string) => `/rooms/${roomCode}`;
 
-/** Whether this is the page of a public replay, where nobody is asked who they are. */
-export const isSharedReplay = (pathname: string) => pathname.startsWith('/shared/');
+/** Whether this is a page someone made public, a replay or a scorecard, where nobody is asked who they are. */
+export const isSharedPage = (pathname: string) => pathname.startsWith('/shared/') || pathname.startsWith('/scorecard/shared');

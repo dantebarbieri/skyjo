@@ -26,6 +26,7 @@ import GameDetailRoute from '@/routes/game-detail';
 import ReplayRoute from '@/routes/replay';
 import SharedReplayRoute from '@/routes/shared-replay';
 import ScorecardRoute from '@/routes/scorecard';
+import { SavedScorecardRoute, SharedScorecardRoute } from '@/routes/saved-scorecard';
 import { startTheme } from '@/lib/theme';
 import './index.css';
 
@@ -48,6 +49,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="rooms/:roomCode" element={<PlayOnlineRoute />} />
               <Route path="party/:partyId" element={<PartyRoute />} />
               <Route path="scorecard" element={<ScorecardRoute />} />
+              <Route path="scorecard/history/:id" element={<SavedScorecardRoute />} />
+              <Route path="scorecard/shared" element={<SharedScorecardRoute />} />
               <Route path="rules" element={<RulesRoute />} />
               <Route path="rules/strategies" element={<StrategiesRoute />} />
               <Route path="rules/strategies/Genetic/manage" element={<TrainingOverRoute />} />

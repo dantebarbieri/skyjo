@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AccountsClient, type Account } from '@danteb/accounts-client';
 import { AccountsProvider, useAccount } from '@danteb/accounts-react';
-import { isSharedReplay } from '@/lib/paths';
+import { isSharedPage } from '@/lib/paths';
 
 /**
  * Shared accounts, which the shared host serves beside this game. Entirely
@@ -52,9 +52,9 @@ export function SharedAccountsProvider({ children }: { children: ReactNode }) {
   return <StartedAccounts client={accountsClient}>{children}</StartedAccounts>;
 }
 
-/** Someone who follows a link to a replay is not looked up until they go on to the game. */
+/** Someone who follows a public link is not looked up until they go on to the game. */
 function StartedAccounts({ client, children }: { client: AccountsClient; children: ReactNode }) {
-  const watching = isSharedReplay(useLocation().pathname);
+  const watching = isSharedPage(useLocation().pathname);
   return <AccountsProvider client={client} autoStart={!watching}>{children}</AccountsProvider>;
 }
 

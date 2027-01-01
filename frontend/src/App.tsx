@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
 import { initApiClient } from '@/lib/api';
 import { useGameOnScreen } from '@/lib/game-screen';
-import { isSharedReplay } from '@/lib/paths';
+import { isSharedPage } from '@/lib/paths';
 
 function focusContent() {
   const main = document.getElementById('content');
@@ -77,7 +77,7 @@ export default function App() {
           <>
             <header className="border-b">
               <NavBar />
-              {!isSharedReplay(location.pathname) && <AccountHeader />}
+              {!isSharedPage(location.pathname) && <AccountHeader />}
             </header>
             <ConnectionBanner />
           </>

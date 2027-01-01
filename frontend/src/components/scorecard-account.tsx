@@ -6,6 +6,7 @@ import { Check, Cloud, Copy, Link2, Share2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { shareScorecard } from '@/lib/share-scorecard';
 import { useSharedAccount } from '@/lib/shared-accounts';
 import { accountSheet, sheetKey, type ManualAccountSync, type ManualGame } from '@/lib/manual-scorecard';
 
@@ -188,6 +189,20 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
           </div>
         )}
         {savedRemotely && client && (
+          <div className="space-y-2 border-t pt-3">
+            <p>
+              Share the scorecard to look at, or send one link where every player picks their name and keeps the game.
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={(e) => void shareScorecard(client, saved.historyId!, e.currentTarget).then(refresh)}
+            >
+              <Share2 className="h-4 w-4" /> Share
+            </Button>
+          </div>
+        )}
+        {savedRemotely && client && (
           <ClaimLinks
             game={game}
             remote={remote}
@@ -253,7 +268,7 @@ function ClaimLinks({ game, remote, onChanged, createLinks, revokeLink }: {
         <Link2 className="h-4 w-4" /> Send links to the other players
       </Button>
       <p className="text-sm text-muted-foreground">
-        Each player can add this game to their own history with their link. Links work once, for 30 days.
+        Or send each player a link of their own. Each works once, for 30 days.
       </p>
       {error && <p className="text-destructive" role="alert">{error}</p>}
       {links && links.length === 0 && <p className="text-muted-foreground">Every other player has added this game already.</p>}
