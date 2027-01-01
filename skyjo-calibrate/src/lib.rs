@@ -51,6 +51,9 @@ pub const STRATEGIES: [&str; 10] = [
 /// Room strategies rated after the others with [`add`].
 pub const ADDED: [&str; 1] = ["Genetic"];
 
+/// Measured separately in seat-swapped pairs. Never include these in FFA fits.
+pub const TWO_PLAYER_ONLY: [&str; 1] = ["Grandmaster"];
+
 pub const SEEDS: [u64; 5] = [
     0x5eed_0001,
     0x5eed_0002,
@@ -122,6 +125,7 @@ pub fn make_strategy(name: &str) -> Result<Box<dyn Strategy>> {
         "Mimic" => Box::new(MimicStrategy),
         "Saboteur" => Box::new(SaboteurStrategy),
         "Genetic" => Box::new(GeneticStrategy::fixed()),
+        "Grandmaster" => Box::new(skyjo_core::strategies::Grandmaster),
         other => return Err(CalibrateError::UnknownStrategy(other.into())),
     })
 }
@@ -592,6 +596,11 @@ pub fn add(
     bot: &str,
     log: &mut dyn FnMut(&str),
 ) -> Result<CalibrationFile> {
+    if TWO_PLAYER_ONLY.contains(&bot) {
+        return Err(CalibrateError::UnknownStrategy(format!(
+            "{bot} is not an FFA strategy"
+        )));
+    }
     log("checking that the engine still plays as it was calibrated");
     let mut ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
     check_golden(file, &ids)?;
@@ -845,7 +854,11 @@ mod tests {
             .iter()
             .map(|b| b["strategy"].as_str().unwrap())
             .collect();
-        let mut known: Vec<_> = STRATEGIES.into_iter().chain(ADDED).collect();
+        let mut known: Vec<_> = STRATEGIES
+            .into_iter()
+            .chain(ADDED)
+            .chain(TWO_PLAYER_ONLY)
+            .collect();
         bots.sort_unstable();
         known.sort_unstable();
         assert_eq!(bots, known);
