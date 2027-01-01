@@ -1760,6 +1760,9 @@ impl Persistence {
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
+    // ── Durable action log (resume after restart) ──────────────────
+
+    /// Register a newly started game. Must commit before the start is broadcast.
     pub async fn create_game_room(
         &self,
         local_ref: Uuid,
