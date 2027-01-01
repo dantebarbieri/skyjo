@@ -344,7 +344,7 @@ mod tests {
     fn room_with_log(n: usize) -> ActiveGameRoom {
         let config = config();
         let mut game = InteractiveGame::new(
-            crate::room::make_rules(&config.rules_name).unwrap(),
+            crate::strategies::make_rules(&config.rules_name).unwrap(),
             2,
             config.player_names.clone(),
             config.seed,

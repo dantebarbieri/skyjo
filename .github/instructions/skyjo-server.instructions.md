@@ -54,12 +54,12 @@ applyTo: "skyjo-server/**/*.rs"
 ## Testing
 
 - Server tests require the database and run with `--test-threads=1` due to shared DB state.
-- Integration tests in `tests/` directory; unit tests inline.
+- Integration tests in `tests/` directory; unit tests inline, in the same file as what they test (helpers that make rooms: `src/room/testing.rs`).
 - Use `cargo test --manifest-path skyjo-server/Cargo.toml` to run.
 
 ## Genetic Training API
 
-Off unless `SKYJO_GENETIC_TRAINING=1`; games always use the fixed network in `skyjo-core` (`src/features.rs`).
+Off unless `SKYJO_GENETIC_TRAINING=1`; games always use the fixed network in `skyjo-core` (`src/features.rs`). Code: `src/genetic.rs`, routes in `src/genetic/routes.rs`.
 
 - Population of 100, 30 games per evaluation, 3-way tournament selection.
 - Adaptive mutation with stagnation detection.

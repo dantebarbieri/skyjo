@@ -215,7 +215,7 @@ fn copy(game: &FinishedGame, shared_by: Option<usize>) -> Option<PublicReplay> {
     } = config;
     if replay_format != REPLAY_FORMAT
         || rules_rev != RULES_REV
-        || crate::room::make_rules(&rules_name).is_err()
+        || crate::strategies::make_rules(&rules_name).is_err()
         || [records.len(), player_names.len(), seats.len()] != [num_players; 3]
         || records.iter().enumerate().any(|(i, r)| r.seat != i)
         || steps.is_empty()

@@ -58,11 +58,11 @@ test('an old page still opens what the new server has turned off', async ({ page
     expect(new URL(page.url()).pathname).not.toContain('setup');
   }
   await shown('/leaderboard');
-  await expect(page.getByText('No games found')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your games' })).toBeVisible();
   const game = server.sample.finished.find(({ kind }) => kind === 'account')!;
   host.signIn(game.account!, game.names[0]);
   await page.reload();
-  await expect(page.getByRole('row', { name: new RegExp(game.names[1]) })).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(game.names[1]) }).first()).toBeVisible();
 
   // It loads the network before a game with Genetic, and may name an older one.
   const { save } = saves().at(-1)![1].unfinished;
