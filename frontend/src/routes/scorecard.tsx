@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Crown, Plus, RotateCcw, Trash2, Undo2, X } from 'lu
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { GridEntry } from '@/components/grid-entry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { cn } from '@/lib/utils';
 import { accountErrorMessage } from '@danteb/accounts-client';
@@ -204,15 +205,20 @@ function Setup({ initial, onStart, onCancel }: {
   );
 }
 
-function ScoreCell({ value, onCommit, round, col, label }: {
+function ScoreCell({ value, onCommit, round, col, label, preferred, grid }: {
+  preferred: boolean;
+  grid?: number[];
   value: number | null;
-  onCommit: (v: number | null) => void;
+  onCommit: (v: number | null, grid?: number[]) => void;
   round: number;
   col: number;
   label: string;
 }) {
   const [text, setText] = useState(value === null ? '' : String(value));
   const [shown, setShown] = useState(value);
+  const [open,setOpen] = useState(false);
+  const [quick,setQuick] = useState(false);
+  const detailed = !quick && (preferred || !!grid);
   // Not in an effect: on a slow device that could run after the first key and wipe it.
   if (shown !== value) {
     setShown(value);
@@ -223,9 +229,12 @@ function ScoreCell({ value, onCommit, round, col, label }: {
     if (parsed !== undefined && parsed !== value) onCommit(parsed);
   };
   return (
-    <Input
+    <><Input
       type="text"
       inputMode="numeric"
+      readOnly={detailed}
+      onClick={detailed?()=>setOpen(true):undefined}
+      placeholder={detailed?'Grid':''}
       pattern="-?[0-9]*"
       enterKeyHint="next"
       autoComplete="off"
@@ -240,12 +249,19 @@ function ScoreCell({ value, onCommit, round, col, label }: {
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
+          if (detailed) return setOpen(true);
           commit();
           const next = new CustomEvent('scorecard-next', { detail: { round, col }, bubbles: true });
           e.currentTarget.dispatchEvent(next);
         }
       }}
     />
+    <button className="block mx-auto text-xs underline py-1" onClick={()=>detailed?setQuick(true):setOpen(true)}>{detailed?'Quick points':'Enter grid'}</button>
+    {open && <GridEntry label={label} grid={grid} close={()=>setOpen(false)} save={(score,cards)=>{
+      setText(String(score));setQuick(false);setOpen(false);onCommit(score,cards);
+      document.querySelector(`[data-cell="${round}:${col}"]`)?.dispatchEvent(new CustomEvent('scorecard-next',{detail:{round,col},bubbles:true}));
+    }}/>}
+    </>
   );
 }
 
@@ -256,6 +272,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
 }) {
   const navigate = useNavigate();
   const [game, setGame] = useState(initial);
+  const [preferred,setPreferred]=useState(()=>localStorage.getItem('skyjo-detailed')==='1');
   const [history, setHistory] = useState<ManualGame[]>([]);
   const [pendingFocus, setPendingFocus] = useState<string | null>(null);
 
@@ -365,6 +382,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
         </p>
       )}
 
+      <label className="block py-2"><input type="checkbox" checked={preferred} onChange={e=>{setPreferred(e.target.checked);localStorage.setItem('skyjo-detailed',e.target.checked?'1':'0')}}/> Detailed scoring by default</label>
       <div ref={tableRef} className="relative overflow-x-auto rounded-lg border bg-card">
         <table className="w-full border-collapse">
           <thead>
@@ -388,11 +406,12 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
                   return (
                     <td key={p.seatId} className="p-1 text-center align-top">
                       <ScoreCell
+                        key={String(preferred)} preferred={preferred} grid={r.grids?.[p.seatId]}
                         value={r.raw[p.seatId] ?? null}
                         round={ri}
                         col={ci}
                         label={`Round ${ri + 1}, ${p.name}`}
-                        onCommit={(v) => apply(setScore(game, ri, p.seatId, v))}
+                        onCommit={(v,grid) => apply(setScore(game, ri, p.seatId, v,grid))}
                       />
                       {doubled && (
                         <div className="text-sm text-destructive tabular-nums" title="Went out without the lowest score: doubled">

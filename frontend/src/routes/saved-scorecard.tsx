@@ -5,6 +5,7 @@ import { accountErrorMessage, type HistoryDetail } from '@danteb/accounts-client
 import { hideFromSearch } from '@danteb/accounts-client/replay-share';
 import { sharedScorecard } from '@danteb/accounts-client/scorecard-share';
 import { RoundScorecard } from '@/components/round-scorecard';
+import { GridPreview } from '@/components/grid-entry';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -63,6 +64,13 @@ function Sheet({ sheet }: Pick<SavedCard, 'sheet'>) {
         playerNames={sheet.players.map(({ name }) => name)}
         currentCumulativeScores={totals}
       />
+      {sheet.rounds.map((round,i)=>{
+        const lines=sheet.players.flatMap(p=>{
+          const grid=(round.grids as Record<string,unknown>)?.[p.seatId];
+          return Array.isArray(grid)&&grid.length===12&&grid.every(Number.isInteger)?[<div key={p.seatId} className="max-w-xs">{p.name}<GridPreview grid={grid}/></div>]:[];
+        });
+        return lines.length?<details key={i}><summary>Round {i+1} grids</summary>{lines}</details>:null;
+      })}
     </div>
   );
 }

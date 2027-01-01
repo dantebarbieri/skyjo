@@ -14,6 +14,7 @@ export interface ManualPlayer {
 
 // A type, not an interface, so a sheet is a plain record for the accounts client.
 export type ManualRound = {
+  grids?: Record<string, number[]>;
   /** Applied score per seat (after the going-out penalty); null while not entered. */
   scores: Record<string, number | null>;
   /** Score as counted from the cards. */
@@ -172,8 +173,14 @@ export function parseScore(text: string): number | null | undefined {
   return Number(s);
 }
 
-export function setScore(game: ManualGame, roundIdx: number, seatId: string, value: number | null): ManualGame {
-  const rounds = game.rounds.map((r, i) => (i === roundIdx ? { ...r, raw: { ...r.raw, [seatId]: value } } : r));
+export function setScore(game: ManualGame, roundIdx: number, seatId: string, value: number | null, grid?: number[]): ManualGame {
+  const rounds = game.rounds.map((r, i) => {
+    if (i !== roundIdx) return r;
+    const grids = { ...r.grids };
+    if (grid) grids[seatId] = grid;
+    else delete grids[seatId];
+    return { ...r, grids: Object.keys(grids).length ? grids : undefined, raw: { ...r.raw, [seatId]: value } };
+  });
   return normalize({ ...game, rounds });
 }
 

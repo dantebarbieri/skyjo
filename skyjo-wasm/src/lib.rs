@@ -12,6 +12,37 @@ use skyjo_core::{
     common_concepts,
 };
 
+/// A final grid in column order. -3 stands for a column already removed.
+#[wasm_bindgen]
+pub fn score_grid(cards: &[i8]) -> Option<i32> {
+    use skyjo_core::{PlayerBoard, Slot};
+    if cards.len() != 12 || cards.iter().any(|v| !(-3..=12).contains(v)) {
+        return None;
+    }
+    let mut board = PlayerBoard::new(cards, 3, 4);
+    for (col, column) in cards.chunks_exact(3).enumerate() {
+        if column.contains(&-3) && column != [-3; 3] {
+            return None;
+        }
+        for index in board.column_indices(col) {
+            board.slots[index] = Slot::Revealed(cards[index]);
+        }
+        if board.check_column_match(col).is_some() {
+            board.clear_column(col);
+        }
+    }
+    Some(board.score())
+}
+
+#[test]
+fn manual_columns() {
+    assert_eq!(
+        score_grid(&[3, 3, 3, -2, 0, 1, -3, -3, -3, 12, 10, 1]),
+        Some(22)
+    );
+    assert_eq!(score_grid(&[3, 3, 3, -2, 0, 1, -3, 0, -3, 12, 10, 1]), None);
+}
+
 #[derive(Deserialize)]
 struct WasmSimConfig {
     num_games: usize,
