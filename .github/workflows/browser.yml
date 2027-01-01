@@ -1,0 +1,166 @@
+name: Browser CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Debug information makes the server take longer to build, save and load.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  DATABASE_URL: postgres://skyjo:skyjo@localhost:5432/skyjo
+
+jobs:
+  build:
+    name: Build for Browsers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-browser-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-browser-
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Build WASM
+        run: cd skyjo-wasm && wasm-pack build --target web --out-dir ../frontend/pkg
+      - name: Build server
+        run: cargo build --locked -p skyjo-server --bin skyjo-server
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.28.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: cd frontend && pnpm install --frozen-lockfile
+      - run: cd frontend && VITE_ACCOUNTS=1 pnpm build
+      - run: tar cf app.tar frontend/dist frontend/pkg target/debug/skyjo-server
+      - uses: actions/upload-artifact@v6
+        with:
+          name: app
+          path: app.tar
+          retention-days: 1
+
+  e2e:
+    name: Browsers (${{ matrix.browser }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    services: &postgres
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: skyjo
+          POSTGRES_USER: skyjo
+          POSTGRES_PASSWORD: skyjo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U skyjo -d skyjo"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: app
+      - run: tar xf app.tar
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.28.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: cd frontend && pnpm install --frozen-lockfile
+      - run: cd frontend && pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Journeys, saves, layout and accessibility
+        run: cd frontend && pnpm test:e2e --project=${{ matrix.browser }}
+      - name: On the shared host
+        if: success() || failure()
+        run: cd frontend && pnpm check:browser --browser ${{ matrix.browser }}
+      # What `pnpm known-problems` reads, see frontend/e2e/README.md.
+      - uses: actions/upload-artifact@v6
+        if: success() || failure()
+        with:
+          name: found-${{ matrix.browser }}
+          path: frontend/test-found
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: traces-${{ matrix.browser }}
+          path: frontend/test-results
+          retention-days: 7
+
+  old-page:
+    name: Old Page, New Server
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services: *postgres
+    steps:
+      - uses: actions/checkout@v7
+      - id: live
+        run: echo "commit=$(cat frontend/e2e/live-commit)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.live.outputs.commit }}
+          path: old
+      - uses: actions/download-artifact@v7
+        with:
+          name: app
+      - run: tar xf app.tar
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.28.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            old/frontend/pnpm-lock.yaml
+      - id: old
+        uses: actions/cache@v6
+        with:
+          path: |
+            old/frontend/dist
+            old/frontend/pkg
+          key: old-page-${{ steps.live.outputs.commit }}
+      - if: steps.old.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.old.outputs.cache-hit != 'true'
+        run: |
+          curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+          cd old/skyjo-wasm && wasm-pack build --target web --out-dir ../frontend/pkg
+      - run: cd old/frontend && pnpm install --frozen-lockfile
+      - if: steps.old.outputs.cache-hit != 'true'
+        run: cd old/frontend && VITE_ACCOUNTS=1 pnpm build
+      - run: cd frontend && pnpm install --frozen-lockfile
+      - run: cd old/frontend && pnpm exec playwright install --with-deps chromium
+      - run: cd frontend && pnpm exec playwright install chromium
+      - name: The old version's own browser check, with the new server
+        run: cd old/frontend && pnpm check:browser --server "$GITHUB_WORKSPACE/target/debug/skyjo-server"
+      - name: An open page while the new server starts
+        if: success() || failure()
+        run: cd frontend && OLD_PAGE="$GITHUB_WORKSPACE/old/frontend/dist" pnpm test:e2e old-page --project=chromium

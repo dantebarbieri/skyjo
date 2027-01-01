@@ -65,6 +65,50 @@ impl From<serde_json::Error> for PersistenceError {
     }
 }
 
+/// Every migration, in order.
+const MIGRATIONS: &[(&str, &str)] = &[
+    (
+        "001_initial",
+        include_str!("../../migrations/001_initial.sql"),
+    ),
+    (
+        "002_users_auth",
+        include_str!("../../migrations/002_users_auth.sql"),
+    ),
+    (
+        "003_leaderboard",
+        include_str!("../../migrations/003_leaderboard.sql"),
+    ),
+    (
+        "004_snapshot_normalization",
+        include_str!("../../migrations/004_snapshot_normalization.sql"),
+    ),
+    (
+        "005_fix_num_rounds",
+        include_str!("../../migrations/005_fix_num_rounds.sql"),
+    ),
+    (
+        "006_resume",
+        include_str!("../../migrations/006_resume.sql"),
+    ),
+    (
+        "007_accounts",
+        include_str!("../../migrations/007_accounts.sql"),
+    ),
+    (
+        "008_party_links",
+        include_str!("../../migrations/008_party_links.sql"),
+    ),
+    (
+        "009_public_game_ids",
+        include_str!("../../migrations/009_public_game_ids.sql"),
+    ),
+    (
+        "010_visitor_bans",
+        include_str!("../../migrations/010_visitor_bans.sql"),
+    ),
+];
+
 /// Persistent storage layer backed by PostgreSQL.
 #[derive(Clone)]
 pub struct Persistence {
@@ -167,50 +211,7 @@ impl Persistence {
         .execute(&self.pool)
         .await?;
 
-        let migrations: &[(&str, &'static str)] = &[
-            (
-                "001_initial",
-                include_str!("../../migrations/001_initial.sql"),
-            ),
-            (
-                "002_users_auth",
-                include_str!("../../migrations/002_users_auth.sql"),
-            ),
-            (
-                "003_leaderboard",
-                include_str!("../../migrations/003_leaderboard.sql"),
-            ),
-            (
-                "004_snapshot_normalization",
-                include_str!("../../migrations/004_snapshot_normalization.sql"),
-            ),
-            (
-                "005_fix_num_rounds",
-                include_str!("../../migrations/005_fix_num_rounds.sql"),
-            ),
-            (
-                "006_resume",
-                include_str!("../../migrations/006_resume.sql"),
-            ),
-            (
-                "007_accounts",
-                include_str!("../../migrations/007_accounts.sql"),
-            ),
-            (
-                "008_party_links",
-                include_str!("../../migrations/008_party_links.sql"),
-            ),
-            (
-                "009_public_game_ids",
-                include_str!("../../migrations/009_public_game_ids.sql"),
-            ),
-            (
-                "010_visitor_bans",
-                include_str!("../../migrations/010_visitor_bans.sql"),
-            ),
-        ];
-
-        for &(name, sql) in migrations {
+        for &(name, sql) in MIGRATIONS {
             let applied: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM _migrations WHERE name = $1)")
                     .bind(name)
@@ -2247,7 +2248,7 @@ impl Persistence {
     pub async fn load_active_game_rooms(
         &self,
     ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
-        self.load_game_rooms("active", false).await
+        self.load_game_rooms("active", false, None).await
     }
 
     /// Finished rooms that have no stored replay bundle, with their logs.
@@ -2255,7 +2256,26 @@ impl Persistence {
     pub async fn load_finished_rooms_without_bundle(
         &self,
     ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
-        self.load_game_rooms("finished", true).await
+        self.load_game_rooms("finished", true, None).await
+    }
+
+    /// One finished room with its full action log.
+    pub async fn load_game_room(
+        &self,
+        local_ref: Uuid,
+    ) -> Result<Option<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError>
+    {
+        let rooms = self.load_game_rooms("finished", false, Some(local_ref));
+        Ok(rooms.await?.pop())
+    }
+
+    /// How many of this build's migrations the store has not had yet.
+    pub async fn missing_migrations(&self) -> Result<usize, PersistenceError> {
+        let applied: Vec<String> = sqlx::query_scalar("SELECT name FROM _migrations")
+            .fetch_all(&self.pool)
+            .await?;
+        let missing = |name: &str| !applied.iter().any(|a| a == name);
+        Ok(MIGRATIONS.iter().filter(|(name, _)| missing(name)).count())
     }
 
     /// Whether the durable game log tables (migration 006) exist. A store
@@ -2303,16 +2323,19 @@ impl Persistence {
         &self,
         status: &str,
         without_bundle: bool,
+        only: Option<Uuid>,
     ) -> Result<Vec<Result<crate::resume::ActiveGameRoom, (Uuid, String)>>, PersistenceError> {
         let rooms: Vec<(Uuid, String, String, String, i32, String)> = sqlx::query_as(
             "SELECT g.local_ref, g.room_code, g.seats::text, g.config::text, g.rules_rev, g.engine_build
              FROM game_rooms g
              WHERE g.status = $1
                AND (NOT $2 OR NOT EXISTS (SELECT 1 FROM game_replays r WHERE r.local_ref = g.local_ref))
+               AND ($3::uuid IS NULL OR g.local_ref = $3)
              ORDER BY g.created_at",
         )
         .bind(status)
         .bind(without_bundle)
+        .bind(only)
         .fetch_all(&self.pool)
         .await?;
 

@@ -232,7 +232,12 @@ cargo test --manifest-path skyjo-server/Cargo.toml
 cd frontend && pnpm test                    # Vitest (single run)
 cd frontend && pnpm test:watch              # Vitest (watch mode)
 cd frontend && pnpm test:coverage           # Vitest with coverage
+cd frontend && pnpm test:e2e                # Playwright, see frontend/e2e/README.md
 ```
+
+- Before changing anything that is stored (a migration, replays, `RULES_REV`, saves, scorecards), add a sample made with the code from before: `samples/README.md`. Never change a sample to make a check pass.
+- Browser tests find things by role and name. `frontend/e2e/known-problems.json` may only get shorter.
+- After a deploy, put the live commit into `frontend/e2e/live-commit`.
 
 ## Key Design Principles
 

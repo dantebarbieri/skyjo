@@ -17,7 +17,10 @@
 # --image IMAGE           also run `game-admin check-compat` (on the copy as
 #                         restored, then again after skyjo-server from IMAGE
 #                         has booted and migrated it), and require the
-#                         server's health check to pass.
+#                         server's health check to pass. Then, on the migrated
+#                         copy, `game-admin check-stored` opens every finished
+#                         game, replay, shared link, running game and lobby. It
+#                         prints counts, never names or room codes.
 # --pg-image IMAGE        scratch Postgres image (default postgres:17-alpine,
 #                         matching docker-compose.yml).
 # --db/--user NAME        database and role (default skyjo/skyjo).
@@ -36,7 +39,7 @@ DB="skyjo"
 DB_USER="skyjo"
 KEEP=0
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -215,6 +218,14 @@ if [ -n "$IMAGE" ]; then
         # Again on the migrated copy, so the image's migrations are
         # exercised against real data.
         check_compat "after migration boot"
+
+        log "check-stored with $IMAGE"
+        if docker run --rm --network "container:$SCRATCH" -e DATABASE_URL="$URL" \
+            "$IMAGE" game-admin check-stored; then
+            pass "check-stored: everything opens"
+        else
+            fail "check-stored: see the problems above"
+        fi
     else
         fail "skyjo-server not healthy within 60 s"
         docker logs --tail 40 "$SERVER" 2>&1 | sed 's/^/    /'

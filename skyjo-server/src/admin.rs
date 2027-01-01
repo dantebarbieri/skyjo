@@ -2,6 +2,7 @@
 //! `game-admin export-replays`. A candidate image runs them against the live
 //! store, opened read-only, before it may replace the running server.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
@@ -73,6 +74,160 @@ pub async fn check_compat(store: &Persistence) -> Result<CompatReport, Persisten
         active,
         incompatible,
     })
+}
+
+/// What [`check_stored`] opened and what went wrong. Only counts and fixed
+/// texts: no name, room code, account or message from the data itself.
+#[derive(Debug, Default, Serialize)]
+pub struct StoredReport {
+    pub finished_games: usize,
+    pub stored_replays: usize,
+    /// Finished rooms that have a log but no stored replay.
+    pub replays_built_now: usize,
+    pub replay_links: usize,
+    pub running_games: usize,
+    pub saved_lobbies: usize,
+    pub problems: BTreeMap<&'static str, usize>,
+    /// The internal IDs behind `problems`, for whoever looks into one.
+    #[serde(skip)]
+    pub affected: Vec<(&'static str, Uuid)>,
+}
+
+impl StoredReport {
+    fn problem(&mut self, what: &'static str, local_ref: Uuid) {
+        *self.problems.entry(what).or_default() += 1;
+        self.affected.push((what, local_ref));
+    }
+}
+
+/// Open everything the store keeps, as this build would: the score sheet and
+/// the moves of every finished game, every stored replay (also played again
+/// from its log), every shared replay, every running game and saved lobby.
+/// Only reads. The store must have had all of this build's migrations.
+pub async fn check_stored(store: &Persistence) -> Result<StoredReport, PersistenceError> {
+    let mut report = StoredReport::default();
+
+    let finished: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT g.id, (SELECT count(*) FROM game_players p WHERE p.game_id = g.id)::INT
+         FROM games g JOIN game_states s ON s.id = g.game_state_id
+         WHERE s.name = 'completed' ORDER BY g.created_at, g.id",
+    )
+    .fetch_all(store.pool())
+    .await?;
+    report.finished_games = finished.len();
+    let mut scores = BTreeMap::new();
+    for (id, seats) in finished {
+        let Ok(sheet) = store.get_game_detail(id, Default::default()).await else {
+            report.problem("a score sheet does not open", id);
+            continue;
+        };
+        let last = sheet.rounds.last().map(|round| {
+            let totals = round.scores.iter().map(|s| s.cumulative_score);
+            totals.collect::<Vec<_>>()
+        });
+        let totals: Vec<i64> = sheet.players.iter().map(|p| p.final_score).collect();
+        if totals.len() != seats as usize || last.as_ref() != Some(&totals) {
+            report.problem("a score sheet does not add up", id);
+        }
+        match store.reconstruct_game_history(id).await {
+            Ok(game) if game.rounds.len() == sheet.rounds.len() => {}
+            _ => report.problem("the moves of a game do not open", id),
+        }
+        scores.insert(id, totals);
+    }
+
+    for id in store.list_replay_bundles().await? {
+        report.stored_replays += 1;
+        let json = store.load_stored_bundle(id).await.ok().flatten();
+        let bundle = json.and_then(|j| serde_json::from_slice::<resume::ReplayBundle>(&j).ok());
+        let Some(bundle) = bundle else {
+            report.problem("a stored replay does not open", id);
+            continue;
+        };
+        if bundle.replay_format != resume::REPLAY_FORMAT
+            || bundle.rules_rev != skyjo_core::RULES_REV
+        {
+            report.problem("a stored replay has an unknown format", id);
+            continue;
+        }
+        let outcome = bundle.header.outcome.as_ref();
+        let result = outcome.map(|o| o.final_scores.iter().map(|&s| i64::from(s)).collect());
+        if scores.get(&id).is_some_and(|s| result.as_ref() != Some(s)) {
+            report.problem("a stored replay and its score sheet differ", id);
+        }
+        match store.load_game_room(id).await? {
+            Some(Ok(room)) if plays_again(&room, &bundle) => {}
+            _ => report.problem("a stored replay does not match its log", id),
+        }
+    }
+
+    for entry in store.load_finished_rooms_without_bundle().await? {
+        report.replays_built_now += 1;
+        let (id, built) = match entry {
+            Ok(room) => {
+                let built = resume::build_replay_bundle(
+                    &room.config,
+                    &room.seats,
+                    room.rules_rev,
+                    &room.actions,
+                );
+                (room.local_ref, built.is_ok())
+            }
+            Err((id, _)) => (id, false),
+        };
+        if !built {
+            report.problem("the replay of a finished game cannot be built", id);
+        }
+    }
+
+    for (local_ref, account) in replay_links(store).await? {
+        report.replay_links += 1;
+        let game = store.finished_game(local_ref).await.ok().flatten();
+        if game.is_none_or(|game| crate::shared::build(&game, account).is_none()) {
+            report.problem("a shared replay does not open", local_ref);
+        }
+    }
+
+    let running = check_compat(store).await?;
+    report.running_games = running.active;
+    for room in running.incompatible {
+        report.problem("a running game cannot be resumed", room.local_ref);
+    }
+    let lobbies = store.load_all_room_snapshots().await?;
+    report.saved_lobbies = lobbies.len();
+    for lobby in lobbies {
+        crate::room::Room::from_snapshot(lobby);
+    }
+    Ok(report)
+}
+
+/// Whether the log of a finished game still leads to its stored replay.
+fn plays_again(room: &ActiveGameRoom, stored: &resume::ReplayBundle) -> bool {
+    resume::build_replay_bundle(&room.config, &room.seats, room.rules_rev, &room.actions).is_ok_and(
+        |now| {
+            let same = |(a, b): (&resume::ReplayStep, &resume::ReplayStep)| {
+                a.action == b.action && a.view_after == b.view_after
+            };
+            now.steps.len() == stored.steps.len() && now.steps.iter().zip(&stored.steps).all(same)
+        },
+    )
+}
+
+/// The games behind the replay links that are on, and who turned each on.
+/// The accounts library keeps them in its own schema.
+async fn replay_links(store: &Persistence) -> Result<Vec<(Uuid, Uuid)>, PersistenceError> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT to_regclass('game_accounts.replay_shares') IS NOT NULL")
+            .fetch_one(store.pool())
+            .await?;
+    if !exists {
+        return Ok(Vec::new());
+    }
+    Ok(
+        sqlx::query_as("SELECT local_ref::uuid, account_id::uuid FROM game_accounts.replay_shares")
+            .fetch_all(store.pool())
+            .await?,
+    )
 }
 
 #[derive(Debug, Serialize, PartialEq)]

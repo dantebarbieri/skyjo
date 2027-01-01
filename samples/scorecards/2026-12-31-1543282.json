@@ -1,0 +1,149 @@
+[
+  {
+    "version": 1,
+    "kind": "manual",
+    "game": "skyjo",
+    "id": "c02d5233-b139-4300-b689-24b46254a7f8",
+    "startedAt": "2026-12-31T20:00:00.000Z",
+    "finishedAt": null,
+    "players": [
+      {
+        "seatId": "s1",
+        "name": "Player 1"
+      },
+      {
+        "seatId": "s2",
+        "name": "Player 2"
+      }
+    ],
+    "rounds": [
+      {
+        "raw": {
+          "s1": null,
+          "s2": null
+        },
+        "scores": {
+          "s1": null,
+          "s2": null
+        },
+        "wentOut": null,
+        "doubled": false
+      }
+    ],
+    "result": null
+  },
+  {
+    "version": 1,
+    "kind": "manual",
+    "game": "skyjo",
+    "id": "e7717b34-e8b6-4b7e-95d8-5c377d0a67d5",
+    "startedAt": "2026-12-31T20:00:00.000Z",
+    "finishedAt": null,
+    "players": [
+      {
+        "seatId": "s1",
+        "name": "Sample Cleo"
+      },
+      {
+        "seatId": "s2",
+        "name": "Sample Dan"
+      },
+      {
+        "seatId": "s3",
+        "name": "Sample Eve"
+      }
+    ],
+    "rounds": [
+      {
+        "raw": {
+          "s1": 20,
+          "s2": 9,
+          "s3": -2
+        },
+        "scores": {
+          "s1": 40,
+          "s2": 9,
+          "s3": -2
+        },
+        "wentOut": "s1",
+        "doubled": true
+      },
+      {
+        "raw": {
+          "s1": 5,
+          "s2": null,
+          "s3": 14
+        },
+        "scores": {
+          "s1": 5,
+          "s2": null,
+          "s3": 14
+        },
+        "wentOut": null,
+        "doubled": false
+      }
+    ],
+    "result": null
+  },
+  {
+    "version": 1,
+    "kind": "manual",
+    "game": "skyjo",
+    "id": "cbe24194-7af3-46ad-bf2e-61ccbbff6f8b",
+    "startedAt": "2026-12-31T20:00:00.000Z",
+    "finishedAt": "2027-01-01T02:10:34.119Z",
+    "players": [
+      {
+        "seatId": "s1",
+        "name": "Sample Ann"
+      },
+      {
+        "seatId": "s2",
+        "name": "Sample Ben"
+      }
+    ],
+    "rounds": [
+      {
+        "raw": {
+          "s1": 12,
+          "s2": 60
+        },
+        "scores": {
+          "s1": 12,
+          "s2": 60
+        },
+        "wentOut": "s1",
+        "doubled": false
+      },
+      {
+        "raw": {
+          "s1": 30,
+          "s2": 45
+        },
+        "scores": {
+          "s1": 30,
+          "s2": 45
+        },
+        "wentOut": "s1",
+        "doubled": false
+      }
+    ],
+    "result": {
+      "standings": [
+        {
+          "seatId": "s1",
+          "total": 42,
+          "rank": 1
+        },
+        {
+          "seatId": "s2",
+          "total": 105,
+          "rank": 2
+        }
+      ],
+      "winners": [
+        "s1"
+      ]
+    }
+  }
+]

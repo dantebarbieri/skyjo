@@ -12,6 +12,14 @@
 //! stored replay bundle (plus one built now for each finished game missing
 //! one) and exits 1 if any bundle couldn't be built. Both exit 2 on errors.
 //!
+//! `check-stored [--ids]` (offline and read-only too) opens everything the
+//! store keeps, as this build would, and prints how much there was and what
+//! went wrong: counts only, never a name or a room code. With `--ids` it also
+//! lists the internal IDs of the affected games on stderr. It needs a store
+//! that this build has migrated, so run it on a restored copy, which is what
+//! `scripts/restore-test.sh --image` does. Exit 1 if anything is wrong, 2 on
+//! errors.
+//!
 //! `legacy-sync` (design §14) pages the accounts service's legacy Skyjo
 //! map (needs `DATABASE_URL` plus the `ACCOUNTS_*` env) and fills
 //! `legacy_account_map`, `game_players.account_id` and `skyjo_roles`.
@@ -23,7 +31,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 const USAGE: &str = "usage: game-admin quiesce [--ttl SECS] | release | status | drain on|off
-       game-admin check-compat | export-replays <dir>   (offline; need DATABASE_URL)
+       game-admin check-compat | check-stored [--ids] | export-replays <dir>   (offline; need DATABASE_URL)
        game-admin legacy-sync   (offline; needs DATABASE_URL and ACCOUNTS_*)";
 
 fn main() -> ExitCode {
@@ -56,7 +64,9 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         },
-        Some(cmd @ ("check-compat" | "export-replays")) => return offline(cmd, &args[1..]),
+        Some(cmd @ ("check-compat" | "check-stored" | "export-replays")) => {
+            return offline(cmd, &args[1..]);
+        }
         Some("legacy-sync") => return legacy_sync(),
         _ => {
             eprintln!("{USAGE}");
@@ -95,6 +105,7 @@ fn offline(cmd: &str, rest: &[String]) -> ExitCode {
         }
         _ => None,
     };
+    let ids = rest.iter().any(|arg| arg == "--ids");
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -115,6 +126,9 @@ fn offline(cmd: &str, rest: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
+        if cmd == "check-stored" {
+            return check_stored(&store, ids).await;
+        }
         let (json, ok) = match dir {
             None => match admin::check_compat(&store).await {
                 Ok(report) => (
@@ -144,6 +158,41 @@ fn offline(cmd: &str, rest: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     })
+}
+
+async fn check_stored(store: &skyjo_server::persistence::Persistence, ids: bool) -> ExitCode {
+    match store.missing_migrations().await {
+        Ok(0) => {}
+        Ok(n) => {
+            eprintln!("game-admin check-stored: {n} migration(s) are missing; use a migrated copy");
+            return ExitCode::from(2);
+        }
+        Err(e) => {
+            eprintln!("game-admin check-stored: {e}");
+            return ExitCode::from(2);
+        }
+    }
+    let report = match skyjo_server::admin::check_stored(store).await {
+        Ok(report) => report,
+        Err(e) => {
+            eprintln!("game-admin check-stored: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).unwrap_or_default()
+    );
+    if ids {
+        for (what, local_ref) in &report.affected {
+            eprintln!("{local_ref}: {what}");
+        }
+    }
+    if report.problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 fn legacy_sync() -> ExitCode {
@@ -221,6 +270,7 @@ fn legacy_sync() -> ExitCode {
         }
     })
 }
+
 fn request(addr: &str, method: &str, path: &str, body: &str) -> std::io::Result<(u16, String)> {
     let mut stream = TcpStream::connect(addr)?;
     // Quiesce waits for in-flight commits, so allow more than a moment.

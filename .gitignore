@@ -15,3 +15,5 @@ pkg/
 .DS_Store
 data/
 skyjo-server/genetic_model.json
+test-results/
+test-found/
