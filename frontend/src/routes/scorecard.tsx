@@ -218,7 +218,12 @@ function ScoreCell({ value, onCommit, round, col, label }: {
   label: string;
 }) {
   const [text, setText] = useState(value === null ? '' : String(value));
-  useEffect(() => setText(value === null ? '' : String(value)), [value]);
+  const [shown, setShown] = useState(value);
+  // Not in an effect: on a slow device that could run after the first key and wipe it.
+  if (shown !== value) {
+    setShown(value);
+    setText(value === null ? '' : String(value));
+  }
   const parsed = parseScore(text);
   const commit = () => {
     if (parsed !== undefined && parsed !== value) onCommit(parsed);

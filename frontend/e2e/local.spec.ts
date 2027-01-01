@@ -111,7 +111,7 @@ for (const [name, { unfinished, finished }] of saves()) {
       await expect(page.getByRole('button', { name: new RegExp(`^(Take the ${ends.discard_tops[0]} |Discard pile, ${ends.discard_sizes[0]} cards, ${ends.discard_tops[0]} on top)`) })).toBeVisible(patience);
       await expect(page.getByRole('heading', { name: `Round ${ends.round_number + 1}`, exact: true })).toBeVisible(patience);
       const open = ends.boards.map((board) => board.reduce((sum, slot) => sum + (typeof slot === 'object' ? slot.Revealed : 0), 0));
-const shown = (await page.locator('main').getByText(/^(Shows|, shows) -?\d*/).locator('xpath=..').allTextContents()).map((text) => Number(/[Ss]hows (-?\d+)/.exec(text)![1]));
+      const shown = (await page.locator('main').getByText(/^(Shows|, shows) -?\d*/).locator('xpath=..').allTextContents()).map((text) => Number(/[Ss]hows (-?\d+)/.exec(text)![1]));
       expect(shown.sort()).toEqual(open.sort());
     };
     await asLeft();
