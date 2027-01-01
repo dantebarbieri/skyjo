@@ -43,6 +43,9 @@ describe('AuthProvider — backend availability', () => {
             json: () => Promise.resolve({ status: 'ok', database: 'ok' }),
           });
         }
+        if (url.includes('/features')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ legacy_login: true }) });
+        }
         if (url.includes('setup-status')) {
           return Promise.resolve({
             ok: true,
@@ -62,6 +65,17 @@ describe('AuthProvider — backend availability', () => {
 
     expect(screen.getByTestId('backend')).toHaveTextContent('true');
     expect(screen.getByTestId('setup')).toHaveTextContent('false');
+  });
+
+  it('asks for no old login while the server has it off', async () => {
+    const asked = vi.fn((url: string) =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('/health') ? { status: 'ok', database: 'ok' } : {}) }),
+    );
+    vi.stubGlobal('fetch', asked);
+    renderWithAuth();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    expect(screen.getByTestId('backend')).toHaveTextContent('true');
+    expect(asked.mock.calls.map(([url]) => url)).toEqual(['/skyjo/api/health', '/skyjo/api/features']);
   });
 
   it('sets backendAvailable=false when health fetch throws (network error)', async () => {
@@ -89,6 +103,9 @@ describe('AuthProvider — backend availability', () => {
             ok: true,
             json: () => Promise.resolve({ status: 'ok', database: 'ok' }),
           });
+        }
+        if (url.includes('/features')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ legacy_login: true }) });
         }
         if (url.includes('setup-status')) {
           return Promise.resolve({

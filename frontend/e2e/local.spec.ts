@@ -203,3 +203,23 @@ for (const [name, { unfinished, finished }] of saves().filter(([name]) => !LOST.
     }
   });
 }
+
+test('a game with an older version of Genetic goes on without the server', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('**/api/genetic/**', (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  const { save } = saves().at(-1)![1].unfinished;
+  const types = save.config.player_types!.map((type) => (type === 'Human' ? type : 'Bot:Genetic:Gen 50'));
+  await openSave(page, { ...save, config: { ...save.config, player_types: types } });
+  await expect(offers(page).first()).toBeVisible();
+  const before = await actionsSaved(page);
+  await playUntil(page, async () => (await actionsSaved(page)) >= before + 9);
+  await page.goto('simulator');
+  await page.getByRole('combobox').filter({ hasText: /^Greedy$/ }).first().click();
+  await page.getByRole('option', { name: 'Genetic' }).click();
+  await button(page, 'Let them play').click();
+  await expect(page.getByText('100 of 100 games played')).toBeVisible();
+  expect(asked).toEqual([]);
+});

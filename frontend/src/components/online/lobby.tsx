@@ -95,7 +95,7 @@ export function Lobby({ state, you, onConfigureSlot, onSetNumPlayers, onSetRules
                 {isFree(player) ? (
                   <span className="text-muted-foreground">Free seat</span>
                 ) : player.player_type.kind === 'Bot' ? (
-                  <SeatName name={player.name} bot={player.player_type} live generation={state.genetic_generation} />
+                  <SeatName name={player.name} bot={player.player_type} live />
                 ) : (
                   <span className="min-w-0 font-semibold break-words">{player.name}</span>
                 )}
@@ -175,7 +175,6 @@ export function Lobby({ state, you, onConfigureSlot, onSetNumPlayers, onSetRules
                   <BotPicker
                     value={strategy.split(':')[0]}
                     strategies={state.available_strategies}
-                    newestOnly
                     label={`How ${name} plays`}
                     onChange={(value) => onConfigureSlot(slot, `Bot:${value}`)}
                   />

@@ -259,3 +259,62 @@ async fn failed_commit_rolls_back_unbroadcast_actions() {
     assert_eq!(guard.action_log.len(), 5);
     assert_eq!(guard.game.as_ref().unwrap().snapshot(), committed);
 }
+
+/// A game began with the network of its time, and keeps it after an update that has another.
+#[tokio::test]
+async fn a_game_with_genetic_goes_on_with_its_own_network() {
+    let Some(before) = new_state().await else {
+        return;
+    };
+    let (code, _, _) = before
+        .lobby
+        .create_room("Alice".to_string(), 2, None, 228_885_000, 9625)
+        .unwrap();
+    let own = vec![0.25_f32; skyjo_core::GENOME_SIZE];
+    {
+        let room = before.lobby.get_room(&code).unwrap();
+        let mut guard = room.lock().await;
+        guard.configure_slot(1, "Bot:Genetic:Gen 50").unwrap();
+        guard.genetic_genome = Some(own.clone());
+        guard.start_game().unwrap();
+        let (seats, config) = guard.game_record.clone().unwrap();
+        before
+            .persistence
+            .create_game_room(guard.game_id.unwrap(), &code, &seats, &config)
+            .await
+            .unwrap();
+    }
+    play_committed(&before, &code, 12).await;
+    drop(before);
+
+    let after = new_state().await.unwrap();
+    let resumed = skyjo_server::resume::resume_active_rooms(&after).await;
+    assert!(resumed.iter().any(|(c, _)| *c == code));
+    let room = after.lobby.get_room(&code).unwrap();
+    assert_eq!(room.lock().await.genetic_genome.as_ref(), Some(&own));
+    play_committed(&after, &code, 100_000).await;
+    assert_eq!(room.lock().await.phase, RoomPhase::GameOver);
+}
+
+/// A room that waited through the update starts with the fixed network, whatever version it names.
+#[tokio::test]
+async fn a_waiting_room_with_genetic_starts_after_an_update() {
+    for strategy in ["Bot:Genetic", "Bot:Genetic:a version nobody kept"] {
+        let lobby = skyjo_server::lobby::Lobby::new(1);
+        let (code, _, _) = lobby
+            .create_room("Alice".to_string(), 2, None, 228_885_000, 9625)
+            .unwrap();
+        let snapshot = {
+            let room = lobby.get_room(&code).unwrap();
+            let mut guard = room.lock().await;
+            guard.configure_slot(1, strategy).unwrap();
+            serde_json::to_string(&guard.to_snapshot()).unwrap()
+        };
+        let mut room = Room::from_snapshot(serde_json::from_str(&snapshot).unwrap());
+        skyjo_server::ws::snapshot_genetic(&mut room);
+        room.start_game().unwrap();
+        assert_eq!(room.genetic_genome, Some(skyjo_core::genetic_nn::network()));
+        while step(&mut room) {}
+        assert_eq!(room.phase, RoomPhase::GameOver, "{strategy}");
+    }
+}

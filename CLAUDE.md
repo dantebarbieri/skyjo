@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Skyjo board game simulator, playable web app, and online multiplayer server. Rust core compiled to WebAssembly, with a TypeScript/React frontend and an Axum-based game server. Users can **play Skyjo** (local multiplayer, vs bots, or online multiplayer), **run simulations** (batch games with configurable AI strategies, full replay, and statistical analysis), or **train genetic AI** via an evolutionary algorithm.
+Skyjo board game simulator, playable web app, and online multiplayer server. Rust core compiled to WebAssembly, with a TypeScript/React frontend and an Axum-based game server. Users can **play Skyjo** (local multiplayer, vs bots, or online multiplayer), **run simulations** (batch games with configurable AI strategies, full replay, and statistical analysis).
 
 ### Game Rules (Skyjo)
 
@@ -58,7 +58,7 @@ The core is designed around **trait-based extensibility** for both player strate
 | Saboteur | Medium | Poisons discard pile for next player |
 | Survivor | Medium | Adaptive risk based on cumulative score |
 | Statistician | High | Expected value calculations + card counting |
-| Genetic | High | Feedforward neural network (48→32→39) with evolved weights |
+| Genetic | High | Feedforward neural network (48→32→39) with evolved, fixed weights (`genetic_network.f32`, see `calibration/genetic.md`) |
 
 Shared strategy utilities live in `strategies/common.rs`: card counting (`deck_distribution`, `count_visible`, `count_remaining`), expected value calculations (`average_unknown_value`, `expected_score`), column analysis (`column_analysis`), and opponent denial scoring (`card_usefulness_to_player`).
 
@@ -88,8 +88,9 @@ Thin wasm-bindgen layer exposing simulation, interactive play, and genetic model
 **Engine info:** `engine_build()`, `rules_rev()` (sent with local history submissions)
 
 **Genetic model:**
-- `set_genetic_genome(model_json)` — load a genome for the Genetic strategy to use
-- `is_genetic_loaded()` — check if a genome is loaded
+The network is part of the engine, so nothing has to be loaded. Pages from before still call these:
+- `set_genetic_genome(model_json)` — replace the network
+- `is_genetic_loaded()` — always true
 
 Config structs: `WasmSimConfig { num_games, seed, strategies[], rules? }`, `SingleGameConfig { seed, strategies[], rules?, max_turns_per_round? }`, `InteractiveGameConfig { num_players, player_names[], rules?, seed }`. Strategy/rule names are mapped to concrete types via match statements in `lib.rs`. All serialization uses `serde_json` (string-based JSON, not `serde-wasm-bindgen`). All functions return JSON strings except `is_genetic_loaded()` which returns a raw `bool`. Errors are `{"error": "message"}`.
 
@@ -118,7 +119,9 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 
 **Durable games and resume:** Every accepted game action is committed to `game_actions` (migration 006) before it is broadcast; if the commit fails, the room rolls back to the last committed state. On startup, `resume::resume_active_rooms` rebuilds each `active` room from its seed, rules and action log, checks the stored state hash, and restores it with all seats disconnected (players reconnect with their old session token, matched by hash). Logs that fail verification are marked `unrecoverable`. The final commit stores a replay bundle in `game_replays`. Server games use per-decision strategy RNG (`RngMode::PerDecision`) so bot play is identical after a resume.
 
-**Genetic training API:**
+**Features that are being removed (`features.rs`):** the old login (`/auth/*`, `/users/me/*`, `/admin/*`), Genetic training (the routes below that change something) and the list of everyone's games are off by default and answer 410, or for `GET /api/games` only the caller's own games. `SKYJO_LEGACY_LOGIN`, `SKYJO_GENETIC_TRAINING` and `SKYJO_GAME_LIST` turn them on again. `GET /api/features` tells the pages, which show what replaced them (`src/components/removed.tsx`).
+
+**Genetic training API** (off; the GETs serve the fixed network, for any version name):
 - `GET /api/genetic/model` — current best genome
 - `POST /api/genetic/train` — start training (configurable generations, fitness threshold)
 - `POST /api/genetic/stop` — stop training
@@ -168,7 +171,7 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - **The table** (`src/components/table/`): One board for local games, online games, replays and the rules page. `view.ts` turns any of their states into a `TableView` and reads moves from two of them, `words.ts` has every sentence, `layout.ts` picks card sizes. On a phone a turn must never scroll, for 2 to 8 players (`e2e/phone.spec.ts`). During a game `src/lib/game-screen.ts` hides the site header and footer; `game-bar.tsx` has the menu with everything from them.
 - **Rules** (`src/routes/rules.tsx`): short hands to play (`src/components/rules/demo.tsx`) on the real table. Other pages link to the section ids, so keep them
 - **The bots** (`src/routes/strategies.tsx`): each bot in plain words, and under "Exactly how it decides" what the engine says about it. One bot is at `/rules/strategies/:name`
-- **Genetic algorithm manager** (`src/routes/genetic-manage.tsx`): Train, save/load, import/export genetic models. Neural network visualization (`src/components/neural-network-viz.tsx`).
+- **Genetic algorithm manager** (`src/routes/genetic-manage.tsx`): Shown only while `SKYJO_GENETIC_TRAINING` is on. Neural network visualization (`src/components/neural-network-viz.tsx`).
 
 **Routes:**
 | Path | Component | Purpose |
@@ -178,7 +181,10 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | `/rules` | RulesRoute | Game rules documentation |
 | `/rules/strategies` | StrategiesRoute | Strategy list and details |
 | `/rules/strategies/:name` | StrategiesRoute | Individual strategy deep-dive |
-| `/rules/strategies/Genetic/manage` | GeneticManageRoute | Genetic algorithm training UI |
+| `/rules/strategies/Genetic/manage` | TrainingOverRoute | Says that Genetic is not trained any more |
+| `/login`, `/register`, `/setup`, `/settings`, `/admin` | OldLoginRoute | Say that shared accounts replaced them |
+| `/leaderboard` | YourGamesRoute | Says where the list went, links to the history in Accounts, and lists the caller's own games |
+| `/leaderboard/:gameId` | GameDetailRoute | Score sheet of a finished game |
 | `/simulator` | SimulatorRoute | Bots against bots, many games at once |
 | `/play` | PlayMenuRoute | Choice between local, online and real cards |
 | `/play/local` | PlayRoute | Local multiplayer + vs bots |

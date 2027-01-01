@@ -4,6 +4,7 @@
 //   OLD_PAGE=path/to/that/version/frontend/dist pnpm test:e2e old-page
 import type { Page } from '@playwright/test';
 import { expect, openHost, startServer, test } from './fixtures';
+import { saves } from './samples';
 import { keepSeat } from './table';
 
 // The older page keeps its own names for things, so these stay as they are when `table.ts` changes.
@@ -42,6 +43,37 @@ test('an old page goes on with its game when a new server starts', async ({ page
   await server.start();
   for (const person of people) await expect(connected(person)).toBeVisible({ timeout: 40_000 });
   await play(people, 3);
+  host.close();
+  await server.close();
+});
+
+test('an old page still opens what the new server has turned off', async ({ page }) => {
+  test.skip(!process.env.OLD_PAGE, 'OLD_PAGE is not set');
+  const server = await startServer();
+  const host = await openHost(server, process.env.OLD_PAGE);
+  const shown = (path: string) => page.goto(`${host.site}${path}`).then(() => expect(page.getByRole('heading').first()).toBeVisible());
+  for (const path of ['/', '/login', '/register', '/settings', '/admin', '/rules/strategies/Genetic', '/rules/strategies/Genetic/manage']) {
+    await page.goto(`${host.site}${path}`);
+    await expect(page.locator('header')).toBeVisible();
+    expect(new URL(page.url()).pathname).not.toContain('setup');
+  }
+  await shown('/leaderboard');
+  await expect(page.getByText('No games found')).toBeVisible();
+  const game = server.sample.finished.find(({ kind }) => kind === 'account')!;
+  host.signIn(game.account!, game.names[0]);
+  await page.reload();
+  await expect(page.getByRole('row', { name: new RegExp(game.names[1]) })).toBeVisible();
+
+  // It loads the network before a game with Genetic, and may name an older one.
+  const { save } = saves().at(-1)![1].unfinished;
+  for (const version of ['Bot:Genetic', 'Bot:Genetic:Gen 50']) {
+    const types = save.config.player_types!.map((type) => (type === 'Human' ? type : version));
+    await page.evaluate((text) => localStorage.setItem('skyjo-play-save', text), JSON.stringify({ ...save, config: { ...save.config, player_types: types } }));
+    await page.goto(`${host.site}/play/local`);
+    await page.getByRole('button', { name: 'Continue your game' }).click();
+    await expect(offers(page).first()).toBeVisible();
+    await play([page], 4);
+  }
   host.close();
   await server.close();
 });

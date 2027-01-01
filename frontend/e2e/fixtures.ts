@@ -84,6 +84,7 @@ export async function openHost(server: Server, build?: string) {
   const host = await startHost(server.api, accounts, build ? { build } : {});
   return Object.assign(host, {
     signIn: (id: string, name: string) => Object.assign(accounts, { account: { id, name, kind: 'full', flag: null } }),
+    signOut: () => Object.assign(accounts, { account: null }),
   });
 }
 

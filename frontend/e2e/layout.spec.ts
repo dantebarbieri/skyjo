@@ -185,11 +185,17 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
     await button(page, 'Let them play').click();
     await expect(page.getByText('100 of 100 games played')).toBeVisible();
   },
-  leaderboard: open('leaderboard', ({ page }) => expect(page.getByRole('button', { name: 'View' }).first()).toBeVisible()),
-  'score-sheet': async ({ page }) => {
-    await page.goto('leaderboard');
-    await page.getByRole('button', { name: 'View' }).last().click();
-    await expect(page.getByRole('row', { name: /^Total/ })).toBeVisible();
+  leaderboard: open('leaderboard', heading('Your games')),
+  'own-games': async (scene) => {
+    scene.host.signIn(played(scene).account!, played(scene).names[0]);
+    await scene.page.goto('leaderboard');
+    await expect(scene.page.getByRole('link', { name: /points/ }).first()).toBeVisible();
+  },
+  'score-sheet': async (scene) => {
+    scene.host.signIn(played(scene).account!, played(scene).names[0]);
+    await scene.page.goto('leaderboard');
+    await scene.page.getByRole('link', { name: /points/ }).first().click();
+    await expect(scene.page.getByRole('row', { name: /^Total/ })).toBeVisible();
   },
   replay: async (scene) => {
     scene.host.signIn(played(scene).account!, played(scene).names[0]);
@@ -204,8 +210,8 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
     await page.goto(`shared/${'0'.repeat(40)}`);
     await expect(page.getByRole('heading', { name: /does not work/ })).toBeVisible();
   },
-  login: open('login', heading('Sign In')),
-  register: open('register', ({ page }) => expect(page.getByRole('link', { name: 'Sign in instead' })).toBeVisible()),
+  login: open('login', heading('One account for all games')),
+  'training-over': open('rules/strategies/Genetic/manage', heading('Genetic has finished learning')),
 };
 
 for (const [device, sizes] of Object.entries(DEVICES)) {

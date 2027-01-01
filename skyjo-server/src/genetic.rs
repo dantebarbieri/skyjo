@@ -261,7 +261,7 @@ impl GeneticTrainingState {
             lineage_hash: compute_lineage_hash(&best_genome),
             best_genome,
             // As the model recorded it. JSON has no infinity.
-            best_fitness: -76.4625,
+            best_fitness: -80.8625,
             generation: genetic_nn::NETWORK_GENERATION,
             total_games_trained: genetic_nn::NETWORK_GAMES_TRAINED,
             is_training: false,

@@ -166,7 +166,11 @@ jobs:
       - run: cd old/frontend && pnpm exec playwright install --with-deps chromium
       - run: cd frontend && pnpm exec playwright install chromium
       - name: The old version's own browser check, with the new server
-        run: cd old/frontend && pnpm check:browser --server "$GITHUB_WORKSPACE/target/debug/skyjo-server"
+        # That version's check also signs in the old way, which this server has off unless asked.
+        run: |
+          printf '#!/bin/sh\nSKYJO_LEGACY_LOGIN=1 exec "%s/target/debug/skyjo-server" "$@"\n' "$GITHUB_WORKSPACE" > old-login-on
+          chmod +x old-login-on
+          cd old/frontend && pnpm check:browser --server "$GITHUB_WORKSPACE/old-login-on"
       - name: An open page while the new server starts
         if: success() || failure()
         run: cd frontend && OLD_PAGE="$GITHUB_WORKSPACE/old/frontend/dist" pnpm test:e2e old-page --project=chromium

@@ -8,7 +8,6 @@ export function SeatName({
   bot,
   live = false,
   oneLine = false,
-  generation,
   className,
 }: {
   name: string;
@@ -17,8 +16,6 @@ export function SeatName({
   live?: boolean;
   /** Cuts a long name short, where a second line would push cards off the screen. */
   oneLine?: boolean;
-  /** Generation of the server's Genetic model, where it is known. */
-  generation?: number;
   className?: string;
 }) {
   if (!bot) {
@@ -37,7 +34,6 @@ export function SeatName({
       <BotBadge
         name={seat.name}
         strategy={bot.strategy}
-        generation={generation}
         standInNote={
           standIn
             ? live

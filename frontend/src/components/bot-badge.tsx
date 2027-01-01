@@ -15,13 +15,10 @@ let closeOpenBubble: (() => void) | null = null;
 export function BotBadge({
   name,
   strategy,
-  generation,
   standInNote,
 }: {
   name: string;
   strategy?: string | null;
-  /** Generation of the server's Genetic model, where it is known. */
-  generation?: number;
   /** Who the bot is playing for, when it took over someone's seat. */
   standInNote?: string;
 }) {
@@ -83,7 +80,7 @@ export function BotBadge({
     };
   }, [open, close]);
 
-  const label = strategy ? botTypeLabel(strategy, generation) : null;
+  const label = strategy ? botTypeLabel(strategy) : null;
   const description = strategy ? botDescription(strategy) : null;
 
   return (

@@ -31,12 +31,12 @@ pub const GENOME_SIZE: usize = INPUT_SIZE * HIDDEN1_SIZE + HIDDEN1_SIZE +     //
 pub const HIDDEN_SIZE: usize = HIDDEN1_SIZE;
 
 /// The one network that every Genetic bot plays with, online, on one device and in the simulator:
-/// generation 3706 of the population once trained on the live server. Little-endian f32 weights in
+/// generation 3000 of the population once trained on the live server. Little-endian f32 weights in
 /// genome order. Where it comes from and how it was chosen: `calibration/genetic.md`.
 /// Another network is another bot: raise its version in `bots.json` and calibrate it again.
 static NETWORK: &[u8; GENOME_SIZE * 4] = include_bytes!("genetic_network.f32");
-pub const NETWORK_GENERATION: usize = 3706;
-pub const NETWORK_GAMES_TRAINED: usize = 86_829_000;
+pub const NETWORK_GENERATION: usize = 3000;
+pub const NETWORK_GAMES_TRAINED: usize = 69_885_000;
 
 /// The weights of the fixed network.
 pub fn network() -> Vec<f32> {

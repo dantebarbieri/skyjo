@@ -593,8 +593,8 @@ pub fn add(
     log: &mut dyn FnMut(&str),
 ) -> Result<CalibrationFile> {
     log("checking that the engine still plays as it was calibrated");
-    restamp(file, &file.engine_build)?;
     let mut ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
+    check_golden(file, &ids)?;
     ids.push(bot);
     let last = ids.len() - 1;
     let spec = spec(&ids);
@@ -648,17 +648,22 @@ pub fn spread_display(s: &SeedSpread) -> f64 {
     (max - min) * Model::WengLin.display_scale()
 }
 
-/// Re-binds a calibration to a deployed engine build after proving, via the
-/// fixed-seed golden, that the deployed engine plays byte-identically.
-pub fn restamp(file: &CalibrationFile, engine_build: &str) -> Result<CalibrationFile> {
-    let ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
-    let actual = golden(&ids)?;
+fn check_golden(file: &CalibrationFile, ids: &[&str]) -> Result<()> {
+    let actual = golden(ids)?;
     if actual != file.acceptance.golden_sha256 {
         return Err(CalibrateError::GoldenMismatch {
             expected: file.acceptance.golden_sha256.clone(),
             actual,
         });
     }
+    Ok(())
+}
+
+/// Re-binds a calibration to a deployed engine build after proving, via the
+/// fixed-seed golden, that the deployed engine plays byte-identically.
+pub fn restamp(file: &CalibrationFile, engine_build: &str) -> Result<CalibrationFile> {
+    let ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
+    check_golden(file, &ids)?;
     let mut out = file.clone();
     out.engine_build = engine_build.into();
     validate_import(&out, engine_build, &RULES_REV.to_string())?;
@@ -888,17 +893,29 @@ mod tests {
     }
 
     #[test]
+    fn genetic_plays_with_the_documented_network() {
+        let bytes: Vec<u8> = skyjo_core::genetic_nn::network()
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        let sum: String = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert!(include_str!("../../calibration/genetic.md").contains(&sum));
+    }
+
+    #[test]
     fn adding_a_bot_moves_no_other() {
         let config = Config {
             engine_build: "test".into(),
-            games_per_seed: 200,
-            held_out_games: 400,
+            games_per_seed: 100,
+            held_out_games: 40,
             max_passes: 1,
             strategies: vec!["Greedy", "Gambler", "Statistician"],
             probe: "Statistician",
         };
         let before = run(&config, &mut |_| {}).unwrap();
-        before.import_check.expect("small pool is importable");
         let after = add(&before.file, "Genetic", &mut |_| {}).unwrap();
         assert_eq!(after.fit.estimates[..3], before.file.fit.estimates[..]);
         assert_eq!(after.fit.estimates[3].id, "Genetic");

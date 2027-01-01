@@ -55,8 +55,9 @@ describe('base path', () => {
   it('is in every request and address the app builds', () => {
     expect(sources.length).toBeGreaterThan(50);
     expect(sources.flatMap(file => rootAbsolute(read(file)).map(path => `${file}: ${path}`)).sort()).toEqual([
-      // The one link that leaves the game.
+      // The links that leave the game.
       '/src/lib/paths.ts: /',
+      '/src/lib/paths.ts: /accounts/history?game=skyjo',
       // Base64, not a path.
       '/src/contexts/auth-context.tsx: /',
       // The rest go to the router.

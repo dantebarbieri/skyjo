@@ -15,7 +15,6 @@ import {
   CreateGameResponseSchema,
   ApplyActionResponseSchema,
   BotActionResponseSchema,
-  SetGenomeResponseSchema,
 } from '@/schemas';
 import { soleHumanSeat, type LocalSubmission } from '@/lib/local-history';
 import { saveAge } from '@/lib/save-age';
@@ -337,34 +336,6 @@ export function useInteractiveGame(): UseInteractiveGame {
     try {
       setError(null);
       const mod = await ensureWasm();
-
-      // Download genetic model if any player uses a Genetic strategy
-      const geneticType = config.player_types.find(t => t.startsWith('Bot:Genetic'));
-      if (geneticType) {
-        try {
-          // Determine which endpoint to fetch from
-          const savedName = geneticType.startsWith('Bot:Genetic:') ? geneticType.slice(12) : null;
-          const url = savedName
-            ? `${API}/genetic/saved/${encodeURIComponent(savedName)}/model`
-            : `${API}/genetic/model`;
-          const res = await fetch(url);
-          if (!res.ok) throw new Error('Server unavailable');
-          const modelData = await res.json();
-          const setResult = SetGenomeResponseSchema.parse(JSON.parse(
-            mod.set_genetic_genome(JSON.stringify({
-              genome: modelData.best_genome,
-              games_trained: modelData.total_games_trained,
-            }))
-          ));
-          if (!setResult.ok) {
-            setError('This version of Genetic does not work here. Choose another one.');
-            return;
-          }
-        } catch {
-          setError('Genetic needs the internet, and the server cannot be reached. Choose another bot, or try again later.');
-          return;
-        }
-      }
 
       // Destroy previous game if any
       if (gameIdRef.current !== null) {
