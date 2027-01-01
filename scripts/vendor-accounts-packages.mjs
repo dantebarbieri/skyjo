@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = "https://github.com/dantebarbieri/game-accounts";
-const REV = "a6f601e86238917c89074944edaaf3360fbb4553";
+const REV = "830d15a505b93a7406a11bbd04a17b55044a49e0";
 const PACKAGES = ["client", "react"];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");

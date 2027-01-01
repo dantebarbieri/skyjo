@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.5.2.tgz
+  '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.6.0.tgz
   serialize-javascript: '>=7.0.5'
   glob@>=9 <15.0.14: ^15.0.14
   minimatch@>=7 <11.0.25: ^11.0.25
@@ -15,8 +15,8 @@ importers:
   .:
     dependencies:
       '@danteb/accounts-client':
-        specifier: file:vendor/danteb-accounts-client-0.5.2.tgz
-        version: file:vendor/danteb-accounts-client-0.5.2.tgz
+        specifier: file:vendor/danteb-accounts-client-0.6.0.tgz
+        version: file:vendor/danteb-accounts-client-0.6.0.tgz
       '@danteb/accounts-react':
         specifier: file:vendor/danteb-accounts-react-0.2.0.tgz
         version: file:vendor/danteb-accounts-react-0.2.0.tgz(react@19.3.1)
@@ -637,12 +637,12 @@ packages:
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
 
-  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.5.2.tgz':
-    resolution: {integrity: sha512-LG/LRjpWj0KUC1j84bWyHibkrB+uJ9VbOv+6VR94dIr9s/2AAsN/l6Nr1PSjZGD+K+tSgwVTIJ5kJ9bCaX9mzw==, tarball: file:vendor/danteb-accounts-client-0.5.2.tgz}
-    version: 0.5.2
+  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.6.0.tgz':
+    resolution: {integrity: sha512-ADOfNQI5pOLwmi4XrPs6zkA9rjVUaS95NtJaorw6rzPo+ASectx/nV6TYnVaxoKv+qYixdkTFX1bHPTkgGmqIA==, tarball: file:vendor/danteb-accounts-client-0.6.0.tgz}
+    version: 0.6.0
 
   '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.2.0.tgz':
-    resolution: {integrity: sha512-E+CccqGpBTuB9DKiQ6q8ornZFuNlDin5EZlX3A+6ptWvA+bowsSrqXiMhYw9B3RwRqiOYYJhSQu69lqXjbXfHw==, tarball: file:vendor/danteb-accounts-react-0.2.0.tgz}
+    resolution: {integrity: sha512-6oLdHpPjdsFLSdZ7DxDMwEWlQ5lxYO7O/C6ZS3nGV54IRFXCNb7VtDP6Sct47CPlvQgM7v7aKp/OBYEOeRS7pg==, tarball: file:vendor/danteb-accounts-react-0.2.0.tgz}
     version: 0.2.0
     peerDependencies:
       react: '>=18'
@@ -4149,11 +4149,11 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.5.2.tgz': {}
+  '@danteb/accounts-client@file:vendor/danteb-accounts-client-0.6.0.tgz': {}
 
   '@danteb/accounts-react@file:vendor/danteb-accounts-react-0.2.0.tgz(react@19.3.1)':
     dependencies:
-      '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.5.2.tgz
+      '@danteb/accounts-client': file:vendor/danteb-accounts-client-0.6.0.tgz
       react: 19.3.1
 
   '@exodus/bytes@1.16.0': {}

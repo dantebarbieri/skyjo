@@ -1,6 +1,8 @@
 // Scorecard for Skyjo games played in person with physical cards.
 // Manual games have no action log, so they can never be replayed.
 
+import type { RoundRecord } from '@/hooks/use-interactive-game';
+
 export const MANUAL_GAME_VERSION = 1;
 export const END_THRESHOLD = 100;
 export const STORAGE_KEY = 'skyjo-manual-games-v1';
@@ -215,6 +217,24 @@ export function saveGame(game: ManualGame, storage: Storage = localStorage): voi
 
 export function removeGame(id: string, storage: Storage = localStorage): void {
   storage.setItem(STORAGE_KEY, JSON.stringify(loadGames(storage).filter((g) => g.id !== id)));
+}
+
+/** The rounds of a saved sheet as the score sheet of any game shows them. What was not recorded stays out. */
+export function roundRecords(players: ManualPlayer[], rounds: Record<string, unknown>[]): RoundRecord[] {
+  const totals = players.map(() => 0);
+  return rounds.map((round, roundNumber) => {
+    const { scores, raw, wentOut } = round as Partial<ManualRound>;
+    const roundScores = players.map(({ seatId }) => scores?.[seatId] ?? 0);
+    const out = players.findIndex(({ seatId }) => seatId === wentOut);
+    roundScores.forEach((score, i) => { totals[i] += score; });
+    return {
+      roundNumber,
+      roundScores,
+      rawRoundScores: players.map(({ seatId }, i) => raw?.[seatId] ?? roundScores[i]),
+      cumulativeScores: [...totals],
+      goingOutPlayer: out < 0 ? null : out,
+    };
+  });
 }
 
 /** The sheet as Accounts receives it: everything but this device's sync state. */
