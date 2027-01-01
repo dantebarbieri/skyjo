@@ -43,7 +43,7 @@ export function GameBar({ title, status, scores, children }: {
           </SheetTrigger>
           <SheetContent side="right" className="w-80 max-w-[90vw] gap-0 p-0" aria-describedby={undefined}>
             <SheetHeader>
-              <SheetTitle>Menu</SheetTitle>
+              <SheetTitle className="text-3xl">Menu</SheetTitle>
             </SheetHeader>
             <section aria-label="This game" className="grid gap-2 px-4 pb-4">{children}</section>
             <nav aria-label="Main" className="grid gap-1 border-t px-1 py-2">

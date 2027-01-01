@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test, type Host, type Server } from './fixtures';
 import { inspect } from './known';
 import { samples, saves, type Save } from './samples';
-import { button, createRoom, deck, gameOver, joinRoom, move, offers, openSave, roundOver, turnOf } from './table';
+import { button, createRoom, deck, discard, gameOver, joinRoom, move, offers, openSave, roundOver, take } from './table';
 
 // The smallest phone, a usual one, one on its side, a tablet, and a desktop with a mouse.
 const DEVICES = {
@@ -68,7 +68,7 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
     await openSave(page, { config: people(2), actions: flips(2).slice(0, -1) });
     await expect(offers(page).first()).toBeVisible();
     await move(page);
-    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByTestId('last-move')).toContainText(/ starts?: /);
   },
   table: async ({ page }) => {
     await openSave(page, newest.unfinished.save);
@@ -77,7 +77,27 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
   'table-drawn-card': async ({ page }) => {
     await openSave(page, newest.unfinished.save);
     await deck(page).click();
-    await expect(button(page, 'Discard & Flip')).toBeEnabled();
+    await expect(discard(page)).toBeEnabled();
+  },
+  'table-four-players': async ({ page }) => {
+    await openSave(page, { config: people(4), actions: flips(4) });
+    await expect(deck(page)).toBeEnabled();
+  },
+  'table-menu': async ({ page }) => {
+    await openSave(page, newest.unfinished.save);
+    await button(page, 'Menu').click();
+    await expect(button(page, 'End this game')).toBeVisible();
+  },
+  'table-scores': async ({ page }) => {
+    await openSave(page, { ...newest.finished.save, actions: newest.finished.save.actions.slice(0, firstRound + 1) });
+    await button(page, 'Scores').click();
+    await expect(page.getByRole('row', { name: /^Total/ })).toBeVisible();
+  },
+  'table-look-closer': async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openSave(page, { config: people(8), actions: flips(8) });
+    await page.getByRole('button', { name: /Look closer/ }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
   },
   'table-eight-players': async ({ page }) => {
     await openSave(page, { config: people(8), actions: flips(8) });
@@ -107,13 +127,9 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
     await joinRoom(other, await createRoom(page, 'Ann'), 'Bartholomew Longname');
     await button(page, 'Start Game').click();
     await expect(async () => {
-      for (const person of [page, other]) if (!(await deck(person).isVisible())) await move(person);
-      await expect(deck(page)).toBeVisible({ timeout: 200 });
-    }).toPass();
-    // Until it is the turn of the one who looks.
-    await expect(async () => {
-      if (!(await turnOf(page, 'Ann').isVisible())) await move(other);
-      await expect(turnOf(page, 'Ann')).toBeVisible({ timeout: 200 });
+      // Until it is the turn of the one who looks.
+      for (const person of [page, other]) if (!(await take(page).isVisible())) await move(person);
+      await expect(take(page)).toBeVisible({ timeout: 200 });
     }).toPass();
     await expect(deck(page)).toBeEnabled();
   },

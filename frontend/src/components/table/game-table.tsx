@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronRight, Eye, Flag, Play } from 'lucide-react';
 import { SeatName } from '@/components/seat-name';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -6,7 +6,7 @@ import { botDescription, botTypeLabel } from '@/lib/bot-names';
 import { cn } from '@/lib/utils';
 import type { PlayerAction, VisibleSlot } from '@/types';
 import { TableCard } from './card';
-import { layoutTable, type TableLayout } from './layout';
+import { layoutTable, miniGap, PILES, type TableLayout } from './layout';
 import { useMotion } from './motion';
 import { readMove, showing, type Move, type TableView } from './view';
 import { possessive, tellBoard, tellGoingOut, tellMove, tellNews, tellStarter, tellTurn } from './words';
@@ -36,31 +36,36 @@ interface GameTableProps {
 }
 
 /** The size of the window that is left for the table, and the page's text size. */
-function useSpace(table: React.RefObject<HTMLDivElement | null>, below: React.RefObject<HTMLDivElement | null>, whole: boolean) {
-  const [space, setSpace] = useState({ width: 390, height: 700, rem: 16 });
+function useSpace(
+  table: RefObject<HTMLDivElement | null>,
+  below: RefObject<HTMLDivElement | null>,
+  /** As high as the window. `innerHeight` also counts what a phone zoomed out to show. */
+  ruler: RefObject<HTMLDivElement | null>,
+  messages: RefObject<HTMLDivElement | null>,
+  whole: boolean,
+) {
+  const [space, setSpace] = useState({ width: 390, height: 700, rem: 16, said: 0 });
   useLayoutEffect(() => {
     const el = table.current;
     if (!el) return;
+    // A page with more on it scrolls, and then the table has the whole window.
+    const bar = whole ? (el.previousElementSibling as HTMLElement | null) : null;
     const measure = () => {
-      // A page with more on it scrolls, and then the table has the whole window.
-      const top = whole ? el.getBoundingClientRect().top + window.scrollY : 0;
+      const top = bar?.offsetHeight ?? 0;
       const safe = parseFloat(getComputedStyle(el).paddingBottom) || 0;
       const next = {
         width: el.clientWidth,
-        height: Math.floor(window.innerHeight - top - safe - (below.current?.offsetHeight ?? 0)),
+        height: Math.floor((ruler.current?.offsetHeight || window.innerHeight) - top - safe - (below.current?.offsetHeight ?? 0)),
         rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+        said: messages.current?.offsetHeight ?? 0,
       };
-      setSpace((now) => (now.width === next.width && now.height === next.height && now.rem === next.rem ? now : next));
+      setSpace((now) => (now.width === next.width && now.height === next.height && now.rem === next.rem && now.said === next.said ? now : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [table, below, whole]);
+    for (const part of [el, bar, below.current, ruler.current, messages.current]) if (part) observer.observe(part);
+    return () => observer.disconnect();
+  }, [table, below, ruler, messages, whole]);
   return space;
 }
 
@@ -90,7 +95,9 @@ function useNews(view: TableView, action: PlayerAction | null | undefined, you: 
 export function GameTable({ view, near, you, action, onAction, live, aside, instead, notice, caption, children }: GameTableProps) {
   const table = useRef<HTMLDivElement>(null);
   const below = useRef<HTMLDivElement>(null);
-  const space = useSpace(table, below, caption === undefined);
+  const ruler = useRef<HTMLDivElement>(null);
+  const said = useRef<HTMLDivElement>(null);
+  const space = useSpace(table, below, ruler, said, caption === undefined);
   const layout = layoutTable({ ...space, players: view.names.length, rows: view.rows, cols: view.cols });
   const { told, move, log } = useNews(view, action, you);
   // A drawn card the player chose to discard. The game only hears about it with the card they turn over.
@@ -103,7 +110,7 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
   useMotion(table, view, move, you !== null && move?.player === near);
 
   const mayAct = !!onAction && view.active === near && !view.clearing && !instead;
-  const { title, text } = tellTurn(view, you, mayAct, flipping);
+  const { title, whose, turn: turnWord, text } = tellTurn(view, you, mayAct, flipping);
   const turn = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (caption === undefined && (!document.activeElement || document.activeElement === document.body)) turn.current?.focus({ preventScroll: true });
@@ -114,14 +121,16 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
   const line = notice ?? tellStarter(view, you) ?? warning ?? caption ?? told.join(' ');
 
   const messages = instead ?? (
-    <div className={cn('grid content-center justify-items-center px-2 text-center', layout.side ? 'min-h-[7rem]' : 'min-h-[5.5rem]')}>
+    <div className={cn('grid content-center justify-items-center px-2 text-center', layout.side ? 'min-h-28' : layout.tight ? 'min-h-20' : 'min-h-22')}>
       <h2
         ref={turn}
         tabIndex={-1}
-        className={cn('flex flex-wrap items-center justify-center gap-x-2 text-[1.6rem] outline-none', view.lastTurns && 'text-last')}
+        className={cn('flex max-w-full items-center justify-center gap-x-2 outline-none', layout.tight ? 'text-[1.35rem]' : 'text-[1.6rem]', view.lastTurns && 'text-last')}
       >
-        {view.lastTurns && <Flag className="size-5" aria-hidden />}
-        {caption === undefined || view.step ? title : 'The round is over'}
+        {view.lastTurns && <Flag className="size-5 shrink-0" aria-hidden />}
+        {caption === undefined || view.step
+          ? <span className="flex min-w-0 gap-[0.25em] whitespace-nowrap"><span className="truncate" title={whose}>{whose}</span> {turnWord}</span>
+          : 'The round is over'}
         {aside}
       </h2>
       {caption === undefined && <p className="leading-tight font-semibold">{text}</p>}
@@ -155,7 +164,7 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
       <div className={cn('flex flex-1 gap-x-2', layout.side ? 'items-center justify-evenly py-1' : 'flex-col items-center justify-evenly pt-2 pb-1')}>
         <div className={cn('grid min-w-0', layout.side ? 'flex-1 gap-1 pl-2.5' : 'w-full max-w-[90rem] gap-1 px-2.5')}>
           {seats}
-          {messages}
+          <div ref={said}>{messages}</div>
         </div>
         <NearSide
           view={view}
@@ -164,12 +173,14 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
           live={live}
           own={layout.own}
           pile={layout.pile}
+          tight={layout.tight}
           flipping={flipping}
           onFlipping={setFlipping}
           onAction={mayAct ? onAction : undefined}
         />
       </div>
       <div ref={below}>{children}</div>
+      <div ref={ruler} aria-hidden className="invisible fixed top-0 left-0 h-dvh w-0" />
       <div role="log" aria-label="What happened" className="sr-only">
         {log.map((entry) => <p key={entry.id}>{entry.text}</p>)}
       </div>
@@ -180,7 +191,7 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
 }
 
 /** The cards of whoever plays at this side of the table, with the piles on the right, under the thumb. */
-export function NearSide({ view, near, you, live, own, pile, flipping, onFlipping, onAction }: {
+export function NearSide({ view, near, you, live, own, pile, tight, flipping, onFlipping, onAction }: {
   view: TableView;
   near: number;
   you: number | null;
@@ -188,6 +199,7 @@ export function NearSide({ view, near, you, live, own, pile, flipping, onFlippin
   /** Widths of a card. */
   own: number;
   pile: number;
+  tight?: boolean;
   flipping: boolean;
   onFlipping: (flipping: boolean) => void;
   /** Given when they may act now. */
@@ -245,15 +257,17 @@ export function NearSide({ view, near, you, live, own, pile, flipping, onFlippin
       onFocus={() => { here.current = true; }}
       onBlur={(event) => { if (event.relatedTarget) here.current = false; }}
     >
-      <div className="flex min-h-8 flex-wrap items-center gap-x-2" style={{ maxWidth: own * (view.cols + 0.95) + 40 }}>
+      <div className={cn('flex items-center gap-x-2', tight ? 'min-h-6' : 'min-h-8')} style={{ maxWidth: own * (view.cols + 0.95) + 40 }}>
         <ChevronRight className="-mr-1 size-4 shrink-0" strokeWidth={3} aria-hidden />
         <h3 className="min-w-0 font-semibold">
-          {you === near ? 'You' : <SeatName name={view.names[near]} bot={view.bots[near]} live={live} />}
+          {you === near ? 'You' : view.bots[near]
+            ? <SeatName name={view.names[near]} bot={view.bots[near]} live={live} />
+            : <span className="block truncate" title={view.names[near]}>{view.names[near]}</span>}
         </h3>
         <Score view={view} player={near} />
         <Tags view={view} player={near} />
       </div>
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-4">
         <div
           role="group"
           aria-label={`${view.cols} columns of ${view.rows} cards. Arrow keys move between them.`}
@@ -289,19 +303,19 @@ const isClearing = (view: TableView, player: number, at: number) =>
 
 function Score({ view, player }: { view: TableView; player: number }) {
   return (
-    <span className="text-sm whitespace-nowrap tabular-nums">
+    <span className="shrink-0 text-sm whitespace-nowrap tabular-nums">
       Shows <b>{showing(view.boards[player])}</b>{view.totals.some(Boolean) && <> · Total <b>{view.totals[player]}</b></>}
     </span>
   );
 }
 
 /** "Starts" stays for the whole round, as the one who went out does. */
-function Tags({ view, player }: { view: TableView; player: number }) {
+function Tags({ view, player, plain }: { view: TableView; player: number; plain?: boolean }) {
   return (
     <>
       {view.out === player && <span className="rounded-sm bg-last px-1.5 text-xs leading-4 font-bold whitespace-nowrap text-card">Out</span>}
       {view.starter === player && view.out !== player && (
-        <span className="rounded-sm border border-current px-1 text-xs leading-3.5 font-bold whitespace-nowrap">Starts</span>
+        <span className={cn('text-xs font-bold whitespace-nowrap', plain ? 'leading-4' : 'rounded-sm border border-current px-1 leading-3.5')}>{plain && '· '}Starts</span>
       )}
     </>
   );
@@ -310,7 +324,7 @@ function Tags({ view, player }: { view: TableView; player: number }) {
 /** The cards of someone else, all at once. */
 export function MiniBoard({ view, player, width }: { view: TableView; player: number; width: number }) {
   return (
-    <span className="grid" style={{ gridTemplateColumns: `repeat(${view.cols}, auto)`, gap: width < 26 ? 1 : width < 44 ? 3 : 5 }}>
+    <span className="grid" style={{ gridTemplateColumns: `repeat(${view.cols}, auto)`, gap: miniGap(width) }}>
       {inRows(view).map((at) => (
         <TableCard
           key={at}
@@ -346,7 +360,7 @@ function Seat({ view, player, layout, live, onLook }: {
         {arrow}
         <div className="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1.5 text-sm">
           {sign}
-          <h3 className="min-w-0 text-base font-semibold"><SeatName name={name} bot={view.bots[player]} live={live} /></h3>
+          <span className="min-w-0 text-base font-semibold"><SeatName name={name} bot={view.bots[player]} live={live} /></span>
           <Tags view={view} player={player} />
         </div>
         <MiniBoard view={view} player={player} width={layout.mini} />
@@ -360,7 +374,6 @@ function Seat({ view, player, layout, live, onLook }: {
       <button
         type="button"
         onClick={onLook}
-        aria-label={`${name}${view.bots[player] ? ', bot' : ''}, shows ${showing(view.boards[player])}${active ? ', playing now' : ''}${view.out === player ? ', went out' : view.starter === player ? ', starts' : ''}. Look closer.`}
         className={cn(frame, 'cursor-pointer')}
       >
         {arrow}
@@ -370,10 +383,14 @@ function Seat({ view, player, layout, live, onLook }: {
           {view.bots[player] && <span className="shrink-0 text-xs leading-4 text-muted-foreground">Bot</span>}
         </span>
         <MiniBoard view={view} player={player} width={layout.mini} />
-        <span className="flex min-h-4 items-center gap-1.5 text-xs leading-4">
-          <span className="flex items-center gap-0.5 font-bold tabular-nums"><Eye className="size-3" aria-hidden />{showing(view.boards[player])}</span>
-          <Tags view={view} player={player} />
+        <span className="flex min-h-4 items-center gap-1 text-xs leading-4 whitespace-nowrap">
+          <span className="flex items-center gap-0.5 font-bold tabular-nums">
+            {view.out !== player && view.starter !== player && <Eye className="size-3" aria-hidden />}
+            <span className="sr-only">, shows </span>{showing(view.boards[player])}
+          </span>
+          <Tags view={view} player={player} plain />
         </span>
+        <span className="sr-only">{active && ', playing now'}. Look closer.</span>
       </button>
     </li>
   );
@@ -396,15 +413,15 @@ function OwnCard({ slot, at, name, width, position, usable, clearing, ...rest }:
     <button
       type="button"
       data-card={position}
-      aria-label={`${slot === 'Hidden' ? 'Face down' : slot.Revealed}, ${name}`}
       aria-disabled={!usable}
       className={cn(
-        'rounded-[12%] outline-offset-3 transition-transform',
+        'relative rounded-[12%] outline-offset-3 transition-transform',
         usable && 'cursor-pointer ring-3 ring-turn hover:-translate-y-0.5',
         clearing && 'ring-4 ring-good',
       )}
       {...rest}
     >
+      <span className="sr-only">{slot === 'Hidden' ? 'Face down' : slot.Revealed}, {name}</span>
       <TableCard slot={slot} width={width} at={at} />
     </button>
   );
@@ -434,15 +451,15 @@ function Piles({ view, width, mayAct, flipping, canFlip, onFlipping, onAction }:
   const toDiscard = drawing && discard.top !== null
     ? { verb: 'Take', name: `Take the ${discard.top} from the discard pile`, run: () => onAction?.({ type: 'DrawFromDiscard', pile_index: 0 }) }
     : mayAct && drawn && flipping
-      ? { verb: 'Take back', name: `Take back the ${held}`, run: () => onFlipping(false) }
+      ? { verb: 'Undo', name: `Undo: keep the ${held} after all`, run: () => onFlipping(false) }
       : mayAct && drawn && canFlip
         ? { verb: 'Discard', name: `Discard the ${held} and turn over a card instead`, run: () => onFlipping(true) }
         : mayAct && taken
-          ? { verb: 'Put back', name: `Put back the ${held}`, run: () => onAction?.({ type: 'UndoDrawFromDiscard' }) }
+          ? { verb: 'Undo', name: `Undo: put back the ${held}`, run: () => onAction?.({ type: 'UndoDrawFromDiscard' }) }
           : null;
   const lifted = 'rounded-[12%] ring-4 ring-good';
   return (
-    <div className="grid gap-2" style={{ width: Math.max(width, 64) }}>
+    <div className="grid gap-2" style={{ width: `max(${width}px, ${PILES / 16}rem)` }}>
       <Pile data-deck label={drawn && !flipping ? 'In hand' : 'Deck'} name={drawn && !flipping ? `In hand: ${held ?? 'a card nobody else sees'}` : `Deck, ${deck} cards`} use={toDeck}>
         <span className={cn('relative block', drawn && !flipping && lifted)}>
           <TableCard slot={drawn && !flipping ? inHand : deck ? 'Hidden' : 'Cleared'} width={width} at="deck" />
@@ -473,14 +490,14 @@ function Pile({ label, name, use, children, ...rest }: {
   return (
     <button
       type="button"
-      aria-label={use?.name ?? name}
       aria-disabled={!use}
       onClick={use?.run}
-      className={cn('grid justify-items-center gap-1 rounded-lg outline-offset-3', use && 'cursor-pointer')}
+      className={cn('relative grid justify-items-center gap-1 rounded-lg outline-offset-3', use && 'cursor-pointer')}
       {...rest}
     >
+      <span className="sr-only">{use?.name ?? name}</span>
       {children}
-      {use ? <span className={PILL}>{use.verb}</span> : <span className="text-sm leading-6">{label}</span>}
+      <span aria-hidden className={use ? PILL : 'text-sm leading-6'}>{use?.verb ?? label}</span>
     </button>
   );
 }

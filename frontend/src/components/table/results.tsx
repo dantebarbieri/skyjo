@@ -44,7 +44,7 @@ export function Results({ state, view, you, live, history, ready, children }: {
   const person = (player: number) => (player === you ? 'You' : names[player]);
 
   return (
-    <div className="gutter mx-auto grid w-full max-w-3xl flex-1 content-start gap-4 pt-4">
+    <div className="gutter mx-auto grid w-full min-w-0 grid-cols-[minmax(0,1fr)] max-w-3xl flex-1 content-start gap-4 pt-4">
       <div className="grid gap-2">
         <h2 ref={title} tabIndex={-1} className="text-4xl outline-none">{over ? 'Game over' : `Round ${view.round} is over`}</h2>
         {over && (
@@ -67,9 +67,9 @@ export function Results({ state, view, you, live, history, ready, children }: {
         <caption className="sr-only">{over ? 'Final scores' : `Scores after round ${view.round}`}</caption>
         <thead>
           <tr className="border-b text-sm">
-            {over && <th scope="col" className="p-2 text-left">Place</th>}
+            {over && <th scope="col" className="p-2 text-left"><span className="max-[24rem]:sr-only">Place</span></th>}
             <th scope="col" className="p-2 text-left">Player</th>
-            <th scope="col" className="p-2 text-right">This round</th>
+            {!over && <th scope="col" className="p-2 text-right">This round</th>}
             <th scope="col" className="p-2 text-right">Total</th>
           </tr>
         </thead>
@@ -83,10 +83,10 @@ export function Results({ state, view, you, live, history, ready, children }: {
                 {winners.includes(player) && <Trophy className="ml-1 inline size-4" role="img" aria-label="Winner" />}
                 {ready?.[player] && <span className="ml-1.5 inline-flex items-center gap-0.5 text-sm text-good"><Check className="size-4" aria-hidden /> Ready</span>}
               </td>
-              <td className={cn('p-2 text-right', scores[player] !== raw[player] && 'font-semibold text-destructive')}>
+              {!over && <td className={cn('p-2 text-right', scores[player] !== raw[player] && 'font-semibold text-destructive')}>
                 {scores[player] !== raw[player] && <span className="text-sm whitespace-nowrap">{raw[player]} doubled: </span>}
                 {scores[player]}
-              </td>
+              </td>}
               <td className="p-2 text-right text-lg font-bold">{totals[player]}</td>
             </tr>
           ))}

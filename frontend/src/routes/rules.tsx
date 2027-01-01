@@ -304,8 +304,8 @@ function TurnDemo() {
   const text = done ?? (view.step === 'draw'
     ? `Draw from the deck, or take the ${view.discard.top}.`
     : view.step === 'place-taken'
-      ? `Tap the card to replace with the ${view.held}. Or put it back.`
-      : flipping ? 'Tap a face-down card to turn it over.' : `Tap the card to replace with the ${view.held}. Or discard the ${view.held}.`);
+      ? `Tap a card to replace with the ${view.held}, or undo to put it back.`
+      : flipping ? 'Tap a face-down card to turn it over.' : `Tap a card to replace, or discard the ${view.held}.`);
   return (
     <div className="space-y-3 rounded-lg border bg-table px-1 py-3 sm:p-4">
       <p role="status" className="px-2 text-center font-semibold">{text}</p>
@@ -339,7 +339,7 @@ function TurnFlowSection() {
               </li>
               <li>
                 <strong>Take the top card of the discard pile</strong>. It has to replace one of your
-                cards. Everyone saw it already, so you can still <strong>put it back</strong>. A card
+                cards. Everyone saw it already, so <strong>Undo</strong> can still put it back. A card
                 from the deck cannot go back, because that would be a free peek.
               </li>
             </ol>

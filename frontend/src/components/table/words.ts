@@ -23,8 +23,8 @@ export function tellMove(view: TableView, move: Move, you: number | null): strin
       return `${name} ${move.discarded == null ? 'discarded the card' : `discarded ${a(move.discarded)}`} and turned over ${a(move.card)}.`;
     default: {
       const got = move.kind === 'place' ? `took the ${move.card}` : `drew ${a(move.card)}`;
-      const old = move.wasHidden ? `a face-down card${move.old === null ? '' : ` (${move.old})`}` : move.old === null ? 'another card' : a(move.old);
-      return `${name} ${got} and put it in place of ${old}.`;
+      const old = move.old === null ? (move.wasHidden ? 'a face-down card' : 'a card') : move.wasHidden ? `a face-down ${move.old}` : a(move.old);
+      return `${name} ${got} and replaced ${old}.`;
     }
   }
 }
@@ -51,26 +51,28 @@ export function tellNews(before: TableView, view: TableView, you: number | null)
 }
 
 /** Whose turn it is, and what can be done now. `mayAct`: the one at the device plays this turn. */
-export function tellTurn(view: TableView, you: number | null, mayAct: boolean, flipping: boolean): { title: string; text: string } {
-  const title = `${view.active === you ? 'Your' : possessive(view.names[view.active])} ${view.lastTurns ? 'last turn' : 'turn'}`;
-  if (view.clearing) return { title, text: 'Three of a kind in a column: the column is cleared.' };
+export function tellTurn(view: TableView, you: number | null, mayAct: boolean, flipping: boolean): { title: string; whose: string; turn: string; text: string } {
+  const whose = view.active === you ? 'Your' : possessive(view.names[view.active]);
+  const turn = view.lastTurns ? 'last turn' : 'turn';
+  const title = { title: `${whose} ${turn}`, whose, turn };
+  if (view.clearing) return { ...title, text: 'Three of a kind in a column: the column is cleared.' };
   if (!mayAct) {
     const name = view.names[view.active];
-    return { title, text: view.bots[view.active] ? `${name} is thinking…` : `Waiting for ${name}…` };
+    return { ...title, text: view.bots[view.active] ? `${name} is thinking…` : `Waiting for ${name}…` };
   }
   switch (view.step) {
     case 'first-cards':
-      return { title, text: view.left > 1 ? `Tap ${view.left} cards to turn them over.` : 'Tap 1 more card to turn it over.' };
+      return { ...title, text: view.left > 1 ? `Tap ${view.left} cards to turn them over.` : 'Tap 1 more card to turn it over.' };
     case 'draw':
-      return { title, text: view.discard.top === null ? 'Draw from the deck.' : `Draw from the deck, or take the ${view.discard.top}.` };
+      return { ...title, text: view.discard.top === null ? 'Draw from the deck.' : `Draw from the deck, or take the ${view.discard.top}.` };
     case 'place-drawn':
       return flipping
-        ? { title, text: 'Tap a face-down card to turn it over.' }
-        : { title, text: `Tap the card to replace with the ${view.held}. Or discard the ${view.held}.` };
+        ? { ...title, text: 'Tap a face-down card to turn it over.' }
+        : { ...title, text: `Tap a card to replace, or discard the ${view.held}.` };
     case 'place-taken':
-      return { title, text: `Tap the card to replace with the ${view.held}.` };
+      return { ...title, text: `Tap a card to replace with the ${view.held}.` };
     default:
-      return { title, text: '' };
+      return { ...title, text: '' };
   }
 }
 
@@ -87,12 +89,12 @@ export function tellStarter(view: TableView, you: number | null): string | null 
 export function tellGoingOut(view: TableView, near: number, you: number | null): string | null {
   const mine = near === you;
   if (view.out === near) {
-    return `${mine ? 'You' : view.names[near]} went out. Without the lowest score this round, ${mine ? 'your' : 'the'} points count double.`;
+    return `${mine ? 'You' : view.names[near]} went out. Without the lowest score, ${mine ? 'your' : 'the'} points double.`;
   }
   const last = view.boards[near].filter((slot) => slot === 'Hidden').length === 1;
   if (!last || view.out !== null || view.active !== near) return null;
   if (view.step !== 'place-drawn' && view.step !== 'place-taken') return null;
-  return 'Opening the last card ends the round. Without the lowest score, the points count double.';
+  return `${mine ? 'Your' : 'The'} last card ends the round. Without the lowest score, ${mine ? 'your' : 'the'} points double.`;
 }
 
 const slotWord = (slot: VisibleSlot) => (slot === 'Hidden' ? 'face down' : slot === 'Cleared' ? 'cleared' : String(slot.Revealed));
@@ -110,7 +112,7 @@ export function tellPenalty(names: string[], out: number | null, raw: number[], 
   const lowest = Math.min(...others);
   const holders = raw.flatMap((score, i) => (i !== out && score === lowest ? [i === you ? 'you' : names[i]] : []));
   if (scores[out] !== raw[out]) {
-    return `${name} went out with ${raw[out]}, but ${new Intl.ListFormat('en').format(holders)} had ${lowest}${lowest === raw[out] ? ' too' : ''}. That is not the lowest score alone, so it counts double: ${scores[out]}.`;
+    return `${name} went out with ${raw[out]}, but ${new Intl.ListFormat('en').format(holders)} had ${lowest === raw[out] ? 'as few' : `only ${lowest}`}. Going out pays only with the lowest score of all, so the ${raw[out]} counts double: ${scores[out]}.`;
   }
   if (raw[out] < lowest) return `${name} went out with the lowest score, so nothing counts double.`;
   return `${name} went out without the lowest score, but only points above 0 count double.`;

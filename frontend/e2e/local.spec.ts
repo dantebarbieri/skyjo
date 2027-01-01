@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { saves } from './samples';
-import { actionsSaved, button, deck, gameOver, move, offers, openSave, playUntil, startAgainstTheComputer, turnOf } from './table';
+import { actionsSaved, button, deck, discard, gameOver, move, offers, openSave, playUntil, roundOver, startAgainstTheComputer, take, turnOf } from './table';
 
 test('a game against the computer, closed and taken up again', async ({ page }) => {
   await startAgainstTheComputer(page);
@@ -12,57 +12,78 @@ test('a game against the computer, closed and taken up again', async ({ page }) 
   await playUntil(page, async () => (await actionsSaved(page)) >= before + 4);
 });
 
-test('a game played with the keyboard alone', async ({ page, browserName }) => {
+test('a whole game played with the keyboard alone', async ({ page, browserName }) => {
+  test.slow();
+  await page.goto('play/local');
+  await page.evaluate(() => localStorage.setItem('skyjo-bot-speed', 'instant'));
   await startAgainstTheComputer(page);
   await expect(offers(page).first()).toBeVisible();
-  const start = button(page, 'Start Playing');
-  for (let i = 0; i < 60 && (await actionsSaved(page)) < 9; i++) {
-    const before = await actionsSaved(page);
-    if (await start.isVisible()) {
-      await page.keyboard.press('Enter');
-      await expect(start).toBeHidden();
-      continue;
+  const focused = () => page.evaluate(() => document.activeElement?.textContent ?? '');
+  const press = (key: string) => page.keyboard.press(key);
+  // From wherever the page put the focus to a card. Safari's Tab key passes over buttons unless someone turns that on.
+  expect(await focused()).toMatch(/turn$/);
+  if (browserName === 'webkit') await offers(page).first().focus();
+  else await press('Tab');
+  await expect.poll(focused).toMatch(/^Face down/);
+  let moves = 0;
+  const begun = Date.now();
+  await expect(async () => {
+    while (!(await gameOver(page).isVisible())) {
+      if (await roundOver(page).isVisible()) {
+        // The heading has the focus, and the way on is found by its name.
+        const next = button(page, 'Next round');
+        if (browserName === 'webkit') await next.focus();
+        else for (let i = 0; i < 30 && (await focused()) !== 'Next round'; i++) await press('Tab');
+        await press('Enter');
+        await expect(offers(page).first()).toBeVisible();
+        if (browserName === 'webkit') await offers(page).first().focus();
+        else for (let i = 0; i < 12 && !/^(Face down|-?\d+), row/.test(await focused()); i++) await press('Tab');
+        continue;
+      }
+      const at = await focused();
+      if (!(await offers(page).count())) await page.waitForTimeout(20);
+      else if (/^(Draw|Take)/.test(at)) await press('Enter');
+      else if (/^Face down/.test(at)) { await press(moves % 2 ? 'Enter' : 'Space'); moves += 1; }
+      // On to a face-down card: along the row, then down a row.
+      else if (/^-?\d+, row/.test(at)) {
+        for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft']) {
+          await press(key);
+          if (/^Face down/.test(await focused())) break;
+        }
+      } else if (await offers(page).count()) expect(at, 'the focus stays at the table').toMatch(/, row|^(Draw|Take|Deck|Discard)/);
+      expect(Date.now() - begun).toBeLessThan(80_000);
     }
-    if (!(await offers(page).count())) {
-      await page.waitForTimeout(50);
-      continue;
-    }
-    const target = offers(page).first();
-    // Safari's Tab key passes over buttons unless someone turns that on.
-    if (browserName === 'webkit') await target.focus();
-    else {
-      for (let presses = 0; presses < 80 && !(await target.evaluate((el: Element) => el === document.activeElement)); presses++) await page.keyboard.press('Tab');
-    }
-    await expect(target).toBeFocused();
-    await page.keyboard.press(i % 2 ? 'Enter' : 'Space');
-    await expect.poll(() => actionsSaved(page)).toBeGreaterThan(before);
-  }
-  expect(await actionsSaved(page)).toBeGreaterThanOrEqual(9);
+  }).toPass({ timeout: 85_000 });
+  expect(moves).toBeGreaterThan(9);
+  expect(await focused()).toBe('Game over');
 });
 
 test('a drawn card is discarded for a flip, and a taken one put back', async ({ page }) => {
   await openSave(page, saves().at(-1)![1].unfinished.save);
   await deck(page).click();
-  await button(page, 'Discard & Flip').click();
-  await expect(button(page, 'Back to Place Mode')).toHaveAttribute('aria-pressed', 'true');
+  await discard(page).click();
+  await expect(page.getByText('Tap a face-down card to turn it over.').first()).toBeVisible();
+  await page.getByRole('button', { name: /^Undo: keep/ }).click();
+  await discard(page).click();
   const before = await actionsSaved(page);
   await offers(page).first().click();
   await expect.poll(() => actionsSaved(page)).toBe(before + 1);
-  await page.getByRole('button', { name: /^Discard \(/ }).click();
-  await button(page, 'Undo Draw').click();
-  await expect(page.getByText('Draw from the deck or discard pile')).toBeVisible();
+  await take(page).click();
+  await page.getByRole('button', { name: /^Undo: put back/ }).click();
+  await expect(deck(page)).toBeEnabled();
+  await expect(take(page)).toBeEnabled();
 });
 
 test('a game is played to its end', async ({ page }) => {
   const { save } = saves().at(-1)![1].finished;
   await openSave(page, { ...save, actions: save.actions.slice(0, -6) });
-  await expect(button(page, 'Quit Game')).toBeVisible();
+  await expect(button(page, 'Menu')).toBeVisible();
   await expect(async () => {
     await playUntil(page, () => gameOver(page).isVisible());
   }).toPass();
-  await expect(page.getByText(/^Winners?: Sample/)).toBeVisible();
+  await expect(page.getByText(/^(Sample .*|You) wins? with/)).toBeVisible();
   await expect(page.getByRole('row', { name: /Sample/ }).first()).toBeVisible();
-  await button(page, 'Play Again').click();
+  await button(page, 'Play again').click();
   await expect(button(page, 'Start New Game')).toBeVisible();
 });
 
@@ -86,15 +107,17 @@ for (const [name, { unfinished, finished }] of saves()) {
     await button(page, 'Resume Saved Game').click();
     const asLeft = async () => {
       await expect(turnOf(page, save.config.player_names[ends.current_player])).toBeVisible(patience);
-      await expect(deck(page)).toHaveAccessibleName(new RegExp(`^Deck \\(${ends.deck_remaining}\\)`), patience);
-      const top = ends.discard_tops[0];
-      await expect(page.getByRole('button', { name: new RegExp(`^Discard \\(${ends.discard_sizes[0]}\\)\\s*(${top}\\s*)+$`) })).toBeVisible(patience);
-      await expect(page.getByText(`Round ${ends.round_number + 1}`, { exact: true }).first()).toBeVisible(patience);
+      await expect(deck(page)).toHaveAccessibleName(new RegExp(`, ${ends.deck_remaining} cards`), patience);
+      await expect(page.getByRole('button', { name: new RegExp(`^(Take the ${ends.discard_tops[0]} |Discard pile, ${ends.discard_sizes[0]} cards, ${ends.discard_tops[0]} on top)`) })).toBeVisible(patience);
+      await expect(page.getByRole('heading', { name: `Round ${ends.round_number + 1}`, exact: true })).toBeVisible(patience);
       const open = ends.boards.map((board) => board.reduce((sum, slot) => sum + (typeof slot === 'object' ? slot.Revealed : 0), 0));
-      await expect(page.getByText(/^Visible: /)).toHaveText(open.map((sum) => `Visible: ${sum}`), patience);
+const shown = (await page.locator('main').getByText(/^(Shows|, shows) -?\d*/).locator('xpath=..').allTextContents()).map((text) => Number(/[Ss]hows (-?\d+)/.exec(text)![1]));
+      expect(shown.sort()).toEqual(open.sort());
     };
     await asLeft();
-    await button(page, 'Quit Game').click();
+    await button(page, 'Menu').click();
+    await button(page, 'End this game').click();
+    await button(page, 'End the game').click();
     await openSave(page, save);
     await asLeft();
     await move(page);
