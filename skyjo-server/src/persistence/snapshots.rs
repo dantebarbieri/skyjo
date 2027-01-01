@@ -79,7 +79,7 @@ fn row_to_player_slot_type(slot_type_id: i32, strategy_name: Option<String>) -> 
 impl Persistence {
     // NOTE: save_replay, load_replay, update_player_stats, get_player_stats removed ---
     // the underlying game_replays and player_stats tables were dropped by migration
-    // 003_leaderboard. Use save_complete_game, list_games, get_game_detail,
+    // 003_leaderboard. Use save_complete_game, own_games, get_game_detail,
     // reconstruct_game_history, and the player_lifetime_stats VIEW instead.
 
     /// Save a room snapshot using normalized tables.

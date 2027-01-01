@@ -9,7 +9,6 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 pub use game_log::{FinalCommit, FinishedGame};
-pub use games::{ColumnClearRow, RoundTurnRow};
 pub use own_games::{GameListResponse, GameSummary};
 pub use score_sheets::{GameDetail, GamePlayerSummary, RoundDetail, RoundScoreDetail};
 

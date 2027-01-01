@@ -240,7 +240,8 @@ impl NeuralNetwork {
     }
 
     /// Create a random NN using He initialization for ReLU layers.
-    pub fn random(rng: &mut dyn Rng) -> Self {
+    #[cfg(test)]
+    fn random(rng: &mut dyn Rng) -> Self {
         let mut genome = Vec::with_capacity(GENOME_SIZE);
 
         // He initialization scale = sqrt(2 / fan_in)
@@ -317,6 +318,7 @@ impl NeuralNetwork {
     }
 }
 
+#[cfg(test)]
 /// Generate a weight using He initialization (normal distribution with given scale).
 fn he_init_weight(rng: &mut dyn Rng, scale: f32) -> f32 {
     // Box-Muller transform for normal distribution
