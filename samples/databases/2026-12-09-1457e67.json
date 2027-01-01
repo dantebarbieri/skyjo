@@ -1,0 +1,112 @@
+{
+  "migrations": 5,
+  "finished": [
+    {
+      "kind": "anonymous",
+      "room_code": "PM592J",
+      "names": [
+        "Sample Ann",
+        "Sample Ben",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        108,
+        9,
+        29
+      ],
+      "tokens": [
+        "6c7524c0-7246-4710-9661-8a6b9fae6d42",
+        "27cded7f-cd7f-4808-be86-d5be7f41f8e8"
+      ],
+      "local_ref": "08ca1d03-d353-4ee0-a08d-b5b81480e4b2"
+    },
+    {
+      "kind": "legacy user",
+      "room_code": "PJBPDE",
+      "names": [
+        "Sample Cleo",
+        "Sample Dan",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        100,
+        39,
+        34
+      ],
+      "tokens": [
+        "7e735012-e6e1-4607-b0f3-aa46ebfbf57b",
+        "f96fcde2-8890-414f-89a6-c8866d50bc42"
+      ],
+      "local_ref": "97152df5-e2ef-4aba-8e67-0f5ab739bf14"
+    },
+    {
+      "kind": "friend left",
+      "room_code": "8ZZU7T",
+      "names": [
+        "Sample Eve",
+        "Sample Flo",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        120,
+        79,
+        20
+      ],
+      "tokens": [
+        "186f9ef1-1ea8-4448-891c-7480e1d1d8fd",
+        "7a2271e3-01ee-436c-8129-3eeaf864b2ee"
+      ],
+      "local_ref": "672a8058-f2c6-4046-aeac-de55ff6c9cee"
+    }
+  ],
+  "running": [
+    {
+      "kind": "mid turn",
+      "room_code": "PJERTS",
+      "tokens": [
+        "f4dadf9f-e4e0-4464-90a5-868b66a173e0",
+        "2593cf3d-fefd-483d-8966-cf7a49697ff4"
+      ],
+      "round_number": 0,
+      "needs": "ChooseDraw",
+      "scores": [
+        0,
+        0,
+        0
+      ],
+      "names": [
+        "Sample Hal",
+        "Sample Ida",
+        "Bot (Greedy)"
+      ],
+      "local_ref": "8bcc04bb-11ad-4165-888b-144d23953cff"
+    },
+    {
+      "kind": "round over",
+      "room_code": "5EYF8G",
+      "tokens": [
+        "6c3560ed-ca71-4225-a597-d26105ec5dd5",
+        "e86bd331-af9b-4871-814b-be1ede6aec08"
+      ],
+      "round_number": 0,
+      "needs": "RoundOver",
+      "scores": [
+        19,
+        54,
+        28
+      ],
+      "names": [
+        "Sample Hal",
+        "Sample Ida",
+        "Bot (Greedy)"
+      ],
+      "local_ref": "2cc592de-948c-45f8-b987-aa45f6ecda04"
+    }
+  ],
+  "lobby": {
+    "room_code": "EUS847",
+    "saved": true
+  },
+  "party": null,
+  "share": null
+}

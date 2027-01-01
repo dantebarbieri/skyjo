@@ -10,7 +10,8 @@ applyTo: ".github/workflows/**/*.yml"
 - **`server.yml`** — Server: format check, clippy, tests (`skyjo-server`, `--test-threads=1`)
 - **`frontend.yml`** — Frontend: WASM build, `pnpm install --frozen-lockfile`, type check (`tsc --noEmit`), tests (`pnpm test`), production build (`pnpm build`)
 - **`release.yml`** — Release pipeline
-- **`docker.yml`** — Docker image build
+- **`browser.yml`** — Playwright in Chromium and WebKit (`frontend/e2e`): journeys, old saves, layout and accessibility against the list of known problems, `pnpm check:browser`, and the page of the live version with the new server
+- **`docker.yml`** — Docker image build, nginx smoke test, and `scripts/restore-test.sh` on sample databases
 - **`spelling.yml`** — Fails on common British spellings (`scripts/check-american-spelling.sh`); the project uses American English
 
 ## Review Checklist for Workflow Changes

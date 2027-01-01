@@ -79,6 +79,12 @@ Deploy-gate commands (design §8.5):
   It never migrates: a store from before migration 006 has no game log, so
   it reports `"durable_log": false` with no active games and exits 0 (as does
   `export-replays`, with an empty export).
+- `game-admin check-stored [--ids]` opens everything the store keeps with the
+  candidate build: score sheets, replays (also played again from their logs),
+  shared links, running games and lobbies. It only reads and prints counts,
+  never names or room codes, and exits 1 if anything is wrong. The store must
+  have had all of the candidate's migrations, so run it on a copy: see
+  [Check a copy of the real database](#check-a-copy-of-the-real-database).
 - `game-admin export-replays <dir>` (same setup) writes every stored replay
   bundle plus one built now for each finished game missing one, and an
   `index.json`. It exits 1 if any bundle couldn't be built.
@@ -282,6 +288,37 @@ scripts/restore-test.sh --source-container skyjo-db --image skyjo:live    # dump
 
 It exits 0 on pass, 1 on any failed check and 2 on usage errors; `--keep` leaves the scratch containers up.
 
+#### Check a copy of the real database
+
+Before each larger change, check that the new build opens everything people
+have stored. Build its image, take a dump (or a nightly backup) and run one
+command:
+
+```bash
+scripts/restore-test.sh --dump /path/to/skyjo.sql.gz --image skyjo:candidate
+```
+
+Everything happens in a throwaway container, so neither the dump nor the real
+database changes. After the candidate has migrated the copy, `check-stored`
+prints something like this:
+
+```json
+{
+  "finished_games": 412,
+  "stored_replays": 388,
+  "replays_built_now": 0,
+  "replay_links": 3,
+  "running_games": 1,
+  "saved_lobbies": 2,
+  "problems": {}
+}
+```
+
+To look into a problem, add `--keep` and run
+`game-admin check-stored --ids` against the copy, which lists the internal IDs
+of the games concerned. The script does not touch production by itself unless
+you ask for `--source-container`, which only reads.
+
 ### Development
 
 Prerequisites: [Rust](https://rustup.rs/), [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/), [Node.js ≥ 22](https://nodejs.org/), and [pnpm](https://pnpm.io/).
@@ -332,7 +369,11 @@ cd frontend && pnpm lint                       # tsc --noEmit
 cd frontend && pnpm test                       # Vitest
 ```
 
-To play through the production build in a real browser, at `/skyjo/` behind a
+Browser tests, with their list of known layout and accessibility problems, are
+described in [frontend/e2e/README.md](frontend/e2e/README.md). What older
+versions stored and every version must open is in [samples/](samples/README.md).
+
+To check the production build on the shared host in a real browser, at `/skyjo/` behind a
 stand-in for the shared host, with an empty Postgres database:
 
 ```bash
