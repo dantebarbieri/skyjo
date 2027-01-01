@@ -65,5 +65,6 @@ jobs:
           key: cargo-test-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-test-
       - run: cargo test --locked --manifest-path skyjo-core/Cargo.toml
+      - run: 'cargo test --locked -p skyjo-wasm --lib review::'
       - run: cargo test --locked --manifest-path skyjo-server/Cargo.toml
       - run: cargo test --locked --manifest-path skyjo-calibrate/Cargo.toml

@@ -7,6 +7,7 @@ use crate::bot_names::{pick_bot_name, same_name};
 use crate::error::ServerError;
 use crate::messages::PlayerSlotType;
 use crate::strategies::make_strategy;
+use skyjo_core::strategies::Grandmaster;
 
 impl Room {
     /// Find the next available slot for a new player.
@@ -56,9 +57,9 @@ impl Room {
             }
             s if s.starts_with("Bot:") => {
                 let strategy = &s[4..];
-                if strategy == "Grandmaster" && self.num_players != 2 {
+                if strategy == "Grandmaster" && !Grandmaster::TABLES.contains(&self.num_players) {
                     return Err(ServerError::InvalidStrategy(
-                        "Grandmaster requires two players".into(),
+                        Grandmaster::REQUIREMENT.into(),
                     ));
                 }
                 // Validate strategy name (Genetic variants are valid even without genome at config time)
@@ -145,14 +146,8 @@ impl Room {
             return Err(ServerError::InvalidNumPlayers);
         }
 
+        self.validate_bot_seats(num_players)?;
         if num_players > self.num_players {
-            if self.players.iter().any(
-                |p| matches!(&p.slot_type,PlayerSlotType::Bot{strategy} if strategy=="Grandmaster"),
-            ) {
-                return Err(ServerError::InvalidStrategy(
-                    "Change Grandmaster before adding another seat".into(),
-                ));
-            }
             self.add_empty_seats(num_players);
         } else if num_players < self.num_players {
             // Remove slots from the end, but only if they're empty
@@ -167,6 +162,19 @@ impl Room {
         self.num_players = num_players;
         self.reset_ready();
         self.touch();
+        Ok(())
+    }
+
+    pub(super) fn validate_bot_seats(&self, n: usize) -> Result<(), ServerError> {
+        if !Grandmaster::TABLES.contains(&n)
+            && self.players.iter().any(
+                |p| matches!(&p.slot_type,PlayerSlotType::Bot{strategy} if strategy=="Grandmaster"),
+            )
+        {
+            return Err(ServerError::InvalidStrategy(
+                Grandmaster::REQUIREMENT.into(),
+            ));
+        }
         Ok(())
     }
 
@@ -413,13 +421,17 @@ mod tests {
     use std::time::Instant;
 
     #[test]
-    fn grandmaster_needs_two_seats() {
+    fn grandmaster_resize_checks_both_directions() {
         let mut room = test_room();
         room.set_num_players(2).unwrap();
         room.configure_slot(1, "Bot:Grandmaster").unwrap();
-        assert!(room.set_num_players(3).is_err());
-        room.configure_slot(1, "Bot:Greedy").unwrap();
         room.set_num_players(3).unwrap();
+        assert!(room.set_num_players(4).is_err());
+        room.set_num_players(8).unwrap();
+        assert!(room.set_num_players(7).is_err());
+        assert_eq!(room.num_players, 8);
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.set_num_players(4).unwrap();
         assert!(room.configure_slot(1, "Bot:Grandmaster").is_err());
     }
 

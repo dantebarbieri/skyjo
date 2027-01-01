@@ -51,8 +51,8 @@ pub const STRATEGIES: [&str; 10] = [
 /// Room strategies rated after the others with [`add`].
 pub const ADDED: [&str; 1] = ["Genetic"];
 
-/// Measured separately in seat-swapped pairs. Never include these in FFA fits.
-pub const TWO_PLAYER_ONLY: [&str; 1] = ["Grandmaster"];
+/// Measured separately at specific seat counts, outside the mixed FFA pool.
+pub const TABLE_SPECIALISTS: [&str; 1] = ["Grandmaster"];
 
 pub const SEEDS: [u64; 5] = [
     0x5eed_0001,
@@ -596,9 +596,9 @@ pub fn add(
     bot: &str,
     log: &mut dyn FnMut(&str),
 ) -> Result<CalibrationFile> {
-    if TWO_PLAYER_ONLY.contains(&bot) {
+    if TABLE_SPECIALISTS.contains(&bot) {
         return Err(CalibrateError::UnknownStrategy(format!(
-            "{bot} is not an FFA strategy"
+            "{bot} is rated separately by table size"
         )));
     }
     log("checking that the engine still plays as it was calibrated");
@@ -857,7 +857,7 @@ mod tests {
         let mut known: Vec<_> = STRATEGIES
             .into_iter()
             .chain(ADDED)
-            .chain(TWO_PLAYER_ONLY)
+            .chain(TABLE_SPECIALISTS)
             .collect();
         bots.sort_unstable();
         known.sort_unstable();

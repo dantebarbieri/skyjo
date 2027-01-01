@@ -147,13 +147,13 @@ pub fn verify(
     let rules =
         crate::strategies::make_rules(&cfg.rules).map_err(|_| LocalError::UnsupportedRules)?;
     let n = cfg.num_players;
-    if n != 2
+    if !skyjo_core::strategies::Grandmaster::TABLES.contains(&n)
         && cfg
             .player_types
             .iter()
             .any(|s| s.starts_with("Bot:Grandmaster"))
     {
-        return invalid("Grandmaster requires two players");
+        return invalid(skyjo_core::strategies::Grandmaster::REQUIREMENT);
     }
     if !(2..=8).contains(&n) || cfg.player_names.len() != n || cfg.player_types.len() != n {
         return invalid("player count does not match the seats");

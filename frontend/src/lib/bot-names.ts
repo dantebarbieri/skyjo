@@ -67,7 +67,7 @@ export const BOT_DESCRIPTIONS: Record<string, string> = {
   Survivor: 'Adjusts its risk to its cumulative score: bold when safe, cautious near 100.',
   Statistician: 'Counts cards and decides every move by expected value.',
   Genetic: 'A neural network that evolved by playing against itself, and no longer changes.',
-  Grandmaster: 'Learned when to take a discard and when to finish a round in two-player games.',
+  Grandmaster: 'Uses a separate strategy for 2, 3 or 8 players to decide when to take a discard and when to go out.',
 };
 
 export function botDescription(strategy: string): string | null {

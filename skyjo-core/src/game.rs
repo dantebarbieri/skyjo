@@ -51,6 +51,9 @@ impl Game {
             return Err(SkyjoError::TooManyPlayers);
         }
 
+        for strategy in &strategies {
+            strategy.validate_players(num_players)?;
+        }
         let strategy_names: Vec<String> = strategies.iter().map(|s| s.name().to_string()).collect();
         let rules_name = rules.name().to_string();
 

@@ -60,10 +60,16 @@ struct GameStats {
 }
 
 fn make_strategies(names: &[String]) -> Result<Vec<Box<dyn Strategy>>, String> {
-    if names.len() != 2 && names.iter().any(|n| n == "Grandmaster") {
-        return Err("Grandmaster requires two players".into());
-    }
-    names.iter().map(|name| make_strategy(name)).collect()
+    names
+        .iter()
+        .map(|name| {
+            let strategy = make_strategy(name)?;
+            strategy
+                .validate_players(names.len())
+                .map_err(|e| e.to_string())?;
+            Ok(strategy)
+        })
+        .collect()
 }
 
 fn make_strategy(name: &str) -> Result<Box<dyn Strategy>, String> {
@@ -309,9 +315,6 @@ pub fn apply_bot_action(game_id: u32, strategy_name: &str) -> String {
         INTERACTIVE_GAMES.with(|games| {
             let mut games = games.borrow_mut();
             let game = games.get_mut(&game_id).ok_or("Game not found")?;
-            if strategy_name == "Grandmaster" && game.snapshot().num_players != 2 {
-                return Err("Grandmaster requires two players".into());
-            }
             let BotMove { action, replaced } = game
                 .get_bot_move(&*strategy)
                 .map_err(|e| format!("Bot action failed: {e}"))?;

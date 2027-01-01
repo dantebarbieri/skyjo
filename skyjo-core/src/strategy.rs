@@ -128,6 +128,10 @@ pub enum DeckDrawAction {
 /// All methods receive `&mut dyn Rng` to enable deterministic randomness.
 pub trait Strategy: Send + Sync {
     fn name(&self) -> &str;
+    /// A specialist may only have trained policies for certain table sizes.
+    fn validate_players(&self, _players: usize) -> crate::error::Result<()> {
+        Ok(())
+    }
 
     /// Return a structured description of this strategy's decision logic.
     /// Co-located with algorithm code so descriptions stay in sync.

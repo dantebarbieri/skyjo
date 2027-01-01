@@ -1,4 +1,4 @@
-//! Frozen two-player policy v1. Model SHA-256: 327d38acf665bb808f5a66049edc3008d30d19e6b7c56a162b08695d2a41ac95
+//! Frozen Standard policies. Base SHA-256: 327d38acf665bb808f5a66049edc3008d30d19e6b7c56a162b08695d2a41ac95
 use crate::{
     Complexity, DeckDrawAction as Move, DrawChoice, Strategy, StrategyDescription, StrategyView,
     VisibleSlot::{self, Cleared, Hidden, Revealed},
@@ -22,6 +22,39 @@ const WEIGHTS: [f64; 12] = [
     0.888012017407985,
     0.32548863896631713,
 ];
+
+// Fold each trained offset into the base weights once for fast inference.
+// 3 players, offset checkpoint SHA-256: c0d1789a7c0c8fb8f515a8fd8415bf77779732b513f8b1533b26da2e7ff6edf1
+const WEIGHTS_3: [f64; 12] = [
+    2.010524949988084,
+    0.24199294015527964,
+    -1.619787127620816,
+    -1.4280413627838533,
+    -6.857813721651922,
+    2.3317560017843277,
+    -0.4009459168647208,
+    -0.6643766015112245,
+    1.1859964964198895,
+    0.5505815294604064,
+    -0.16415960646171934,
+    0.05394851647907639,
+];
+// 8 players, offset checkpoint SHA-256: 75ac7153c30c187ea79dbfb16ca2f7ab02197219ee8d59ed175e68a7f63b35b4
+const WEIGHTS_8: [f64; 12] = [
+    3.589731969476374,
+    -0.6451702560109952,
+    -3.071362871191649,
+    -2.5839505933492135,
+    -3.425192348565468,
+    3.5471677960439694,
+    -0.3719826239594318,
+    -1.6248634868394403,
+    -0.8781567999420161,
+    -0.2879672312540773,
+    0.36553541569804515,
+    -0.1105005266904418,
+];
+
 fn board(slots: &[VisibleSlot]) -> (i32, i32, i8) {
     let (mut sum, mut hidden, mut highest) = (0, 0, -2);
     for s in slots {
@@ -38,6 +71,18 @@ fn board(slots: &[VisibleSlot]) -> (i32, i32, i8) {
 }
 
 impl Grandmaster {
+    pub const TABLES: [usize; 3] = [2, 3, 8];
+    pub const REQUIREMENT: &str = "Grandmaster requires 2, 3 or 8 players";
+
+    fn weights(v: &StrategyView) -> &'static [f64; 12] {
+        match v.opponent_boards.len() + 1 {
+            2 => &WEIGHTS,
+            3 => &WEIGHTS_3,
+            8 => &WEIGHTS_8,
+            _ => unreachable!("table size checked before play"),
+        }
+    }
+
     // Rank placements in points saved. A revealed replacement must improve
     // the board or clear a column, so two policies cannot swap forever.
     fn options(
@@ -47,9 +92,15 @@ impl Grandmaster {
         can_flip: bool,
         mut visit: impl FnMut(f64, Move),
     ) {
-        let w = &WEIGHTS;
+        let w = Self::weights(v);
         let (sum, h, _) = board(&v.my_board);
-        let (other, k, _) = board(&v.opponent_boards[0]);
+        // The lowest estimated opposing board sets the risk of closing.
+        let (other, k, _) = v
+            .opponent_boards
+            .iter()
+            .map(|b| board(b))
+            .min_by_key(|(sum, hidden, _)| sum + 5 * hidden)
+            .unwrap();
         let lead = f64::from(other - sum + 5 * (k - h));
         let pace = if v.is_final_turn {
             0.
@@ -110,7 +161,7 @@ impl Grandmaster {
 
     fn draw_margin(&self, v: &StrategyView, c: i8) -> f64 {
         let (_, h, high) = board(&v.my_board);
-        let w = &WEIGHTS;
+        let w = Self::weights(v);
         let cutoff = w[5]
             + w[6] * f64::from(high - 5) / 5.
             + w[7] * f64::from(h - 5) / 5.
@@ -124,10 +175,19 @@ impl Strategy for Grandmaster {
     fn name(&self) -> &str {
         "Grandmaster"
     }
+    fn validate_players(&self, n: usize) -> crate::error::Result<()> {
+        if Self::TABLES.contains(&n) {
+            Ok(())
+        } else {
+            Err(crate::error::SkyjoError::InvalidAction(
+                Self::REQUIREMENT.into(),
+            ))
+        }
+    }
     fn describe(&self) -> StrategyDescription {
         StrategyDescription {
             name: self.name().into(),
-            summary: "Learned when to take a discard and when to finish a round in two-player games.".into(),
+            summary: "Uses a separate strategy for 2, 3 or 8 players to decide when to take a discard and when to go out.".into(),
             complexity: Complexity::High,
             strengths: vec!["Balances clearing columns with finishing ahead.".into()],
             weaknesses: vec!["Estimates hidden cards and ignores the cumulative score.".into()],

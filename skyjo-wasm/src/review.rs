@@ -60,6 +60,7 @@ fn comparisons_follow_playable_tables_and_match_the_actual_bot() {
     for players in 2..=8 {
         let names = vec!["Grandmaster".to_string(); players];
         let strategies = crate::make_strategies(&names);
+        assert_eq!(strategies.is_ok(), matches!(players, 2 | 3 | 8));
         let policy: &dyn Strategy = match &strategies {
             Ok(bots) => bots[0].as_ref(),
             Err(_) => &StatisticianStrategy,

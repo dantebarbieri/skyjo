@@ -62,7 +62,7 @@ pub fn available_strategies() -> Vec<String> {
 pub fn for_players(n: usize) -> Vec<String> {
     available_strategies()
         .into_iter()
-        .filter(|s| n == 2 || s != "Grandmaster")
+        .filter(|s| s != "Grandmaster" || skyjo_core::strategies::Grandmaster::TABLES.contains(&n))
         .collect()
 }
 
@@ -187,7 +187,12 @@ mod tests {
         let strats = available_strategies();
         assert_eq!(strats.len(), 12);
         assert!(for_players(2).iter().any(|s| s == "Grandmaster"));
-        assert_eq!(for_players(3).len(), 11);
+        for n in 2..=8 {
+            assert_eq!(
+                for_players(n).iter().any(|s| s == "Grandmaster"),
+                matches!(n, 2 | 3 | 8)
+            );
+        }
         assert!(strats.contains(&"Random".to_string()));
         assert!(strats.contains(&"Genetic".to_string()));
         assert!(strats.contains(&"Statistician".to_string()));

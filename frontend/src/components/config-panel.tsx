@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { BotPicker, usualBot } from '@/components/bot-picker';
+import { BotPicker, grandmasterHint, grandmasterTable, usualBot } from '@/components/bot-picker';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -27,12 +27,14 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
   const [games, setGames] = useState(100);
   const [seed, setSeed] = useState(42);
   const [ruleSet, setRuleSet] = useState(rules[0] ?? 'Standard');
+  const incompatible = !grandmasterTable(bots.length) && bots.some(b => b.strategy === 'Grandmaster');
 
   return (
     <form
       className="space-y-4 rounded-lg border bg-card p-4 sm:p-6"
       onSubmit={(event) => {
         event.preventDefault();
+        if (incompatible) return;
         onStart({
           num_games: games,
           seed,
@@ -48,7 +50,8 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
           <li key={key} className="flex items-start gap-2">
             <BotPicker
               value={strategy}
-              strategies={strategies.filter(s => bots.length === 2 || s !== 'Grandmaster')}
+              strategies={strategies}
+              players={bots.length}
               label={`Bot ${i + 1}`}
               onChange={(value) => setBots((all) => all.map((bot) => (bot.key === key ? { key, strategy: value } : bot)))}
             />
@@ -64,7 +67,7 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
         type="button"
         variant="outline"
         className="w-full"
-        disabled={bots.length >= MAX_PLAYERS || bots.some(b => b.strategy === 'Grandmaster')}
+        disabled={bots.length >= MAX_PLAYERS}
         onClick={() => setBots((all) => [...all, { key: Math.max(...all.map(({ key }) => key)) + 1, strategy: usualBot(strategies) }])}
       >
         <Plus aria-hidden /> Add a bot
@@ -77,7 +80,8 @@ export default function ConfigPanel({ strategies, rules, onStart, running }: {
           </SelectContent>
         </Select>
       )}</Field>
-      <Button type="submit" size="lg" className="w-full" disabled={running}>Let them play</Button>
+      {incompatible && <p role="status">{grandmasterHint}</p>}
+      <Button type="submit" size="lg" className="w-full" disabled={running || incompatible}>Let them play</Button>
       <More>
         <Field label="Deal number" hint="The same number deals the same cards again.">{(control) => (
           <Input {...control} type="number" inputMode="numeric" min={0} className="w-36" value={seed} onChange={(event) => setSeed(parseInt(event.target.value) || 0)} />

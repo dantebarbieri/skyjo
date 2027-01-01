@@ -21,7 +21,7 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 
 ### Simulate
 - **Bots against bots** — let them play up to 10,000 games and see who wins
-- **12 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, Genetic (neural network), and Grandmaster (two players only)
+- **12 AI strategies** — Random, Greedy, Gambler, Rusher, Defensive, Clearer, Mimic, Saboteur, Survivor, Statistician, Genetic (neural network), and Grandmaster (2, 3 or 8 players)
 - **Extensible rules** — the engine supports alternate rule sets (currently Standard rules; the architecture allows adding variants like "Aunt Janet Rules")
 - **Game replay** — step through any game turn-by-turn with an animated board
 - **Shared replays** — turn a finished online game into a link anyone can open, with nobody's name but yours
@@ -204,7 +204,7 @@ update them, change the commit in `scripts/vendor-accounts-packages.mjs` (the
 crates have their own in `Cargo.toml`), then run
 `node scripts/vendor-accounts-packages.mjs` and `pnpm install` in `frontend/`.
 
-**Grandmaster** is a frozen, two-player self-play policy. It scored 81.36% against Statistician across 5,000 seat-swapped pairs starting at seed 10,000,000, with half credit for ties. It has no multiplayer rating. Local and online play use the same policy. Register its account with the other bots before rollout.
+**Grandmaster** selects a frozen model for 2, 3 or 8 players. It scored 81.36% against Statistician across 5,000 two-player seat-swapped pairs starting at seed 10,000,000, with half credit for ties. The other models were tested separately against Statistician and Saboteur with rotating seats. It has no mixed-table rating. Local and online play use the same models. Sync its account with the other bots before rollout.
 
 **Bot accounts.** [`bots.json`](bots.json) lists the 12 room strategies with a
 version, bot-account name, description and the `default` bot (Greedy, the

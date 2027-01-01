@@ -968,6 +968,11 @@ impl InteractiveGame {
     /// [`strategy_seed`], leaving the gameplay RNG untouched; in legacy games it
     /// draws from the gameplay RNG as before the split.
     pub fn get_bot_action(&mut self, strategy: &dyn Strategy) -> Result<PlayerAction> {
+        strategy.validate_players(self.num_players)?;
+        self.bot_action(strategy)
+    }
+
+    fn bot_action(&mut self, strategy: &dyn Strategy) -> Result<PlayerAction> {
         match self.rng_mode {
             RngMode::PerDecision => {
                 let seat = self.current_player_index().unwrap_or(self.current_player);
@@ -987,12 +992,14 @@ impl InteractiveGame {
     /// The bot's choice from [`Self::get_bot_action`], or a legal move in its place if
     /// that choice cannot be played, so that a mistake in a bot never stops a game.
     ///
-    /// The replacement depends only on the state of the game. Fails only if the game is over.
+    /// The replacement depends only on the state of the game. An unsupported
+    /// table is a setup error and must never be replaced with a random move.
     pub fn get_bot_move(&mut self, strategy: &dyn Strategy) -> Result<BotMove> {
         if self.is_game_over() {
             return Err(SkyjoError::GameAlreadyOver);
         }
-        let problem = match self.get_bot_action(strategy) {
+        strategy.validate_players(self.num_players)?;
+        let problem = match self.bot_action(strategy) {
             Ok(action) if self.is_legal(&action) => {
                 return Ok(BotMove {
                     action,

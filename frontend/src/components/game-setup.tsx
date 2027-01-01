@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, UserPlus, X } from 'lucide-react';
 import { BotBadge } from '@/components/bot-badge';
-import { BotPicker, usualBot } from '@/components/bot-picker';
+import { BotPicker, grandmasterHint, grandmasterTable, usualBot } from '@/components/bot-picker';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -47,10 +47,12 @@ export function GameSetup({ rules, strategies, onStart, hasSavedGame, onResume, 
   const people = seats.filter(({ type }) => type === 'Human').length;
   const bots = seats.flatMap((seat, i) => (seat.type === 'Human' ? [] : [{ ...seat, called: names[i] }]));
   const grandmaster = seats.some(s => s.type === 'Bot:Grandmaster');
-  const full = seats.length >= MAX_PLAYERS || grandmaster;
+  const full = seats.length >= MAX_PLAYERS;
+  const incompatible = grandmaster && !grandmasterTable(seats.length);
 
   const start = (event: FormEvent) => {
     event.preventDefault();
+    if (incompatible) return;
     onStart({
       num_players: seats.length,
       player_names: names,
@@ -113,9 +115,10 @@ export function GameSetup({ rules, strategies, onStart, hasSavedGame, onResume, 
           </Button>
         </div>
         {people > 1 && <p className="text-muted-foreground">You pass the device around. It turns to whoever plays next.</p>}
-        {grandmaster && <p>Grandmaster plays with two players. Change the bot to add a seat.</p>}
+        {incompatible && <p role="status">{grandmasterHint}</p>}
+        {bots.length > 0 && <p className="text-muted-foreground">Choose a strategy for each bot under More options.</p>}
         {people === 0 && <p className="text-muted-foreground">Only bots: you can watch them play.</p>}
-        <Button type="submit" size="lg" variant={hasSavedGame ? 'secondary' : 'default'} className="w-full">
+        <Button type="submit" disabled={incompatible} size="lg" variant={hasSavedGame ? 'secondary' : 'default'} className="w-full">
           Start game
         </Button>
       </form>
@@ -129,7 +132,8 @@ export function GameSetup({ rules, strategies, onStart, hasSavedGame, onResume, 
                 <span className="w-16 break-words">{called}</span>
                 <BotPicker
                   value={type.slice(4)}
-                  strategies={strategies.filter(s => seats.length === 2 || s !== 'Grandmaster')}
+                  strategies={strategies}
+                  players={seats.length}
                   label={`How ${called} plays`}
                   onChange={(value) => change(key, { type: `Bot:${value}` })}
                 />

@@ -204,7 +204,9 @@ impl Review {
         let bot_draw = Move::draw(&StatisticianStrategy, view, &mut rng);
         // Standard only (checked by both review entry points). The frozen policy
         // ignores RNG; never thread the actual game's seed into either decision.
-        let qualified = view.opponent_boards.len() == 1;
+        let qualified = Grandmaster
+            .validate_players(view.opponent_boards.len() + 1)
+            .is_ok();
         let mut policy_rng = ChaCha12Rng::seed_from_u64(0);
         let gm_draw = qualified
             .then(|| Move::draw(&Grandmaster, view, &mut policy_rng))
