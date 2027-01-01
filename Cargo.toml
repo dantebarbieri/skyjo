@@ -6,8 +6,8 @@ resolver = "3"
 # frontend/vendor are built from it too: after changing it, run
 # `node scripts/vendor-accounts-packages.mjs`.
 [workspace.dependencies]
-game-accounts = { git = "https://github.com/dantebarbieri/game-accounts", rev = "034e1b1fdbc456c8c6b8033d6507c2153d09584d" }
-game-ratings = { git = "https://github.com/dantebarbieri/game-accounts", rev = "034e1b1fdbc456c8c6b8033d6507c2153d09584d" }
+game-accounts = { git = "https://github.com/dantebarbieri/game-accounts", rev = "e8ba7832c4a09e2c5201f80f1104cdd361155c1b" }
+game-ratings = { git = "https://github.com/dantebarbieri/game-accounts", rev = "e8ba7832c4a09e2c5201f80f1104cdd361155c1b" }
 
 [profile.release]
 opt-level = "s"

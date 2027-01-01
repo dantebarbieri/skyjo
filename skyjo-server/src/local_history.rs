@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use skyjo_core::{ActionNeeded, InteractiveGame, PlayerAction, RULES_REV};
 use uuid::Uuid;
 
+use crate::bot_names::{pick_bot_name, same_name};
 use crate::messages::PlayerSlotType;
 use crate::resume::{GameRoomConfig, LoggedAction, SeatRecord};
 
@@ -39,6 +40,9 @@ pub struct LocalGameInfo {
     pub body_sha256: String,
     pub client_engine_build: String,
     pub human_seat: usize,
+    /// The human seat has the account's name. Older games have what was typed.
+    #[serde(default)]
+    pub account_name: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -243,6 +247,22 @@ pub fn clamp_times(started_at: &str, ended_at: &str, now: i64) -> (i64, i64) {
     (started, ended)
 }
 
+/// Put the account's own name on its seat: on a shared device the setup may
+/// still have someone else's. A bot with the same name gets another one.
+fn name_player(config: &mut LocalConfig, human: usize, name: &str) {
+    let names = &mut config.player_names;
+    if human >= names.len() {
+        return;
+    }
+    names[human] = name.to_string();
+    for i in (0..names.len()).filter(|&i| i != human) {
+        if same_name(&names[i], name) {
+            let taken: Vec<&str> = names.iter().map(String::as_str).collect();
+            names[i] = pick_bot_name(&taken);
+        }
+    }
+}
+
 /// Sliding one-hour window of submissions per account.
 #[derive(Default)]
 pub struct SubmissionLimiter {
@@ -336,7 +356,7 @@ pub async fn submit_local_game(
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) else {
         return invalid_record();
     };
-    let Ok(submission) = serde_json::from_value::<LocalSubmission>(value.clone()) else {
+    let Ok(mut submission) = serde_json::from_value::<LocalSubmission>(value.clone()) else {
         return invalid_record();
     };
     if submission.client_game_id.is_empty() || submission.client_game_id.len() > 64 {
@@ -358,7 +378,13 @@ pub async fn submit_local_game(
         body_sha256: hash.clone(),
         client_engine_build: submission.engine_build.clone(),
         human_seat: submission.human_seat,
+        account_name: true,
     };
+    name_player(
+        &mut submission.record.config,
+        submission.human_seat,
+        &player.name,
+    );
     let verified = match verify(&submission, player.id, info) {
         Ok(v) => v,
         Err(LocalError::UnsupportedRules) => {
