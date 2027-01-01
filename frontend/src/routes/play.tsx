@@ -185,7 +185,7 @@ export default function PlayRoute() {
       </GameBar>
 
       {game.phase === 'round_over' || over ? (
-        <Results key={game.phase + view.round} state={gameState} view={view} you={you} history={game.roundHistory}>
+        <Results key={game.phase + view.round} state={gameState} view={view} you={you} history={game.roundHistory} historyId={replayUrl?.match(/replay\/([\da-f-]+)$/i)?.[1]}>
           {over ? (
             <>
               {replayUrl && <Link to={replayUrl} className="mr-auto inline-flex min-h-11 items-center link">Saved to your history</Link>}

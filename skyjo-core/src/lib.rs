@@ -4,6 +4,7 @@ pub mod error;
 pub mod game;
 pub mod history;
 pub mod interactive;
+pub mod review;
 pub mod rules;
 pub mod simulator;
 pub mod strategies;

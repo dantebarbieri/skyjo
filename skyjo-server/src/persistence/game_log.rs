@@ -255,7 +255,7 @@ impl Persistence {
     }
 
     /// The seats a room game started with. Empty for unknown games.
-    pub(super) async fn game_seats(
+    pub(crate) async fn game_seats(
         &self,
         local_ref: Uuid,
     ) -> Result<Vec<crate::resume::SeatRecord>, PersistenceError> {

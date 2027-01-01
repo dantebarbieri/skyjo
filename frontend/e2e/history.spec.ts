@@ -11,6 +11,7 @@ test('a player finds an old game, its score sheet and its replay', async ({ page
   for (const [seat, score] of game.final_scores.entries()) await expect(total.getByRole('cell').nth(seat + 1)).toContainText(String(score));
 
   await page.goto(`replay/${game.local_ref}`);
+  await expect(page.getByRole('region', { name: 'Game review' })).toContainText('Draw luck');
   const label = page.getByTestId('step-label');
   await page.getByRole('button', { name: 'First', exact: true }).click();
   await expect(label).toContainText('Deal');
@@ -39,6 +40,7 @@ test('a stranger with the link of a score sheet sees scores but no names', async
 test('a replay shared with an older version still opens', async ({ page, server }) => {
   const game = server.sample.finished.find(({ kind }) => kind === 'account')!;
   await page.goto(server.sample.share!.url.slice(1));
+  await expect(page.getByRole('region', { name: 'Game review' })).toContainText('Draw luck');
   await expect(page.getByRole('heading', { name: `A game shared by ${game.names[0]}` })).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.locator('body')).not.toContainText(game.names[1]);

@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { ShareReplay } from '@/components/share-replay';
 import { GameTable } from '@/components/table/game-table';
+import { GameReview } from '@/components/game-review';
+import { replayReviews } from '@/lib/review';
 import { readMove, viewOfReplay } from '@/components/table/view';
 import { tellMove, tellNews } from '@/components/table/words';
 import { useSharedAccount } from '@/lib/shared-accounts';
@@ -78,7 +80,7 @@ export default function ReplayRoute() {
             <h1 className="text-4xl">Replay</h1>
             <ShareReplay localRef={id} />
           </div>
-          <ReplayViewer bundle={state.bundle} near={seatIn(state.bundle, shared.account?.name)} />
+          <ReplayViewer bundle={state.bundle} near={state.ownSeat ?? seatIn(state.bundle, shared.account?.name)} ownSeat={state.ownSeat} historyId={id} />
         </>
       );
   }
@@ -105,7 +107,8 @@ function download(id: string, raw: unknown) {
 }
 
 /** Opens at the end, or at `first`, with the cards of `near` in front. */
-export function ReplayViewer({ bundle, first, near = 0 }: { bundle: ReplayBundle; first?: number; near?: number }) {
+export function ReplayViewer({ bundle, first, near = 0, ownSeat, historyId }: { bundle: ReplayBundle; first?: number; near?: number; ownSeat?: number; historyId?: string }) {
+  const reports = useMemo(() => replayReviews(bundle), [bundle]);
   const last = bundle.steps.length - 1;
   const [index, setIndex] = useState(first ?? last);
   const at = Math.min(index, last);
@@ -130,6 +133,7 @@ export function ReplayViewer({ bundle, first, near = 0 }: { bundle: ReplayBundle
   const button = 'min-w-0 grow basis-0 px-1';
 
   return (
+    <>
     <div className="-mx-4 flex flex-col overflow-clip border-y sm:mx-0 sm:rounded-lg sm:border">
       <GameTable
         view={view}
@@ -160,5 +164,7 @@ export function ReplayViewer({ bundle, first, near = 0 }: { bundle: ReplayBundle
         </div>
       </GameTable>
     </div>
+    {reports && <div className="mt-4"><GameReview reports={reports} names={view.names} initial={near} ownSeat={ownSeat} historyId={historyId} /></div>}
+    </>
   );
 }

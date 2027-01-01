@@ -791,6 +791,7 @@ mod tests {
             going_out_player: Some(0),
             is_final_turn: true,
             last_column_clears: vec![],
+            review: None,
         };
 
         let msg = ServerMessage::ActionApplied {
@@ -891,6 +892,7 @@ mod tests {
             going_out_player: Some(1),
             is_final_turn: true,
             last_column_clears: vec![],
+            review: None,
         };
 
         let msg = ServerMessage::ActionApplied {

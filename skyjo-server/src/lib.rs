@@ -482,10 +482,10 @@ pub async fn get_replay_bundle(
 ) -> Result<Response, ServerError> {
     let seated = state
         .persistence
-        .human_seat_accounts(local_ref)
+        .game_seats(local_ref)
         .await
         .map_err(|e| ServerError::InternalError(e.to_string()))?;
-    if seated.is_empty() {
+    let own_seat = if accounts::human_accounts(&seated).is_empty() {
         let failed = |e: String| ServerError::InternalError(e);
         let game = state.persistence.finished_game(local_ref).await;
         let game = game
@@ -503,13 +503,20 @@ pub async fn get_replay_bundle(
             Some(accounts) => accounts.known_caller(&headers)?,
             None => None,
         };
-        if !caller.is_some_and(|p| seated.contains(&p.id)) {
-            return Err(ServerError::GameNotFound);
-        }
-    }
+        let id = caller.ok_or(ServerError::GameNotFound)?.id;
+        seated
+            .iter()
+            .find(|s| accounts::is_human(s) && s.account_id == Some(id))
+            .ok_or(ServerError::GameNotFound)?
+            .seat
+            .to_string()
+    };
     match state.persistence.load_replay_bundle(local_ref).await {
         Ok(Some(json)) => Ok((
-            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            [
+                ("content-type", "application/json"),
+                ("x-skyjo-seat", own_seat.as_str()),
+            ],
             json,
         )
             .into_response()),

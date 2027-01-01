@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Check, Trophy } from 'lucide-react';
 import { RoundScorecard } from '@/components/round-scorecard';
+import { GameReview } from '@/components/game-review';
 import { SeatName } from '@/components/seat-name';
 import { cn } from '@/lib/utils';
 import type { RoundRecord } from '@/hooks/use-interactive-game';
@@ -12,7 +13,8 @@ import { possessive, tellPenalty } from './words';
 const list = new Intl.ListFormat('en');
 
 /** The end of a round or of the game: what it means first, then the numbers, then everyone's cards. */
-export function Results({ state, view, you, live, history, ready, children }: {
+export function Results({ state, view, you, live, history, ready, children, historyId }: {
+  historyId?: string | null;
   state: InteractiveGameState;
   view: TableView;
   you: number | null;
@@ -93,6 +95,7 @@ export function Results({ state, view, you, live, history, ready, children }: {
         </tbody>
       </table>
 
+      {over && state.review && <GameReview reports={state.review} names={names} initial={you ?? 0} ownSeat={you} historyId={historyId} />}
       <section aria-label="Everyone's cards">
         <h3 className="mb-2 font-semibold">Everyone's cards</h3>
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">

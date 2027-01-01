@@ -72,6 +72,7 @@ export function fakeAccounts() {
     }
     if (request.headers.authorization !== 'Bearer accounts-jwt') return json({ error: 'unauthorized' }, 401);
     if (path === '/v1/me/games') return json([]);
+    if (path.startsWith('/v1/me/reviews/skyjo/') && request.method === 'PUT') return json({});
     if (path === '/v1/matchmaking/state') return json(accounts.match);
     if (path === '/v1/matchmaking/queue' || path === '/v1/matchmaking/casual') {
       // As strict as the types of the real service, which refuses in plain text.

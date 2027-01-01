@@ -445,7 +445,7 @@ function OnlineGame({ game, state, roomCode, playerIndex, onLeave }: {
       {over || action_needed.type === 'RoundOver' ? (
         <>
           {trouble ?? (notice && <Notice kind="problem" className="m-3">{notice}</Notice>)}
-          <Results key={`${action_needed.type}${view.round}`} state={state} view={view} you={playerIndex} live history={history} ready={roundReady}>
+          <Results key={`${action_needed.type}${view.round}`} state={state} view={view} you={playerIndex} live history={history} ready={roundReady} historyId={game.replayRef}>
             {over ? (
               <>
                 {game.replayRef && <ShareReplay localRef={game.replayRef} />}
