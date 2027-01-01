@@ -28,10 +28,10 @@ export function GameReview({ reports, names, initial, ownSeat, historyId }: {
   const sorted = [...choices].sort((a, b) => a.advantage - b.advantage);
   const highlights = [...new Set([sorted.at(-1), sorted[0]])].filter(c => c !== undefined);
   return (
-    <section aria-label="Game review" className="grid min-w-0 gap-3 rounded-lg border bg-card p-4">
+    <section aria-label="Game review" className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border bg-card p-3 wrap-anywhere sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-2xl">Game review</h2>
-        <select className="min-h-11 max-w-full rounded border bg-background px-2" aria-label="Review player" value={seat}
+        <select className="min-h-11 min-w-0 max-w-full rounded border bg-background px-2" aria-label="Review player" value={seat}
           onChange={e => { setSeat(Number(e.target.value)); setAll(false); }}>
           {names.map((name, i) => <option key={i} value={i}>{name} · Seat {i + 1}</option>)}
         </select>
@@ -50,7 +50,7 @@ export function GameReview({ reports, names, initial, ownSeat, historyId }: {
           </li>
         ))}
       </ol>
-      {choices.length > highlights.length && <button type="button" className="link min-h-11 justify-self-start" onClick={() => setAll(!all)}>{all ? 'Show highlights' : `See all ${choices.length} decisions`}</button>}
+      {choices.length > highlights.length && <button type="button" className="min-h-11 min-w-0 max-w-full text-left whitespace-normal underline underline-offset-4" onClick={() => setAll(!all)}>{all ? 'Show highlights' : `See all ${choices.length} decisions`}</button>}
       <details className="text-sm">
         <summary className="min-h-11 cursor-pointer py-3">How to read the review</summary>
         <p>Lower scores win. Each choice faces its best other legal option using visible cards and the odds of unseen values. Draws assume the best placement. Column clears count; future turns, doubling risk and denying cards to rivals can change the best play. Opening flips, undone draws and forced or equivalent choices are skipped.</p>
