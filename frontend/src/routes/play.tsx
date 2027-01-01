@@ -506,13 +506,13 @@ function PlayBoard({
 
       {/* Status bar */}
       <div className="text-center space-y-1">
-        <h3 className={cn(
+        <h2 className={cn(
           'text-lg font-semibold',
           state.is_final_turn && 'text-last'
         )}>
           {getPlayerName(state, activePlayer)}'s{' '}
           {state.is_final_turn ? 'Final Turn!' : 'Turn'}
-        </h3>
+        </h2>
         <p className="text-sm text-muted-foreground">
           Round {state.round_number + 1}
         </p>
@@ -645,12 +645,12 @@ function PlayBoard({
                 !isActive && playerIdx !== state.going_out_player && 'border-border'
               )}
             >
-              <h4 className="text-sm font-medium mb-2">
+              <h3 className="text-sm font-medium mb-2">
                 <SeatName name={getPlayerName(state, playerIdx)} bot={seatBot(playerTypes[playerIdx])} />
                 {playerIdx === state.going_out_player && (
                   <span className="text-xs font-semibold text-last ml-1">✓ went out</span>
                 )}
-              </h4>
+              </h3>
               <div className="flex gap-0.5 sm:gap-1">
                 {Array.from({ length: num_cols }, (_, c) => {
                   const clearInfo = pendingClearColumns?.find(
@@ -769,12 +769,12 @@ function RoundSummary({
                 playerIdx === going_out_player && 'border-last border-2'
               )}
             >
-              <h4 className="text-sm font-medium mb-2">
+              <h3 className="text-sm font-medium mb-2">
                 <SeatName name={getPlayerName(state, playerIdx)} bot={seatBot(playerTypes[playerIdx])} />
                 {playerIdx === going_out_player && (
                   <span className="text-xs text-last ml-1">(went out)</span>
                 )}
-              </h4>
+              </h3>
               <div
                 className="grid gap-0.5 sm:gap-1"
                 style={{ gridTemplateColumns: `repeat(${state.num_cols}, 1fr)` }}
@@ -797,7 +797,7 @@ function RoundSummary({
         </div>
 
         {/* Score table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">
@@ -873,7 +873,7 @@ function GameOver({
         </div>
 
         {/* Final standings */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">

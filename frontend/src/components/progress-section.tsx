@@ -71,7 +71,7 @@ export default function ProgressSection({
         </div>
       </CardHeader>
       <CardContent className="space-y-2">
-        <Progress value={pct} className="h-3" />
+        <Progress aria-label="Games simulated" value={pct} className="h-3" />
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {gamesCompleted.toLocaleString()} / {totalGames.toLocaleString()} games ({pct.toFixed(1)}%)

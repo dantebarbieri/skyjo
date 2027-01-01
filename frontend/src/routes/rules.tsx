@@ -728,8 +728,8 @@ function GoingOutSection() {
           </div>
 
           <div className="border rounded-lg p-3 sm:p-4 bg-table">
-            <h4 className="text-sm font-semibold mb-3">Penalty Examples</h4>
-            <div className="overflow-x-auto">
+            <h3 className="text-sm font-semibold mb-3">Penalty Examples</h3>
+            <div className="overflow-x-auto" role="region" aria-label="Penalty examples" tabIndex={0}>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b">
@@ -833,7 +833,7 @@ function ScoringSection() {
 
           {sampleHistory && (
             <div className="border rounded-lg p-3 sm:p-4 bg-table">
-              <h4 className="text-sm font-semibold mb-2">Sample Game Score Sheet</h4>
+              <h3 className="text-sm font-semibold mb-2">Sample Game Score Sheet</h3>
               <ScoringSheet history={sampleHistory} onClose={() => {}} />
             </div>
           )}

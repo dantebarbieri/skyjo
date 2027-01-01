@@ -2,7 +2,7 @@
  * The cards and piles a player may use now: buttons that are on, named after what they show. Every
  * browser check finds them here, so a new look with other names only has to change this.
  */
-export const offers = (page) => page.getByRole('button', { name: /^(Deck \(|Discard \(|SKYJO|-?\d+(\s*-?\d+){2}$)/, disabled: false });
+export const offers = (page) => page.getByRole('button', { name: /^(Deck \(|Discard \(|SKYJO|-?\d+$)/, disabled: false });
 
 /** Uses one of them, or closes the note about who starts. False if nothing can be done now. */
 export async function move(page) {

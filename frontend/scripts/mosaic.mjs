@@ -1,7 +1,7 @@
 // Draws the mosaic of the cards as facets of glass: every polygon of the pattern gets a shade of its
 // own, so that one picture colors any background. `mosaic.svg` is for white lettering and hardly
-// lightens what is behind it; `mosaic-pale.svg` is for dark lettering and hardly darkens it. Words can
-// run across `mosaic-large.svg`, so its lines are dark and thin.
+// lightens what is behind it; `mosaic-pale.svg` is for dark lettering and hardly darkens it. `mosaic-large.svg`
+// is for the tiles of a pane, where the pattern is big and its lines are dark and thin.
 //
 //   node scripts/mosaic.mjs
 import { writeFileSync } from 'node:fs';

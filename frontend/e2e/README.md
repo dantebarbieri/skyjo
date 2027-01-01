@@ -43,7 +43,8 @@ pnpm known-problems /tmp/found
 
 Use the results from CI, because fonts differ between systems. Numbers, cards
 and room codes are written as `#` or `(a card)`. The header is the same on
-every page, so its problems are only under `rules` and `online-signed-in`.
+every page, so its problems are only under `rules` and `online-signed-in`. What is left there
+comes from the shared accounts header, which has to be fixed in its own package.
 "The page" under `region` means that content is outside any landmark.
 
 `--add` also puts new problems on the list. That is for a new page or a

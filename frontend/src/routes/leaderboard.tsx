@@ -103,7 +103,7 @@ export default function LeaderboardRoute() {
                 value={String(lb.perPage)}
                 onValueChange={(v) => lb.setPerPage(parseInt(v))}
               >
-                <SelectTrigger className="w-32">
+                <SelectTrigger className="w-32" aria-label="Games on each page">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -138,7 +138,7 @@ export default function LeaderboardRoute() {
                 lb.setFilters({ numPlayers: v === 'all' ? null : parseInt(v) })
               }
             >
-              <SelectTrigger className="w-36">
+              <SelectTrigger className="w-36" aria-label="Number of players">
                 <SelectValue placeholder="Players" />
               </SelectTrigger>
               <SelectContent>
@@ -156,7 +156,7 @@ export default function LeaderboardRoute() {
                 lb.setFilters({ rules: v === 'all' ? null : v })
               }
             >
-              <SelectTrigger className="w-36">
+              <SelectTrigger className="w-36" aria-label="Rules">
                 <SelectValue placeholder="Rules" />
               </SelectTrigger>
               <SelectContent>
@@ -212,7 +212,7 @@ export default function LeaderboardRoute() {
                 {showYourScore && (
                   <TableHead className="text-right">Your Score</TableHead>
                 )}
-                <TableHead className="w-20" />
+                <TableHead className="w-20"><span className="sr-only">View</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -246,7 +246,7 @@ export default function LeaderboardRoute() {
                             key={i}
                             className={cn(
                               'text-xs inline-flex items-center',
-                              p.is_bot && 'any-pointer-coarse:min-h-11',
+                              p.is_bot && 'whitespace-nowrap any-pointer-coarse:min-h-11',
                             )}
                           >
                             <SeatName name={p.name} bot={p.is_bot ? { strategy: p.bot_strategy } : null} />
@@ -295,11 +295,7 @@ export default function LeaderboardRoute() {
                   <PaginationItem>
                     <PaginationPrevious
                       onClick={() => handlePageChange(lb.page - 1)}
-                      className={
-                        lb.page <= 1
-                          ? 'pointer-events-none opacity-50'
-                          : 'cursor-pointer'
-                      }
+                      disabled={lb.page <= 1}
                     />
                   </PaginationItem>
                   {Array.from(
@@ -320,7 +316,6 @@ export default function LeaderboardRoute() {
                           <PaginationLink
                             isActive={pageIdx === lb.page}
                             onClick={() => handlePageChange(pageIdx)}
-                            className="cursor-pointer"
                           >
                             {pageIdx}
                           </PaginationLink>
@@ -331,11 +326,7 @@ export default function LeaderboardRoute() {
                   <PaginationItem>
                     <PaginationNext
                       onClick={() => handlePageChange(lb.page + 1)}
-                      className={
-                        lb.page >= totalPages
-                          ? 'pointer-events-none opacity-50'
-                          : 'cursor-pointer'
-                      }
+                      disabled={lb.page >= totalPages}
                     />
                   </PaginationItem>
                 </PaginationContent>

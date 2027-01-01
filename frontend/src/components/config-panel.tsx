@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -103,20 +104,20 @@ export default function ConfigPanel({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Number of games</label>
+          <Field label="Number of games">{(control) => (
             <Input
+              {...control}
               type="number"
               value={numGames}
               onChange={(e) => setNumGames(parseInt(e.target.value) || 1)}
               min={1}
               max={1000000}
             />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Seed</label>
+          )}</Field>
+          <Field label="Seed">{(control) => (
             <div className="flex flex-wrap gap-2">
               <Input
+                {...control}
                 type="number"
                 value={seed}
                 onChange={(e) => setSeed(parseInt(e.target.value) || 0)}
@@ -131,21 +132,20 @@ export default function ConfigPanel({
                 Random
               </Button>
             </div>
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Max turns/round</label>
+          )}</Field>
+          <Field label="Max turns/round">{(control) => (
             <Input
+              {...control}
               type="number"
               value={maxTurns}
               onChange={(e) => setMaxTurns(parseInt(e.target.value) || 100)}
               min={100}
               max={100000}
             />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Rules</label>
+          )}</Field>
+          <Field label="Rules">{(control) => (
             <Select value={selectedRules} onValueChange={setSelectedRules}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full" {...control}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -154,11 +154,10 @@ export default function ConfigPanel({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Number of players</label>
+          )}</Field>
+          <Field label="Number of players">{(control) => (
             <Select value={String(playerCount)} onValueChange={(v) => setPlayerCount(parseInt(v))}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full" {...control}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -167,7 +166,7 @@ export default function ConfigPanel({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          )}</Field>
         </div>
 
         <Collapsible>
@@ -183,7 +182,7 @@ export default function ConfigPanel({
           <legend className="text-sm font-medium px-1">Player Strategies</legend>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-2">
             <Select value={bulkStrategy} onValueChange={setBulkStrategy}>
-              <SelectTrigger className="w-full sm:w-48">
+              <SelectTrigger className="w-full sm:w-48" aria-label="Strategy for all players">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -203,11 +202,11 @@ export default function ConfigPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {playerStrategies.map((strat, i) => (
               <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <label className="w-full shrink-0 text-sm text-muted-foreground sm:w-20">
+                <span className="w-full shrink-0 text-sm text-muted-foreground sm:w-20">
                   Player {i + 1}:
-                </label>
+                </span>
                 <Select value={strat} onValueChange={(v) => updateStrategy(i, v)}>
-                  <SelectTrigger className="min-w-0 flex-1 basis-20">
+                  <SelectTrigger className="min-w-0 flex-1 basis-20" aria-label={`Strategy of player ${i + 1}`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -222,7 +221,7 @@ export default function ConfigPanel({
                     value={strat === 'Genetic' ? '__latest__' : strat.slice(8)}
                     onValueChange={(v) => updateStrategy(i, v === '__latest__' ? 'Genetic' : `Genetic:${v}`)}
                   >
-                    <SelectTrigger className="w-32 shrink-0 text-xs">
+                    <SelectTrigger className="w-32" aria-label={`Generation of player ${i + 1}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

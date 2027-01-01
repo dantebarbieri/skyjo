@@ -877,7 +877,7 @@ function NetworkDiagram({ model }: { model: GeneticModelData }) {
   }
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto" role="region" aria-label="Network diagram" tabIndex={0}>
       <svg
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         className="w-full max-w-[900px] min-w-[400px] sm:min-w-[600px] mx-auto"

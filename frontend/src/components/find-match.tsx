@@ -155,7 +155,7 @@ export function FindMatch() {
         {state.state === 'none' && (
           <div className="flex gap-2">
             <Select value={pool} onValueChange={setPool}>
-              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-32" aria-label="Kind of match"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {config.pools.map(p => (
                   <SelectItem key={p.pool} value={p.pool}>{POOL_LABELS[p.pool] ?? p.pool}</SelectItem>

@@ -104,12 +104,12 @@ function GameList({ games, onNew, onRematch, onDelete }: {
                           {new Date(g.startedAt).toLocaleString()}
                         </span>
                       </div>
-                      <div className="text-sm truncate mt-1">
+                      <div className="text-sm mt-1">
                         {g.result
                           ? `Won by ${g.result.winners.map((w) => names[w]).join(' & ')}`
                           : `In progress · round ${g.rounds.length}`}
                       </div>
-                      <div className="text-xs text-muted-foreground truncate">
+                      <div className="text-sm text-muted-foreground">
                         {st.map((s) => `${names[s.seatId]} ${s.total}`).join(' · ')}
                       </div>
                     </Link>
@@ -366,7 +366,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
         </p>
       )}
 
-      <div ref={tableRef} className="overflow-x-auto rounded-lg border bg-card">
+      <div ref={tableRef} className="relative overflow-x-auto rounded-lg border bg-card">
         <table className="text-sm border-collapse w-full">
           <thead>
             <tr className="bg-muted/50">
@@ -377,7 +377,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
                 </th>
               ))}
               <th className="p-2 text-left font-medium">Went out</th>
-              <th className="p-2" />
+              <th className="p-2"><span className="sr-only">Delete</span></th>
             </tr>
           </thead>
           <tbody>

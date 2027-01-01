@@ -247,7 +247,7 @@ accounts-header {
   background-size: cover;
 }
 
-/* The same where words run across it. */
+/* The same for the large tiles of a pane. */
 .mosaic-large {
   background-image: url("./assets/mosaic-large.svg");
 }

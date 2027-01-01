@@ -73,7 +73,8 @@ export default function ReplayRoute() {
     case 'ok':
       return (
         <>
-          <div className="mx-auto flex max-w-5xl justify-end sm:px-4">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 sm:px-4">
+            <h1 className="text-4xl">Replay</h1>
             <ShareReplay localRef={id} />
           </div>
           <ReplayViewer bundle={state.bundle} />

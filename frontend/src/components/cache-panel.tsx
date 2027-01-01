@@ -81,7 +81,7 @@ export default function CachePanel({ onLoad }: CachePanelProps) {
                 <TableHead className="text-right">Seed</TableHead>
                 <TableHead>Histories</TableHead>
                 <TableHead>Saved</TableHead>
-                <TableHead></TableHead>
+                <TableHead><span className="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

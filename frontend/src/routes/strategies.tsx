@@ -70,7 +70,7 @@ function PriorityRuleItem({
   return (
     <li className="py-1">
       <Collapsible>
-        <CollapsibleTrigger className="w-full text-left group cursor-pointer">
+        <CollapsibleTrigger className="group min-h-11 w-full cursor-pointer text-left">
           <div className="flex items-start gap-1">
             <div className="flex-1">{content}</div>
             <span className="text-muted-foreground text-xs shrink-0 mt-1 group-data-[state=open]:rotate-90 transition-transform">
@@ -107,7 +107,7 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
           <span className="text-sm">{node.action}</span>
           {node.detail && (
             <Collapsible>
-              <CollapsibleTrigger className="text-xs text-muted-foreground cursor-pointer hover:text-foreground ml-1">
+              <CollapsibleTrigger className="ml-1 min-h-11 cursor-pointer text-xs text-muted-foreground underline underline-offset-4">
                 [details]
               </CollapsibleTrigger>
               <CollapsibleContent>
@@ -178,9 +178,9 @@ function PhaseSection({
 }) {
   return (
     <div className="space-y-2">
-      <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+      <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
         {PHASE_LABELS[phase.phase] ?? phase.label}
-      </h4>
+      </h3>
       <LogicRenderer logic={phase.logic} />
     </div>
   );
@@ -211,7 +211,7 @@ function StrategyDetail({
       {/* Header */}
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <h2 className="text-3xl">{strategy.name}</h2>
+          <h1 className="text-3xl">{strategy.name}</h1>
           <Badge className={cn('text-xs', COMPLEXITY_COLORS[strategy.complexity])}>
             {strategy.complexity}
           </Badge>
@@ -260,17 +260,17 @@ function StrategyDetail({
       {/* Decision Phases / Neural Network */}
       {strategy.name === 'Genetic' ? (
         <div className="space-y-5">
-          <h3 className="text-lg font-semibold">Neural Network</h3>
+          <h2 className="text-lg font-semibold">Neural Network</h2>
           <NeuralNetworkViz />
           <Separator />
-          <h3 className="text-lg font-semibold">Decision Logic</h3>
+          <h2 className="text-lg font-semibold">Decision Logic</h2>
           {strategy.phases.map((phase) => (
             <PhaseSection key={phase.phase} phase={phase} />
           ))}
         </div>
       ) : (
         <div className="space-y-5">
-          <h3 className="text-lg font-semibold">Decision Logic</h3>
+          <h2 className="text-lg font-semibold">Decision Logic</h2>
           {strategy.phases.map((phase) => (
             <PhaseSection key={phase.phase} phase={phase} />
           ))}
@@ -280,13 +280,13 @@ function StrategyDetail({
       {/* Concepts Used */}
       {usedConcepts.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-lg font-semibold">Concepts Used</h3>
+          <h2 className="text-lg font-semibold">Concepts Used</h2>
           <div className="space-y-2">
             {usedConcepts.map((c) => (
-              <div key={c.id} className="flex gap-2 items-start text-sm">
+              <div key={c.id} className="flex flex-wrap items-center gap-x-2 text-sm">
                 <a
                   href={`#concept-${c.id}`}
-                  className="shrink-0 font-medium text-primary hover:underline"
+                  className="inline-flex min-h-11 shrink-0 items-center font-medium text-primary underline underline-offset-4"
                 >
                   {c.label}
                 </a>
@@ -305,9 +305,9 @@ function StrategyDetail({
 function CommonConceptsSection({ concepts }: { concepts: CommonConcept[] }) {
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-semibold" id="common-concepts">
+      <h2 className="text-lg font-semibold" id="common-concepts">
         Common Concepts
-      </h3>
+      </h2>
       <p className="text-sm text-muted-foreground">
         Shared techniques used by multiple strategies.
       </p>
@@ -351,9 +351,9 @@ function StrategyNav({
     <>
       {/* Desktop: vertical sidebar */}
       <nav className="hidden lg:block sticky top-20 space-y-1 min-w-44">
-        <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-2">
+        <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-2">
           Strategies
-        </h3>
+        </h2>
         {strategies.map((s) => (
           <button
             key={s.name}

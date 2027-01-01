@@ -304,8 +304,10 @@ export default function PlayOnlineRoute() {
     );
   }
 
+  const inLobby = game.roomState && !game.gameState;
   return (
     <div className="space-y-4">
+      {!inLobby && <h1 className="sr-only">Online game</h1>}
       <ConnectionIndicator
         status={game.connectionStatus}
         roomCode={roomCode}
@@ -677,7 +679,7 @@ function Lobby({
     <Card>
       <CardContent className="space-y-4">
         <div className="text-center">
-          <h2 className="text-3xl">Room {state.room_code}</h2>
+          <h1 className="text-3xl">Room {state.room_code}</h1>
           <p className="text-sm text-muted-foreground">
             {state.rules} rules
           </p>
@@ -756,7 +758,7 @@ function Lobby({
         )}
 
         <div className="space-y-2">
-          <h3 className="font-medium text-sm">Players</h3>
+          <h2 className="font-sans font-semibold">Players</h2>
           {state.players.map((player, i) => (
             <div
               key={i}
@@ -794,7 +796,7 @@ function Lobby({
                         generation={state.genetic_generation}
                       />
                     ) : (
-                      <span className="truncate">{player.name}</span>
+                      <span>{player.name}</span>
                     )}
                     {!matchmade && i === state.creator && (
                       <Badge className="bg-mid text-on-mid text-xs py-0 px-1">host</Badge>
@@ -1221,7 +1223,7 @@ function OnlinePlayBoard({
 
       {/* Status bar */}
       <div className="text-center space-y-1">
-        <h3 className={cn(
+        <h2 className={cn(
           'text-lg font-semibold flex items-center justify-center gap-2',
           state.is_final_turn && 'text-last'
         )}>
@@ -1232,7 +1234,7 @@ function OnlinePlayBoard({
           {turnDeadlineSecs != null && turnDeadlineSecs > 0 && (
             <TurnTimer key={deadlineKey} deadlineSecs={turnDeadlineSecs} />
           )}
-        </h3>
+        </h2>
         <p className="text-sm text-muted-foreground">
           Round {state.round_number + 1}
         </p>
@@ -1366,7 +1368,7 @@ function OnlinePlayBoard({
                 !isActive && boardPlayerIdx !== state.going_out_player && 'border-border',
               )}
             >
-              <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
+              <h3 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
                 <SeatName name={getPlayerName(state, boardPlayerIdx)} bot={seatBots[boardPlayerIdx]} live />
                 {boardPlayerIdx === playerIndex && (
                   <Badge variant="outline" className="text-xs py-0">you</Badge>
@@ -1374,7 +1376,7 @@ function OnlinePlayBoard({
                 {boardPlayerIdx === state.going_out_player && (
                   <span className="text-xs font-semibold text-last ml-1">went out</span>
                 )}
-              </h4>
+              </h3>
               <div className="flex gap-0.5 sm:gap-1">
                 {Array.from({ length: num_cols }, (_, c) => {
                   const clearInfo = pendingClearColumns?.find(
@@ -1504,7 +1506,7 @@ function OnlineRoundSummary({
                 playerIdx === going_out_player && 'border-last border-2'
               )}
             >
-              <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
+              <h3 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
                 <SeatName name={getPlayerName(state, playerIdx)} bot={seatBots[playerIdx]} live />
                 {playerIdx === going_out_player && (
                   <span className="text-xs text-last">(went out)</span>
@@ -1517,7 +1519,7 @@ function OnlineRoundSummary({
                     {roundReady[playerIdx] ? '✓' : '…'}
                   </span>
                 )}
-              </h4>
+              </h3>
               <div
                 className="grid gap-0.5 sm:gap-1"
                 style={{ gridTemplateColumns: `repeat(${state.num_cols}, 1fr)` }}
@@ -1535,7 +1537,7 @@ function OnlineRoundSummary({
           ))}
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">

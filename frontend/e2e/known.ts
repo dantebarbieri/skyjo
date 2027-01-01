@@ -24,6 +24,8 @@ const WITH_HEADER = ['rules', 'online-signed-in'];
 
 /** Waits until everything that moves has come to rest. */
 async function settled(page: Page) {
+  // Counted anew each time, or a page that is about to change its theme passes as settled.
+  await page.evaluate(() => { (window as unknown as { still?: number }).still = 0; });
   await page.waitForFunction(() => {
     const still = document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity);
     const w = window as unknown as { still?: number };

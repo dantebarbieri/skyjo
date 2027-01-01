@@ -120,7 +120,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <span>{histories.length} games</span>
             <Select value={String(pageSize)} onValueChange={(v) => { setPageSize(parseInt(v)); setPage(0); }}>
-              <SelectTrigger className="w-20 h-8">
+              <SelectTrigger className="w-32" aria-label="Games on each page">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -136,10 +136,10 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
             placeholder="Search seed..."
             value={seedFilter}
             onChange={(e) => { setSeedFilter(e.target.value); setPage(0); }}
-            className="w-24 sm:w-32 h-8 text-sm"
+            aria-label="Search seed" className="w-40"
           />
           <Select value={winnerFilter} onValueChange={(v) => { setWinnerFilter(v); setPage(0); }}>
-            <SelectTrigger className="w-24 sm:w-32 h-8">
+            <SelectTrigger className="w-40" aria-label="Winner">
               <SelectValue placeholder="Winner" />
             </SelectTrigger>
             <SelectContent>
@@ -167,7 +167,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
               <TableHead className="text-right cursor-pointer select-none hidden md:table-cell" onClick={() => toggleSort('clears')}>Col Clears{sortIndicator('clears')}</TableHead>
               <TableHead>Winner</TableHead>
               <TableHead className="cursor-pointer select-none hidden md:table-cell" onClick={() => toggleSort('score')}>Scores{sortIndicator('score')}</TableHead>
-              <TableHead className="w-20"></TableHead>
+              <TableHead className="w-20"><span className="sr-only">View</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -220,7 +220,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
                     <Button
                       size="sm"
                       variant={selectedIndex === originalIndex ? 'default' : 'outline'}
-                      className="h-7 text-xs"
+                      className="text-sm"
                       onClick={() => onView(h, originalIndex)}
                     >
                       View
@@ -243,7 +243,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
                 <PaginationItem>
                   <PaginationPrevious
                     onClick={() => handlePageChange(page - 1)}
-                    className={page === 0 ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                    disabled={page === 0}
                   />
                 </PaginationItem>
                 {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
@@ -262,7 +262,6 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
                       <PaginationLink
                         isActive={pageIdx === page}
                         onClick={() => handlePageChange(pageIdx)}
-                        className="cursor-pointer"
                       >
                         {pageIdx + 1}
                       </PaginationLink>
@@ -272,7 +271,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
                 <PaginationItem>
                   <PaginationNext
                     onClick={() => handlePageChange(page + 1)}
-                    className={page >= totalPages - 1 ? 'pointer-events-none opacity-50' : 'cursor-pointer'}
+                    disabled={page >= totalPages - 1}
                   />
                 </PaginationItem>
               </PaginationContent>

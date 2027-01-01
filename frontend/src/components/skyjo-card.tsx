@@ -26,10 +26,11 @@ const SIZES = {
   lg: 'w-[min(4.5rem,20vw)] aspect-[72/104] text-[44px]',
 };
 
+/** Small cards have no room for corner numbers that can be read. */
 const CORNER_SIZES = {
-  sm: 'text-[7px] w-[12px] h-[12px]',
-  md: 'text-[9px] w-[14px] h-[14px]',
-  lg: 'text-[11px] w-[16px] h-[16px]',
+  sm: 'hidden',
+  md: 'text-[12px] w-[17px] h-[17px]',
+  lg: 'text-[13px] w-[20px] h-[20px]',
 };
 
 const MAX_TILT = 10; // degrees
@@ -125,7 +126,7 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
         }}
       >
-        <span className="relative font-display text-white font-black tracking-wide text-center leading-tight" style={{ fontSize: size === 'sm' ? '12px' : size === 'md' ? '16px' : '21px' }}>
+        <span className="relative font-display text-white font-black tracking-wide text-center leading-tight" style={{ fontSize: size === 'sm' ? '14px' : size === 'md' ? '16px' : '21px' }}>
           SKYJO
         </span>
       </div>
@@ -152,7 +153,7 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
       }}
     >
       {/* Top-left corner number in white circle */}
-      <div className={cn(
+      <div aria-hidden className={cn(
         'absolute top-0.5 left-0.5 rounded-full flex items-center justify-center font-bold',
         'bg-white',
         CORNER_SIZES[size]
@@ -161,7 +162,7 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
       </div>
 
       {/* Bottom-right corner number in white circle, rotated */}
-      <div className={cn(
+      <div aria-hidden className={cn(
         'absolute bottom-0.5 right-0.5 rounded-full flex items-center justify-center font-bold rotate-180',
         'bg-white',
         CORNER_SIZES[size]
