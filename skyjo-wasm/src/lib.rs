@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
 use skyjo_core::genetic_nn;
+mod review;
 use skyjo_core::{
     BotMove, ClearerStrategy, DefensiveStrategy, GamblerStrategy, Game, GeneticStrategy,
     GreedyStrategy, InteractiveGame, MimicStrategy, PlayerAction, RandomStrategy, Rules,

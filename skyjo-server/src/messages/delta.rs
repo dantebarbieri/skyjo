@@ -155,6 +155,7 @@ mod tests {
             going_out_player: None,
             is_final_turn: false,
             last_column_clears: vec![],
+            review: None,
         }
     }
 

@@ -47,7 +47,7 @@ export interface ReplayBundle {
 }
 
 export type ReplayLoad =
-  | { status: 'ok'; bundle: ReplayBundle }
+  | { status: 'ok'; bundle: ReplayBundle; ownSeat?: number }
   | { status: 'unsupported'; raw: unknown }
   | { status: 'unavailable' };
 
@@ -79,7 +79,9 @@ export async function loadReplay(
   }, fetchImpl);
   if (!res.ok) return { status: 'unavailable' };
   const raw: unknown = await res.json();
-  return isSupportedBundle(raw) ? { status: 'ok', bundle: raw } : { status: 'unsupported', raw };
+  const seat = token && res.headers.get('x-skyjo-seat');
+  const ownSeat = seat && /^[0-7]$/.test(seat) ? Number(seat) : undefined;
+  return isSupportedBundle(raw) ? { status: 'ok', bundle: raw, ownSeat } : { status: 'unsupported', raw };
 }
 
 /** A public copy: only the sharer and the bots have their own names in it. */

@@ -85,6 +85,10 @@ test('a game is played to its end', async ({ page }) => {
   }).toPass();
   await expect(page.getByText(/^(Sample .*|You) wins? with/)).toBeVisible();
   await expect(page.getByRole('row', { name: /Sample/ }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Game review' })).toContainText('Draw luck');
+  await page.getByRole('combobox', { name: 'Review player' }).selectOption('1');
+  await page.getByRole('button', { name: /See all .* decisions/ }).click();
+  await expect(page.getByRole('region', { name: 'Game review' })).toContainText('Round 1');
   await button(page, 'Play again').click();
   await expect(button(page, 'Start game')).toBeVisible();
 });

@@ -191,7 +191,17 @@ export const PlayerActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ContinueToNextRound') }),
 ]);
 
+export const ReviewsSchema = z.array(z.object({
+  choices: z.array(z.object({
+    round: z.number(), turn: z.number(), played: z.string(), alternative: z.string(),
+    advantage: z.number(), agrees: z.boolean(),
+  })),
+  draws: z.number(), luck: z.number(),
+  estimate: z.tuple([z.number().int(), z.number().int(), z.number().int()]).nullable(),
+}));
+
 export const InteractiveGameStateSchema = z.object({
+  review: ReviewsSchema.optional(),
   num_players: z.number().int().min(2).max(8),
   player_names: z.array(z.string()),
   num_rows: z.number().int().positive(),

@@ -146,6 +146,8 @@ pub struct InteractiveGameState {
     pub going_out_player: Option<usize>,
     pub is_final_turn: bool,
     pub last_column_clears: Vec<ColumnClearEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Vec<crate::review::Review>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -210,6 +212,8 @@ pub struct InteractiveGame {
     current_round_dealt_hands: Vec<Vec<CardValue>>,
     current_round_setup_flips: Vec<Vec<usize>>,
     current_round_turns: Vec<TurnRecord>,
+    // One calculation for all connected seats. GameOver is terminal.
+    review_cache: std::sync::OnceLock<Option<Vec<crate::review::Review>>>,
 }
 
 impl InteractiveGame {
@@ -273,6 +277,7 @@ impl InteractiveGame {
             current_round_dealt_hands: Vec::new(),
             current_round_setup_flips: Vec::new(),
             current_round_turns: Vec::new(),
+            review_cache: std::sync::OnceLock::new(),
         };
 
         game.deal_round()?;
@@ -868,6 +873,7 @@ impl InteractiveGame {
             going_out_player: self.going_out_player,
             is_final_turn: self.going_out_player.is_some(),
             last_column_clears: self.last_column_clears.clone(),
+            review: self.finished_review(),
         }
     }
 
@@ -912,7 +918,15 @@ impl InteractiveGame {
             going_out_player: self.going_out_player,
             is_final_turn: self.going_out_player.is_some(),
             last_column_clears: self.last_column_clears.clone(),
+            review: self.finished_review(),
         }
+    }
+
+    fn finished_review(&self) -> Option<Vec<crate::review::Review>> {
+        if !self.is_game_over() {
+            return None;
+        }
+        self.review_cache.get_or_init(|| self.review()).clone()
     }
 
     /// Build a `GameHistory` from the recorded game data.
@@ -1143,7 +1157,7 @@ impl InteractiveGame {
 
     /// Build a StrategyView for the given player from the current game state.
     /// All boards are shown as visible slots (hidden cards have no value revealed).
-    fn build_strategy_view(&self, player: usize) -> StrategyView {
+    pub(crate) fn build_strategy_view(&self, player: usize) -> StrategyView {
         let my_board = self.boards[player].visible_view();
         let mut opponent_boards = Vec::with_capacity(self.num_players - 1);
         let mut opponent_indices = Vec::with_capacity(self.num_players - 1);
