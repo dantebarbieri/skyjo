@@ -108,6 +108,7 @@ fn router(persistence: &Persistence) -> axum::Router {
             "/api/replays/{local_ref}",
             axum::routing::get(skyjo_server::get_replay_bundle),
         )
+        .nest("/api", skyjo_server::shared::routes())
         .with_state(state)
 }
 
@@ -462,4 +463,68 @@ async fn submissions_are_rate_limited_per_account() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// On a shared device anyone can be a player's or a bot's name, and nothing
+/// else the browser sent is repeated either.
+#[tokio::test]
+async fn a_shared_local_game_repeats_nothing_that_was_typed() {
+    let Some((persistence, accounts, fake, _)) = setup().await else {
+        return;
+    };
+    let router = router(&persistence);
+    let alice = token(&fake, Uuid::new_v4(), AccountKind::Full);
+    for (bots, expected) in [
+        (["Typed Benedict", "Mia"], ["Alice", "Computer 2", "Mia"]),
+        (["alice", "Greedy"], ["Alice", "Mia", "Greedy"]),
+    ] {
+        let (record, _) = played_record(42, false);
+        let mut body = submission(record);
+        body["engine_build"] = "Typed build".into();
+        body["note"] = "Typed note".into();
+        let config = &mut body["record"]["config"];
+        config["mode"] = "Typed mode".into();
+        config["player_names"] = serde_json::json!(["Typed Grandma", bots[0], bots[1]]);
+        config["player_types"][1] = "Bot:Genetic:Typed generation".into();
+        let post = "/api/history/local";
+        let (status, json) = call(&router, "POST", post, Some(&alice), Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let local_ref: Uuid = json["local_ref"].as_str().unwrap().parse().unwrap();
+        // The same upload again is still the same game.
+        let (_, json) = call(&router, "POST", post, Some(&alice), Some(&body)).await;
+        assert_eq!(json["status"], "duplicate");
+
+        let uri = format!("/api/replays/{local_ref}/share");
+        let (status, json) = call(&router, "POST", &uri, Some(&alice), None).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let uri = format!("/api{}", json["url"].as_str().unwrap());
+        let (status, copy) = call(&router, "GET", &uri, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{copy}");
+        assert!(!copy.to_string().contains("Typed"));
+        for (i, name) in expected.iter().enumerate() {
+            assert_eq!(copy["header"]["seats"][i]["display_name"], *name);
+        }
+        for step in copy["steps"].as_array().unwrap() {
+            assert_eq!(
+                step["view_after"]["player_names"],
+                serde_json::json!(expected)
+            );
+        }
+        assert_eq!(copy["header"]["seats"][1]["bot_strategy"], "Genetic");
+
+        deliver(&accounts).await;
+        let report = fake.history(local_ref).unwrap();
+        assert_eq!(report.seats[0].display_name.as_deref(), Some("Alice"));
+
+        // Without the mark, the game is from before names came from the account.
+        sqlx::query(
+            "UPDATE game_rooms SET config = config #- '{local,account_name}' WHERE local_ref = $1",
+        )
+        .bind(local_ref)
+        .execute(persistence.pool())
+        .await
+        .unwrap();
+        let (_, copy) = call(&router, "GET", &uri, None, None).await;
+        assert_eq!(copy["header"]["seats"][0]["display_name"], "Player 1");
+    }
 }

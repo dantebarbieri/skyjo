@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::accounts::{Accounts, human_accounts, is_human};
+use crate::bot_names::{BOT_NAMES, same_name};
 use crate::error::ServerError;
 use crate::messages::PlayerSlotType;
 use crate::persistence::FinishedGame;
@@ -114,6 +115,38 @@ fn is_own_bot(seat: &SeatRecord, name: &str) -> bool {
     !is_human(seat) && !seat.was_human && !name.ends_with(" (Bot)")
 }
 
+/// What each bot is called in public, and `None` for people and their stand-ins.
+/// In a game from someone's device they may have named the bots after anyone,
+/// so only names that come with the game are kept.
+fn bot_names(seats: &[SeatRecord], names: &[String], shared_by: usize) -> Vec<Option<String>> {
+    let strategies = crate::room::available_strategies();
+    let ours = |name: &String| BOT_NAMES.contains(&name.as_str()) || strategies.contains(name);
+    let own: Vec<bool> = seats
+        .iter()
+        .zip(names)
+        .map(|(seat, name)| is_own_bot(seat, name))
+        .collect();
+    let mut public: Vec<Option<String>> = names
+        .iter()
+        .zip(&own)
+        .map(|(name, &own)| (own && ours(name)).then(|| name.clone()))
+        .collect();
+    let mut taken = vec![names[shared_by].clone()];
+    taken.extend(public.iter().flatten().cloned());
+    for i in (0..names.len()).filter(|&i| own[i]) {
+        if public[i].is_some() {
+            continue;
+        }
+        let number = i + 1;
+        let free = std::iter::once(format!("Computer {number}"))
+            .chain((1..).map(|n| format!("Computer {number} ({n})")))
+            .find(|name| !taken.iter().any(|t| same_name(t, name)));
+        taken.extend(free.clone());
+        public[i] = free;
+    }
+    public
+}
+
 /// The strategy without what follows it: a host can write anything after
 /// "Genetic", and saved generations have names.
 fn public_strategy(strategy: &str) -> Option<String> {
@@ -131,6 +164,7 @@ pub fn build(game: &FinishedGame, sharer: Uuid) -> Option<PublicReplay> {
         bundle,
         seats: records,
         player_names,
+        typed_name,
     } = game;
     let ReplayBundle {
         replay_format,
@@ -163,13 +197,13 @@ pub fn build(game: &FinishedGame, sharer: Uuid) -> Option<PublicReplay> {
     let shared_by = records
         .iter()
         .position(|r| is_human(r) && r.account_id == Some(sharer))?;
-    let visible: Vec<SharedSeat> = records
+    let bots = bot_names(records, player_names, shared_by);
+    let visible: Vec<SharedSeat> = player_names
         .iter()
-        .zip(player_names)
         .enumerate()
-        .map(|(i, (record, name))| SharedSeat {
-            name,
-            public: i == shared_by || is_own_bot(record, name),
+        .map(|(i, name)| SharedSeat {
+            name: bots[i].as_deref().unwrap_or(name),
+            public: (i == shared_by && !typed_name) || bots[i].is_some(),
         })
         .collect();
     let names: Arc<[String]> = shared_names(&visible).into();
@@ -535,6 +569,7 @@ mod tests {
             bundle: encode_bundle(&bundle).unwrap(),
             seats,
             player_names: config.player_names,
+            typed_name: false,
         }
     }
 
@@ -546,6 +581,7 @@ mod tests {
             bundle: encode_bundle(&bundle).unwrap(),
             seats: game.seats.clone(),
             player_names: game.player_names.clone(),
+            typed_name: game.typed_name,
         }
     }
 
@@ -609,6 +645,23 @@ mod tests {
 
         assert!(build(&game, ben).is_none(), "a bot had his seat");
         assert!(build(&game, Uuid::new_v4()).is_none());
+    }
+
+    /// Games uploaded before the account's name was put on its seat.
+    #[test]
+    fn a_name_typed_on_a_device_is_not_published() {
+        let ann = Uuid::new_v4();
+        let mut room = Room::new("R".into(), "Grandma".into(), 2, None, 0, 0);
+        room.players[0].account_id = Some(ann);
+        room.configure_slot(1, "Bot:Greedy").unwrap();
+        room.players[1].name = "Benedict".into();
+        room.start_game().unwrap();
+        play_to_end(&mut room);
+        let mut game = finished(&room);
+        game.typed_name = true;
+        let text = serde_json::to_string(&build(&game, ann).unwrap()).unwrap();
+        assert!(text.contains("Player 1") && text.contains("Computer 2"));
+        assert!(!text.contains("Grandma") && !text.contains("Benedict"));
     }
 
     #[test]

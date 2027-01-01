@@ -2326,8 +2326,8 @@ impl Persistence {
         &self,
         local_ref: Uuid,
     ) -> Result<Option<FinishedGame>, PersistenceError> {
-        let row: Option<(Vec<u8>, String, String)> = sqlx::query_as(
-            "SELECT r.bundle, g.seats::text, (g.config->'player_names')::text
+        let row: Option<(Vec<u8>, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT r.bundle, g.seats::text, (g.config->'player_names')::text, (g.config->'local')::text
              FROM game_replays r
              JOIN game_rooms g ON g.local_ref = r.local_ref
              WHERE r.local_ref = $1 AND g.status = 'finished'",
@@ -2335,8 +2335,11 @@ impl Persistence {
         .bind(local_ref)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|(bundle, seats, player_names)| {
+        row.map(|(bundle, seats, player_names, local)| {
+            let local: Option<crate::local_history::LocalGameInfo> =
+                serde_json::from_str(local.as_deref().unwrap_or("null"))?;
             Ok(FinishedGame {
+                typed_name: local.is_some_and(|l| !l.account_name),
                 bundle,
                 seats: serde_json::from_str(&seats)?,
                 player_names: serde_json::from_str(&player_names)?,
@@ -2373,6 +2376,8 @@ pub struct FinishedGame {
     pub seats: Vec<crate::resume::SeatRecord>,
     /// The names in the game, by seat.
     pub player_names: Vec<String>,
+    /// The person's name was typed on their device, so it may be anyone's.
+    pub typed_name: bool,
 }
 
 // ── Leaderboard response types ──────────────────────────────────────
