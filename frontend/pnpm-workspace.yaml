@@ -3,4 +3,5 @@ allowBuilds:
 overrides:
   "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.5.1.tgz"
   serialize-javascript: ">=7.0.5"
-  workbox-build>glob: "^15.0.0"
+  "glob@>=9 <15.0.14": "^15.0.14"
+  "minimatch@>=7 <11.0.25": "^11.0.25"
