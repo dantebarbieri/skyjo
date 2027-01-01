@@ -1,4 +1,4 @@
-import type { Slot } from '../types';
+import type { PlayerAction, Slot } from '../types';
 import { fetchAsPlayer } from '@/lib/online-session';
 import { API } from '@/lib/paths';
 
@@ -16,6 +16,9 @@ export interface ReplayView {
   round_number: number;
   phase: string;
   current_player: number;
+  /** Who had the first turn of the round, and who went out. */
+  starter?: number;
+  going_out_player?: number | null;
   boards: Slot[][];
   deck: number[];
   discard_piles: number[][];
@@ -26,6 +29,7 @@ export interface ReplayStep {
   idx: number;
   actor_seat?: number;
   label: string;
+  action?: PlayerAction | null;
   view_after: ReplayView;
 }
 
@@ -106,9 +110,4 @@ export async function loadShared(token: string): Promise<SharedLoad> {
   } catch {
     return { status: 'failed', busy: false };
   }
-}
-
-/** Board slot at (row, col); boards are column-major. */
-export function slotAt(view: ReplayView, player: number, row: number, col: number): Slot {
-  return view.boards[player][col * view.num_rows + row];
 }

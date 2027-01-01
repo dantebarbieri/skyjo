@@ -36,7 +36,7 @@ function linkClass(variant: LinkVariant, isActive: boolean) {
   );
 }
 
-function NavLinks({
+export function NavLinks({
   variant,
   onNavigate,
 }: {

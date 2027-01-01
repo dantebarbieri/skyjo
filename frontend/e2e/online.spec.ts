@@ -29,7 +29,7 @@ test('games from the version before go on after a deploy, and after the next one
     await expect(connected(person)).toBeVisible();
     people.push(person);
   }
-  await expect(page.getByRole('heading', { name: new RegExp(`^${game.names[0]}`) }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You', exact: true })).toBeVisible();
   await expect(offers(page).first()).toBeVisible();
   await playTogether(people, 3);
 
@@ -42,9 +42,9 @@ test('games from the version before go on after a deploy, and after the next one
   const late = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
   await keepSeat(late, { room_code: betweenRounds.room_code, session_token: betweenRounds.tokens[0], player_index: 0 });
   await late.goto(`${host.site}/rooms/${betweenRounds.room_code}`);
-  await expect(late.getByRole('heading', { name: 'Round 1 Complete' })).toBeVisible();
+  await expect(late.getByRole('heading', { name: 'Round 1 is over' })).toBeVisible();
   for (const [seat, name] of betweenRounds.names.entries()) {
-    await expect(late.getByRole('row', { name: new RegExp(`^${name}.* ${betweenRounds.scores[seat]}$`) }).first()).toBeVisible();
+    await expect(late.getByRole('row', { name: new RegExp(`^${name}.*\\s${betweenRounds.scores[seat]}$`) }).first()).toBeVisible();
   }
   host.close();
   await server.close();

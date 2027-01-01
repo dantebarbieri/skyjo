@@ -5,13 +5,13 @@ import { move, offers } from '../scripts/table.mjs';
 export { move, offers };
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-export const gameOver = (page: Page) => page.getByRole('heading', { name: /^Game Over/ });
-export const roundOver = (page: Page) => page.getByRole('heading', { name: /^Round \d+ Complete$/ });
-const nextRound = (page: Page) => page.getByRole('button', { name: /^(Next Round|Ready)/, disabled: false });
-/** "Ann's Turn", or "Ann's Final Turn!" */
+export const gameOver = (page: Page) => page.getByRole('heading', { name: /^Game over/ });
+export const roundOver = (page: Page) => page.getByRole('heading', { name: /^Round \d+ is over$/ });
+const nextRound = (page: Page) => page.getByRole('button', { name: /^(Next round|Ready for)/, disabled: false });
+/** "Ann's turn", "Ann's last turn", or "Your turn" for the one person at a device. */
 export const turnOf = (page: Page, name: string | RegExp) =>
-  page.getByRole('heading', { name: typeof name === 'string' ? new RegExp(`^${name}'s (Final )?Turn`) : name });
-export const deck = (page: Page) => page.getByRole('button', { name: /^Deck \(\d+\)/ });
+  page.getByRole('heading', { name: typeof name === 'string' ? new RegExp(`^(${name}'s|Your) (last )?turn`) : name });
+export const deck = (page: Page) => page.getByRole('button', { name: /^(Draw from the deck|Deck), \d+ cards/ });
 
 /** Does what the game asks for until `done`. */
 export async function playUntil(page: Page, done: () => Promise<boolean>) {
@@ -24,6 +24,13 @@ export async function playUntil(page: Page, done: () => Promise<boolean>) {
     expect(await done()).toBe(true);
   }).toPass({ timeout: 45_000, intervals: [0] });
 }
+
+/** The button that takes the top card of the discard pile. */
+export const take = (page: Page) => page.getByRole('button', { name: /^Take the/ });
+/** Turns the drawn card down, to turn over a card instead. */
+export const discard = (page: Page) => page.getByRole('button', { name: /^Discard the/ });
+/** The list of everyone but the player in front. */
+export const others = (page: Page) => page.getByRole('list', { name: /^Other players/ }).getByRole('listitem');
 
 /** Everything the table says about whose turn it is and what is open. */
 export const table = (page: Page) => page.locator('body').innerText();

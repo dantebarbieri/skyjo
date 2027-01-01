@@ -117,13 +117,14 @@ async function checkSite(browser, host, accounts) {
   check(await playTheComputer(ann), 'local game: the computer answers a move');
   await ann.reload();
   await button(ann, 'Resume Saved Game').click();
-  await ann.getByText('Bot Speed:').waitFor();
+  await ann.getByRole('heading', { name: /turn$/ }).waitFor();
   check(true, 'local game: resumed after a refresh');
   await ann.goto(site);
   await ann.getByRole('link', { name: /^Continue your game/ }).click();
-  await ann.getByText('Bot Speed:').waitFor();
+  await ann.getByRole('heading', { name: /turn$/ }).waitFor();
   check(true, 'home: goes on with the saved game');
 
+  await ann.goto(site);
   await button(ann, 'Light or dark').click();
   await ann.getByRole('radio', { name: 'Dark' }).check();
   await ann.reload();
@@ -432,7 +433,7 @@ async function checkSharing(browser, host, accounts, issuer) {
   await button(page, 'Start Game').click();
 
   const share = button(page, 'Share replay');
-  await page.getByRole('heading', { name: 'Game Over' }).waitFor({ timeout: 90_000 });
+  await page.getByRole('heading', { name: 'Game over' }).waitFor({ timeout: 90_000 });
   await share.waitFor();
   check(true, 'sharing: the finished game offers it');
   await share.click();

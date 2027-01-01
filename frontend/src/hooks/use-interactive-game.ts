@@ -41,14 +41,23 @@ export interface PendingColumnClear {
   column: number;
 }
 
-const COLUMN_CLEAR_DELAY_MS = 2500;
+/** How long a completed column stays to be seen. */
+export const COLUMN_CLEAR_DELAY_MS = 1200;
+
+/** Whether a move completed a column that should be shown before it leaves. */
+export function completesColumn(action: PlayerAction, state: InteractiveGameState): boolean {
+  return /^(DiscardAndFlip|KeepDeckDraw|PlaceDiscardDraw)$/.test(action.type)
+    && state.last_column_clears.length > 0
+    && state.action_needed.type !== 'RoundOver'
+    && state.action_needed.type !== 'GameOver';
+}
 
 /**
  * Build an intermediate "pre-clear" state from a post-clear state.
  * Replaces Cleared slots in the clearing columns with Revealed(card_value)
  * so the UI can show the matching column before it disappears.
  */
-function buildPreClearState(state: InteractiveGameState): InteractiveGameState {
+export function buildPreClearState(state: InteractiveGameState): InteractiveGameState {
   const { last_column_clears, num_rows } = state;
   if (last_column_clears.length === 0) return state;
 
@@ -93,7 +102,10 @@ interface UseInteractiveGame {
   error: string | null;
   roundHistory: RoundRecord[];
   showStartingPlayer: boolean;
-  startingPlayerIndex: number;
+  /** Who has the first turn of this round. Null while the first cards are turned over. */
+  startingPlayerIndex: number | null;
+  /** What led to `gameState`, if it came from a move. */
+  lastAction: PlayerAction | null;
   hasSavedGame: boolean;
   playerTypes: PlayerType[];
   gameId: number | null;
@@ -146,7 +158,7 @@ function extractRoundHistory(
   mod: typeof import('../../pkg/skyjo_wasm.js'),
   config: PlayConfig,
   actions: PlayerAction[],
-): { gameId: number; state: InteractiveGameState; roundHistory: RoundRecord[] } | { error: string } {
+): { gameId: number; state: InteractiveGameState; roundHistory: RoundRecord[]; starter: number | null } | { error: string } {
   const resultJson = mod.create_interactive_game(
     JSON.stringify({
       num_players: config.num_players,
@@ -163,6 +175,7 @@ function extractRoundHistory(
   const gameId: number = createData.game_id;
   let state: InteractiveGameState = createData.state;
   const roundHistory: RoundRecord[] = [];
+  let starter: number | null = null;
 
   for (const action of actions) {
     const actionResultJson = mod.apply_action(gameId, JSON.stringify(action));
@@ -173,6 +186,9 @@ function extractRoundHistory(
       return { error: actionErrorCheck.data.error };
     }
     const actionData = ApplyActionResponseSchema.parse(actionResult);
+    if (state.action_needed.type === 'ChooseInitialFlips') {
+      starter = actionData.state.action_needed.type === 'ChooseInitialFlips' ? null : actionData.state.current_player;
+    }
     state = actionData.state;
 
     // Capture round data
@@ -198,7 +214,7 @@ function extractRoundHistory(
     }
   }
 
-  return { gameId, state, roundHistory };
+  return { gameId, state, roundHistory, starter };
 }
 
 function loadSavedGame(): GameSaveData | null {
@@ -250,7 +266,8 @@ export function useInteractiveGame(): UseInteractiveGame {
   const [error, setError] = useState<string | null>(null);
   const [roundHistory, setRoundHistory] = useState<RoundRecord[]>([]);
   const [showStartingPlayer, setShowStartingPlayer] = useState(false);
-  const [startingPlayerIndex, setStartingPlayerIndex] = useState(0);
+  const [startingPlayerIndex, setStartingPlayerIndex] = useState<number | null>(null);
+  const [lastAction, setLastAction] = useState<PlayerAction | null>(null);
   const [hasSavedGame, setHasSavedGame] = useState(() => loadSavedGame() !== null);
   const [playerTypes, setPlayerTypes] = useState<PlayerType[]>([]);
   const [lastConfig, setLastConfig] = useState<PlayConfig | null>(null);
@@ -346,6 +363,8 @@ export function useInteractiveGame(): UseInteractiveGame {
       metaRef.current = newGameMeta();
       setClientGameId(metaRef.current.client_game_id);
       setPlayerTypes(config.player_types);
+      setLastAction(null);
+      setStartingPlayerIndex(null);
       setGameState(createData.state);
       setRoundHistory([]);
       setShowStartingPlayer(false);
@@ -381,6 +400,7 @@ export function useInteractiveGame(): UseInteractiveGame {
 
       const newState: InteractiveGameState = actionData.state;
       const newPhase = derivePhase(newState);
+      setLastAction(action);
 
       // Detect transition from initial_flips → playing (starting player popup)
       if (
@@ -416,8 +436,8 @@ export function useInteractiveGame(): UseInteractiveGame {
         }]);
       }
 
-      // Flip-triggered column clear: show pre-clear state with highlight, then apply real state after delay
-      const isFlipClear = action.type === 'DiscardAndFlip' && newState.last_column_clears.length > 0;
+      // A completed column: show pre-clear state with highlight, then apply real state after delay
+      const isFlipClear = completesColumn(action, newState);
       if (isFlipClear) {
         const preClearState = buildPreClearState(newState);
         const clearCols = newState.last_column_clears.map(c => ({
@@ -468,6 +488,7 @@ export function useInteractiveGame(): UseInteractiveGame {
       const botAction: PlayerAction = botData.action;
       const newState: InteractiveGameState = botData.state;
       const newPhase = derivePhase(newState);
+      setLastAction(botAction);
 
       // Track the bot's action for persistence (same as human actions)
       actionsRef.current = [...actionsRef.current, botAction];
@@ -506,8 +527,8 @@ export function useInteractiveGame(): UseInteractiveGame {
         }]);
       }
 
-      // Flip-triggered column clear: show pre-clear state with highlight, then apply real state after delay
-      const isFlipClear = botAction.type === 'DiscardAndFlip' && newState.last_column_clears.length > 0;
+      // A completed column: show pre-clear state with highlight, then apply real state after delay
+      const isFlipClear = completesColumn(botAction, newState);
       if (isFlipClear) {
         const preClearState = buildPreClearState(newState);
         const clearCols = newState.last_column_clears.map(c => ({
@@ -567,6 +588,8 @@ export function useInteractiveGame(): UseInteractiveGame {
       actionsRef.current = [...actionsRef.current, action];
 
       const newState: InteractiveGameState = actionData.state;
+      setLastAction(null);
+      setStartingPlayerIndex(null);
       setGameState(newState);
       setPhase(derivePhase(newState));
 
@@ -606,6 +629,8 @@ export function useInteractiveGame(): UseInteractiveGame {
         saveData.config.player_types ||
         Array(saveData.config.num_players).fill('Human' as PlayerType)
       );
+      setLastAction(null);
+      setStartingPlayerIndex(result.starter);
       setGameState(result.state);
       setRoundHistory(result.roundHistory);
       setShowStartingPlayer(false);
@@ -712,6 +737,7 @@ export function useInteractiveGame(): UseInteractiveGame {
     roundHistory,
     showStartingPlayer,
     startingPlayerIndex,
+    lastAction,
     hasSavedGame,
     playerTypes,
     gameId: gameIdRef.current,

@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { SeatName } from '@/components/seat-name';
 import { ShareReplay } from '@/components/share-replay';
-import SkyjoCard, { PileCard } from '@/components/skyjo-card';
+import { GameTable } from '@/components/table/game-table';
+import { readMove, viewOfReplay } from '@/components/table/view';
+import { tellMove, tellNews } from '@/components/table/words';
 import { useSharedAccount } from '@/lib/shared-accounts';
-import { loadReplay, slotAt, type ReplayBundle, type ReplayLoad } from '@/lib/replay-bundle';
+import { loadReplay, type ReplayBundle, type ReplayLoad } from '@/lib/replay-bundle';
 
 type State =
   | { status: 'loading' }
@@ -73,14 +74,20 @@ export default function ReplayRoute() {
     case 'ok':
       return (
         <>
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 sm:px-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-4xl">Replay</h1>
             <ShareReplay localRef={id} />
           </div>
-          <ReplayViewer bundle={state.bundle} />
+          <ReplayViewer bundle={state.bundle} near={seatIn(state.bundle, shared.account?.name)} />
         </>
       );
   }
+}
+
+/** The seat of the account, or else the first person's. */
+function seatIn(bundle: ReplayBundle, name?: string): number {
+  const people = bundle.header.seats.filter((seat) => !seat.bot_strategy || seat.stand_in);
+  return (people.find((seat) => seat.display_name === name) ?? people[0])?.seat ?? 0;
 }
 
 function Message({ children }: { children: React.ReactNode }) {
@@ -97,73 +104,61 @@ function download(id: string, raw: unknown) {
   URL.revokeObjectURL(url);
 }
 
-/** Opens at the end, or at `first`. */
-export function ReplayViewer({ bundle, first }: { bundle: ReplayBundle; first?: number }) {
+/** Opens at the end, or at `first`, with the cards of `near` in front. */
+export function ReplayViewer({ bundle, first, near = 0 }: { bundle: ReplayBundle; first?: number; near?: number }) {
   const last = bundle.steps.length - 1;
   const [index, setIndex] = useState(first ?? last);
-  const step = bundle.steps[Math.min(index, last)];
-  const view = step.view_after;
+  const at = Math.min(index, last);
+  const step = bundle.steps[at];
   const outcome = bundle.header.outcome;
-  const botAt = (p: number) => {
-    const seat = bundle.header.seats.find((s) => s.seat === p);
-    return seat?.bot_strategy ? { strategy: seat.bot_strategy, standIn: seat.stand_in } : null;
-  };
-  const control = 'grow px-2 sm:grow-0 sm:px-4';
+  const bots = useMemo(
+    () => step.view_after.player_names.map((_, p) => {
+      const seat = bundle.header.seats.find((s) => s.seat === p);
+      return seat?.bot_strategy ? { strategy: seat.bot_strategy, standIn: seat.stand_in } : null;
+    }),
+    [bundle],
+  );
+  const view = useMemo(() => viewOfReplay(step.view_after, bots), [step, bots]);
+  const caption = useMemo(() => {
+    const before = bundle.steps[at - 1];
+    const from = before && viewOfReplay(before.view_after, bots);
+    const move = from && readMove(from, view, step.action);
+    if (!move) return step.label;
+    return [tellMove(view, move, null), ...tellNews(from, view, null)].join(' ');
+  }, [bundle, at, view, bots]);
+  const winners = at === last && outcome ? outcome.winners.map((p) => view.names[p]) : [];
+  const button = 'min-w-0 grow basis-0 px-1';
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 py-4 sm:px-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" className={control} onClick={() => setIndex(0)} disabled={index === 0}>
-          First
-        </Button>
-        <Button variant="outline" className={control} onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={index === 0}>
-          Previous
-        </Button>
-        <input
-          type="range"
-          aria-label="Step"
-          min={0}
-          max={last}
-          value={index}
-          onChange={(e) => setIndex(Number(e.target.value))}
-          className="order-first h-11 basis-full sm:order-none sm:flex-1"
-        />
-        <Button variant="outline" className={control} onClick={() => setIndex((i) => Math.min(last, i + 1))} disabled={index === last}>
-          Next
-        </Button>
-        <Button variant="outline" className={control} onClick={() => setIndex(last)} disabled={index === last}>
-          Last
-        </Button>
-      </div>
-      <div className="text-sm text-muted-foreground">
-        Step {index} of {last} · Round {view.round_number + 1} · <span data-testid="step-label">{step.label}</span>
-      </div>
-      <div className="flex items-center gap-4">
-        <PileCard value={null} label="Deck" count={view.deck.length} size="sm" />
-        {view.discard_piles.map((pile, i) => (
-          <PileCard key={i} value={pile.length ? pile[pile.length - 1] : null} label="Discard" count={pile.length} size="sm" />
-        ))}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {view.boards.map((_, p) => (
-          <div key={p} className="rounded-lg border bg-card p-3">
-            <div className="mb-2 flex justify-between gap-2 text-sm font-medium">
-              <span>
-                <SeatName name={view.player_names[p]} bot={botAt(p)} />
-                {outcome && index === last && outcome.winners.includes(p) ? ' (Winner)' : ''}
-              </span>
-              <span>Total {view.cumulative_scores[p]}</span>
-            </div>
-            <div className="grid w-fit gap-1" style={{ gridTemplateColumns: `repeat(${view.num_cols}, minmax(0, 2.5rem))` }}>
-              {Array.from({ length: view.num_rows }, (_, row) =>
-                Array.from({ length: view.num_cols }, (_, col) => (
-                  <SkyjoCard key={`${row}-${col}`} slot={slotAt(view, p, row, col)} size="sm" className="aspect-5/7 h-auto w-full" />
-                )),
-              )}
-            </div>
+    <div className="-mx-4 flex flex-col overflow-clip border-y sm:mx-0 sm:rounded-lg sm:border">
+      <GameTable
+        view={view}
+        near={near}
+        you={null}
+        action={step.action}
+        caption={winners.length ? `${new Intl.ListFormat('en').format(winners)} ${winners.length > 1 ? 'win' : 'wins'} the game. ${caption}` : caption}
+      >
+        <div className="border-t bg-card px-3 pt-1 pb-[max(0.75rem,var(--inset-bottom))]">
+          <label className="flex items-center gap-3 text-sm whitespace-nowrap tabular-nums">
+            <span>Round {view.round} · Step {at} of {last}</span>
+            <input
+              type="range"
+              aria-label="Step"
+              min={0}
+              max={last}
+              value={at}
+              onChange={(e) => setIndex(Number(e.target.value))}
+              className="h-11 min-w-0 flex-1"
+            />
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            <Button variant="outline" className={button} onClick={() => setIndex(0)} disabled={at === 0}>First</Button>
+            <Button variant="outline" className={button} onClick={() => setIndex(Math.max(0, at - 1))} disabled={at === 0}>Previous</Button>
+            <Button variant="outline" className={button} onClick={() => setIndex(last)} disabled={at === last}>Last</Button>
+            <Button className={`${button} basis-16`} onClick={() => setIndex(Math.min(last, at + 1))} disabled={at === last}>Next</Button>
           </div>
-        ))}
-      </div>
+        </div>
+      </GameTable>
     </div>
   );
 }

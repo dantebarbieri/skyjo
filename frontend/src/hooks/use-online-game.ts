@@ -7,7 +7,7 @@ import {
   LobbyPlayerSchema,
   PlayerSlotTypeSchema,
 } from '@/schemas';
-import type { PendingColumnClear } from './use-interactive-game';
+import { COLUMN_CLEAR_DELAY_MS, buildPreClearState, completesColumn, type PendingColumnClear } from './use-interactive-game';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, WS_CLOSE_ACCOUNT_REVOKED, useSharedAccount } from '@/lib/shared-accounts';
 import type { z } from 'zod';
@@ -37,30 +37,9 @@ const WS_CLOSE_REPLACED = 4002;
 /** Messages the server may answer with `Paused` during a deploy; resent once it clears. */
 const RESENDABLE_TYPES = new Set(['Action', 'StartGame', 'ContinueRound', 'ReadyForNextRound']);
 
-const COLUMN_CLEAR_DELAY_MS = 2500;
 const MAX_RECONNECT_ATTEMPTS = 10;
 /** How long a socket that looks open may stay silent after a ping on return. */
 const WAKE_PING_TIMEOUT_MS = 4000;
-
-/**
- * Build an intermediate "pre-clear" state from a post-clear state.
- * Replaces Cleared slots in the clearing columns with Revealed(card_value).
- */
-function buildPreClearState(state: InteractiveGameState): InteractiveGameState {
-  const { last_column_clears, num_rows } = state;
-  if (last_column_clears.length === 0) return state;
-
-  const boards = state.boards.map(b => [...b]);
-  for (const clear of last_column_clears) {
-    for (let r = 0; r < num_rows; r++) {
-      const idx = clear.column * num_rows + r;
-      if (boards[clear.player_index][idx] === 'Cleared') {
-        boards[clear.player_index][idx] = { Revealed: clear.card_value };
-      }
-    }
-  }
-  return { ...state, boards, last_column_clears: [] };
-}
 
 export type RoomLobbyState = z.infer<typeof RoomLobbyStateSchema>;
 export type LobbyPlayer = z.infer<typeof LobbyPlayerSchema>;
@@ -72,6 +51,8 @@ interface UseOnlineGameReturn {
   connectionStatus: ConnectionStatus;
   roomState: RoomLobbyState | null;
   gameState: InteractiveGameState | null;
+  /** What led to `gameState`, if it came from a move. */
+  lastAction: PlayerAction | null;
   turnDeadlineSecs: number | null;
   deadlineKey: number;
   wasTimeout: boolean;
@@ -119,6 +100,7 @@ export function useOnlineGame(
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   const [roomState, setRoomState] = useState<RoomLobbyState | null>(null);
   const [gameState, setGameState] = useState<InteractiveGameState | null>(null);
+  const [lastAction, setLastAction] = useState<PlayerAction | null>(null);
   const [turnDeadlineSecs, setTurnDeadlineSecs] = useState<number | null>(null);
   const [deadlineKey, setDeadlineKey] = useState(0);
   const [wasTimeout, setWasTimeout] = useState(false);
@@ -317,6 +299,7 @@ export function useOnlineGame(
                 pendingClearTimeoutRef.current = null;
               }
               setPendingClearColumns(null);
+              setLastAction(null);
               setGameState(msg.state);
               setSeatBots((msg.bots ?? []).map(b => b && { strategy: b.strategy, standIn: b.stand_in }));
               setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
@@ -325,59 +308,30 @@ export function useOnlineGame(
               setWasTimeout(false);
               break;
             case 'ActionApplied':
-            case 'BotAction': {
-              setRoundReady(msg.round_ready ?? null);
-              const isFlipClear = msg.action.type === 'DiscardAndFlip' && msg.state.last_column_clears.length > 0;
-              if (isFlipClear) {
-                const preClearState = buildPreClearState(msg.state);
-                const clearCols = msg.state.last_column_clears.map(c => ({
-                  playerIndex: c.player_index,
-                  column: c.column,
-                }));
-                setPendingClearColumns(clearCols);
-                setGameState(preClearState);
-                setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
-                if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
-                setWasTimeout(false);
-                if (pendingClearTimeoutRef.current) clearTimeout(pendingClearTimeoutRef.current);
-                pendingClearTimeoutRef.current = setTimeout(() => {
-                  setPendingClearColumns(null);
-                  setGameState(msg.state);
-                  pendingClearTimeoutRef.current = null;
-                }, COLUMN_CLEAR_DELAY_MS);
-              } else {
-                setGameState(msg.state);
-                setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
-                if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
-                setWasTimeout(false);
-              }
-              break;
-            }
+            case 'BotAction':
             case 'TimeoutAction': {
               setRoundReady(msg.round_ready ?? null);
-              const isFlipClearTimeout = msg.action.type === 'DiscardAndFlip' && msg.state.last_column_clears.length > 0;
-              if (isFlipClearTimeout) {
-                const preClearState = buildPreClearState(msg.state);
-                const clearCols = msg.state.last_column_clears.map(c => ({
+              setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
+              if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
+              setWasTimeout(msg.type === 'TimeoutAction');
+              setLastAction(msg.action);
+              // The next move may come while a column is still shown; it must not be undone afterward.
+              if (pendingClearTimeoutRef.current) clearTimeout(pendingClearTimeoutRef.current);
+              pendingClearTimeoutRef.current = null;
+              if (completesColumn(msg.action, msg.state)) {
+                setPendingClearColumns(msg.state.last_column_clears.map(c => ({
                   playerIndex: c.player_index,
                   column: c.column,
-                }));
-                setPendingClearColumns(clearCols);
-                setGameState(preClearState);
-                setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
-                if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
-                setWasTimeout(true);
-                if (pendingClearTimeoutRef.current) clearTimeout(pendingClearTimeoutRef.current);
+                })));
+                setGameState(buildPreClearState(msg.state));
                 pendingClearTimeoutRef.current = setTimeout(() => {
                   setPendingClearColumns(null);
                   setGameState(msg.state);
                   pendingClearTimeoutRef.current = null;
                 }, COLUMN_CLEAR_DELAY_MS);
               } else {
+                setPendingClearColumns(null);
                 setGameState(msg.state);
-                setTurnDeadlineSecs(msg.turn_deadline_secs ?? null);
-                if (msg.turn_deadline_secs != null) setDeadlineKey(k => k + 1);
-                setWasTimeout(true);
               }
               break;
             }
@@ -706,6 +660,7 @@ export function useOnlineGame(
     connectionStatus,
     roomState,
     gameState,
+    lastAction,
     turnDeadlineSecs,
     deadlineKey,
     wasTimeout,
