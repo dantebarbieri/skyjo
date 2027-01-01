@@ -1,0 +1,159 @@
+{
+  "migrations": 8,
+  "finished": [
+    {
+      "kind": "anonymous",
+      "room_code": "AK2CH6",
+      "names": [
+        "Sample Ann",
+        "Sample Ben",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        110,
+        56,
+        31
+      ],
+      "tokens": [
+        "d90617ee-b0d5-43cf-9b4c-e874d8ad1891",
+        "4c3f989d-06df-4e8d-a7dc-145e11dd053f"
+      ],
+      "local_ref": "039d9c79-a29c-4cd9-9868-76128e7bd5cf",
+      "actions": 66
+    },
+    {
+      "kind": "legacy user",
+      "room_code": "DQXCAC",
+      "names": [
+        "Sample Cleo",
+        "Sample Dan",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        120,
+        44,
+        46
+      ],
+      "tokens": [
+        "178fc6a1-6d2d-4ba8-b73d-656597bc9930",
+        "82bcea2f-4910-4578-9c36-af868bcfec9e"
+      ],
+      "local_ref": "70dc8f56-6c86-473e-a323-cf9db093fed4",
+      "actions": 68
+    },
+    {
+      "kind": "friend left",
+      "room_code": "L75UWU",
+      "names": [
+        "Sample Eve",
+        "Sample Flo",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        53,
+        157,
+        70
+      ],
+      "tokens": [
+        "07abf95c-d377-4478-b7e8-4edb3a76f2d4",
+        "e85b898d-3c07-4a59-94c6-0a9b1d417d8f"
+      ],
+      "local_ref": "54dae7a8-e3c1-4528-be44-a9553b81f50c",
+      "actions": 137
+    },
+    {
+      "kind": "account",
+      "room_code": "X9ARK6",
+      "names": [
+        "Sample Ada",
+        "Sample Gus",
+        "Bot (Greedy)"
+      ],
+      "final_scores": [
+        62,
+        148,
+        31
+      ],
+      "tokens": [
+        null,
+        "c748e0d2-885f-4243-a44d-9496d821cfdc"
+      ],
+      "account": "cb0a2e39-425d-45df-8203-032e1200ed21",
+      "local_ref": "fefc11fe-a79c-41b7-8feb-aea90cb111ee",
+      "actions": 66
+    },
+    {
+      "kind": "on one device",
+      "local_ref": "22a37b98-ef28-5d3e-92a8-170257c60368",
+      "names": [
+        "Sample Ada",
+        "Greedy"
+      ],
+      "final_scores": [
+        107,
+        54
+      ],
+      "tokens": [],
+      "account": "cb0a2e39-425d-45df-8203-032e1200ed21",
+      "actions": 254
+    }
+  ],
+  "running": [
+    {
+      "kind": "mid turn",
+      "room_code": "FAESRC",
+      "tokens": [
+        "22037e92-b175-42cc-826c-b39fb081bc47",
+        "f56a6335-7c8d-4f85-9206-165aa0787bc1"
+      ],
+      "round_number": 0,
+      "needs": "ChooseDraw",
+      "scores": [
+        0,
+        0,
+        0
+      ],
+      "names": [
+        "Sample Hal",
+        "Sample Ida",
+        "Bot (Greedy)"
+      ],
+      "local_ref": "76aa1ef4-dd37-43b7-bf2d-3014194645a7",
+      "actions": 32
+    },
+    {
+      "kind": "round over",
+      "room_code": "9WNVL5",
+      "tokens": [
+        "f29f0721-5c99-45ca-a300-0893e18282dd",
+        "d6e5d903-986e-43bb-b7f3-2675df7de02a"
+      ],
+      "round_number": 0,
+      "needs": "RoundOver",
+      "scores": [
+        38,
+        46,
+        40
+      ],
+      "names": [
+        "Sample Hal",
+        "Sample Ida",
+        "Bot (Greedy)"
+      ],
+      "local_ref": "c2e07e5f-2732-4515-9c01-0dc19c86abe6",
+      "actions": 66
+    }
+  ],
+  "lobby": {
+    "room_code": "85NQSN",
+    "saved": true
+  },
+  "party": {
+    "party_id": "cb8091d5-e5e5-41f4-aa7f-fb3c5816821b",
+    "room_code": "97CJUY",
+    "created": true,
+    "session_token": "8ce844a9-7530-47c2-8792-b2520ad0628e",
+    "player_index": 0
+  },
+  "share": null
+}

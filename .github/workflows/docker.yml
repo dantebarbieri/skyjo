@@ -48,3 +48,9 @@ jobs:
             -v "$PWD/docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "$RUNNER_TEMP/static:/usr/share/nginx/html:ro" nginx:alpine
           bash scripts/smoke-frontend.sh http://127.0.0.1:8090 docker logs frontend
+      # The check to run on a copy of the real database before each larger change, here on samples:
+      # the last version without a log of moves, and the newest.
+      - name: Check restored databases
+        run: |
+          scripts/restore-test.sh --image skyjo:ci --dump samples/databases/2026-12-09-1457e67.sql.zst
+          scripts/restore-test.sh --image skyjo:ci --dump samples/databases/2026-12-31-c255b17.sql.zst
