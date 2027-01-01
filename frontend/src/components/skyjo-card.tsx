@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { getCardColorGroup, type CardColorGroup } from '@/lib/card-styles';
 import { useMouseSubscription, type MousePosition } from '@/hooks/use-mouse-position';
 
-const FACES: Record<CardColorGroup, string> = {
+export const FACES: Record<CardColorGroup, string> = {
   negative: 'bg-negative text-on-negative mosaic',
   zero: 'bg-zero text-on-zero mosaic-pale',
   low: 'bg-low text-on-low mosaic',

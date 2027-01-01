@@ -6,8 +6,10 @@ import NavBar from '@/components/nav-bar';
 import AccountHeader from '@/components/account-header';
 import ConnectionBanner from '@/components/connection-banner';
 import PwaUpdatePrompt from '@/components/pwa-update-prompt';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
 import { initApiClient } from '@/lib/api';
+import { useGameOnScreen } from '@/lib/game-screen';
 import { isSharedReplay } from '@/lib/paths';
 
 function focusContent() {
@@ -46,6 +48,7 @@ export default function App() {
   const auth = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const playing = useGameOnScreen();
 
   // Initialize the API client with auth callbacks
   useEffect(() => {
@@ -78,18 +81,23 @@ export default function App() {
         >
           Skip to the content
         </a>
-        <header className="border-b">
-          <NavBar />
-          {!isSharedReplay(location.pathname) && <AccountHeader />}
-        </header>
-        <ConnectionBanner />
-        <main id="content" className="gutter mx-auto w-full max-w-7xl flex-1 py-5 sm:py-8">
+        {!playing && (
+          <>
+            <header className="border-b">
+              <NavBar />
+              {!isSharedReplay(location.pathname) && <AccountHeader />}
+            </header>
+            <ConnectionBanner />
+          </>
+        )}
+        <main id="content" className={cn('w-full flex-1', playing ? 'flex flex-col' : 'gutter mx-auto max-w-7xl py-5 sm:py-8')}>
           <Outlet />
         </main>
-        <SiteFooter />
+        {!playing && <SiteFooter />}
         <PwaUpdatePrompt />
         <Toaster
-          position="bottom-right"
+          // Away from the player's own cards.
+          position={playing ? 'top-center' : 'bottom-right'}
           closeButton
           style={{ '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)', '--normal-border': 'var(--input)' } as CSSProperties}
           toastOptions={{ classNames: { title: 'text-base', description: 'text-sm' } }}

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Wifi, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -8,17 +9,15 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { ActionButtons } from '@/components/action-buttons';
-import SkyjoCard from '@/components/skyjo-card';
 import { RoundScorecard } from '@/components/round-scorecard';
 import { SeatName } from '@/components/seat-name';
 import { ShareReplay } from '@/components/share-replay';
+import { GameBar, LeaveGame } from '@/components/table/game-bar';
+import { GameTable } from '@/components/table/game-table';
+import { Results } from '@/components/table/results';
+import { viewOfGame } from '@/components/table/view';
 import { GameErrorBoundary } from '@/components/game-error-boundary';
-import { useResponsiveCardSize } from '@/hooks/use-responsive-card-size';
 import { cn } from '@/lib/utils';
-import type { SeatBot } from '@/lib/bot-names';
-import { toSlot, getPlayerName, computeVisibleScore } from '@/lib/game-helpers';
-import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useAuth } from '@/contexts/auth-context';
 import { ACCOUNT_SESSION, accountsClient, useSharedAccount } from '@/lib/shared-accounts';
 import {
@@ -42,8 +41,9 @@ import {
   type RoomLobbyState,
   type ConnectionStatus,
 } from '@/hooks/use-online-game';
-import type { RoundRecord, PendingColumnClear } from '@/hooks/use-interactive-game';
-import type { InteractiveGameState, PlayerAction, ActionNeeded, PartySeat } from '@/types';
+import type { RoundRecord } from '@/hooks/use-interactive-game';
+import type { InteractiveGameState, PartySeat } from '@/types';
+import { useGameScreen } from '@/lib/game-screen';
 import { API, BASE, roomPath } from '@/lib/paths';
 
 // --- API helpers ---
@@ -304,10 +304,19 @@ export default function PlayOnlineRoute() {
     );
   }
 
-  const inLobby = game.roomState && !game.gameState;
+  if (game.gameState) {
+    return (
+      <GameErrorBoundary
+        fallbackMessage="An error occurred while rendering the game. Check the browser console for details."
+      >
+        <OnlineGame game={game} state={game.gameState} roomCode={roomCode} playerIndex={playerIndex!} onLeave={handleLeave} />
+      </GameErrorBoundary>
+    );
+  }
+
   return (
     <div className="space-y-4">
-      {!inLobby && <h1 className="sr-only">Online game</h1>}
+      {!game.roomState && <h1 className="sr-only">Online game</h1>}
       <ConnectionIndicator
         status={game.connectionStatus}
         roomCode={roomCode}
@@ -325,7 +334,7 @@ export default function PlayOnlineRoute() {
         <Notice kind="problem">{game.lastError}</Notice>
       )}
 
-      {game.roomState && !game.gameState && (
+      {game.roomState && (
         <Lobby
           state={game.roomState}
           playerIndex={playerIndex!}
@@ -340,29 +349,6 @@ export default function PlayOnlineRoute() {
           onSetReady={game.setReady}
           onLeave={handleLeave}
         />
-      )}
-
-      {game.gameState && (
-        <GameErrorBoundary
-          fallbackMessage="An error occurred while rendering the game. Check the browser console for details."
-        >
-          <OnlinePlayBoard
-            state={game.gameState}
-            playerIndex={playerIndex!}
-            turnDeadlineSecs={game.turnDeadlineSecs}
-            deadlineKey={game.deadlineKey}
-            wasTimeout={game.wasTimeout}
-            onAction={game.applyAction}
-            onContinueRound={game.readyForNextRound}
-            onPlayAgain={game.playAgain}
-            onReturnToLobby={game.returnToLobby}
-            onLeave={handleLeave}
-            pendingClearColumns={game.pendingClearColumns}
-            roundReady={game.roundReady}
-            seatBots={game.seatBots}
-            replayRef={game.replayRef}
-          />
-        </GameErrorBoundary>
       )}
     </div>
   );
@@ -972,676 +958,155 @@ function Lobby({
 
 // --- Online Game Board ---
 
+/** The seconds left, big enough to notice and red only together with a smaller number. */
 function TurnTimer({ deadlineSecs }: { deadlineSecs: number }) {
   const [secs, setSecs] = useState(deadlineSecs);
-
   useEffect(() => {
-    setSecs(deadlineSecs);
-  }, [deadlineSecs]);
-
-  const isActive = secs > 0;
-  useEffect(() => {
-    if (!isActive) return;
-    const id = setInterval(() => setSecs(s => Math.max(0, s - 1)), 1000);
+    const end = Date.now() + deadlineSecs * 1000;
+    const id = setInterval(() => setSecs(Math.max(0, Math.round((end - Date.now()) / 1000))), 1000);
     return () => clearInterval(id);
-  }, [isActive]);
-
+  }, [deadlineSecs]);
   return (
-    <span className={cn(
-      'text-sm font-mono font-bold',
-      secs > 15 ? 'text-muted-foreground' :
-      secs > 5 ? 'text-last' :
-      'text-destructive animate-pulse',
-    )}>
-      {secs}s
+    <span className={cn('font-sans text-base font-bold tabular-nums', secs > 15 ? 'text-muted-foreground' : secs > 5 ? 'text-last' : 'text-destructive')}>
+      <span className="sr-only">Time left: </span>{secs} s
     </span>
   );
 }
 
-function OnlinePlayBoard({
-  state,
-  playerIndex,
-  turnDeadlineSecs,
-  deadlineKey,
-  wasTimeout,
-  onAction,
-  onContinueRound,
-  onPlayAgain,
-  onReturnToLobby,
-  onLeave,
-  pendingClearColumns,
-  roundReady,
-  seatBots,
-  replayRef,
-}: {
+const STARTER_KEY = 'skyjo-online-starter';
+
+/** Who started this round. The server does not say, so the page notes it and keeps it for a refresh. */
+function useStarter(roomCode: string, state: InteractiveGameState): number | null {
+  const id = `${roomCode}:${state.round_number}`;
+  const [note, setNote] = useState<{ id: string; seat: number } | null>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(STARTER_KEY) ?? 'null');
+    } catch {
+      return null;
+    }
+  });
+  const first = state.action_needed.type === 'ChooseDraw'
+    && state.discard_sizes[0] === 1
+    && state.boards.every((board) => board.filter((slot) => typeof slot === 'object').length === 2);
+  const flipping = state.action_needed.type === 'ChooseInitialFlips';
+  useEffect(() => {
+    if (!first) return;
+    const next = { id, seat: state.current_player };
+    setNote(next);
+    try { sessionStorage.setItem(STARTER_KEY, JSON.stringify(next)); } catch { /* Only forgotten on a refresh. */ }
+  }, [first, id, state.current_player]);
+  if (first) return state.current_player;
+  return !flipping && note?.id === id ? note.seat : null;
+}
+
+function OnlineGame({ game, state, roomCode, playerIndex, onLeave }: {
+  game: ReturnType<typeof useOnlineGame>;
   state: InteractiveGameState;
+  roomCode: string;
   playerIndex: number;
-  turnDeadlineSecs: number | null;
-  deadlineKey: number;
-  wasTimeout: boolean;
-  onAction: (action: PlayerAction) => void;
-  onContinueRound: () => void;
-  onPlayAgain: () => void;
-  onReturnToLobby: () => void;
   onLeave: () => void;
-  pendingClearColumns: PendingColumnClear[] | null;
-  roundReady: boolean[] | null;
-  seatBots: (SeatBot | null)[];
-  replayRef: string | null;
 }) {
-  const { action_needed, boards, num_rows, num_cols, current_player } = state;
-  const [wantsFlip, setWantsFlip] = useState(false);
-  const cardSizes = useResponsiveCardSize();
-  const activeBoardRef = useRef<HTMLDivElement>(null);
+  useGameScreen(true);
+  const { action_needed } = state;
+  const { seatBots, pendingClearColumns, connectionStatus, roundReady } = game;
 
   // Track round history for the scorecard
   const [roundHistory, setRoundHistory] = useState<RoundRecord[]>([]);
-  const recordedRoundsRef = useRef(new Set<number>());
-
-  // Record round results when RoundOver is shown
   useEffect(() => {
-    if (action_needed.type === 'RoundOver' && !recordedRoundsRef.current.has(action_needed.round_number)) {
-      recordedRoundsRef.current.add(action_needed.round_number);
-      setRoundHistory(prev => [...prev, {
-        roundNumber: action_needed.round_number,
-        roundScores: action_needed.round_scores,
-        rawRoundScores: action_needed.raw_round_scores,
-        cumulativeScores: action_needed.cumulative_scores,
-        goingOutPlayer: action_needed.going_out_player,
-      }]);
-    }
+    if (action_needed.type !== 'RoundOver' && action_needed.type !== 'GameOver') return;
+    const round = action_needed;
+    setRoundHistory((rounds) => [
+      // A new game in the same room starts over.
+      ...rounds.filter(({ roundNumber }) => roundNumber < round.round_number),
+      {
+        roundNumber: round.round_number,
+        roundScores: round.round_scores,
+        rawRoundScores: round.raw_round_scores,
+        cumulativeScores: round.type === 'GameOver' ? round.final_scores : round.cumulative_scores,
+        goingOutPlayer: round.going_out_player,
+      },
+    ]);
   }, [action_needed]);
+  const history = roundHistory.filter(({ roundNumber }) => roundNumber <= state.round_number);
 
-  const activePlayer = action_needed.type === 'ChooseInitialFlips'
-    ? action_needed.player
-    : current_player;
+  const starter = useStarter(roomCode, state);
+  const view = useMemo(
+    () => viewOfGame(state, { bots: state.player_names.map((_, i) => seatBots[i] ?? null), starter, clearing: pendingClearColumns }),
+    [state, seatBots, starter, pendingClearColumns],
+  );
 
-  // Auto-scroll to active player's board on mobile
-  useEffect(() => {
-    if (window.innerWidth < 640 && activeBoardRef.current) {
-      activeBoardRef.current.scrollIntoView({ block: 'nearest' });
-    }
-  }, [activePlayer]);
-
-  // Round / game over screens (must be after all hooks)
-  if (action_needed.type === 'RoundOver') {
-    return (
-      <OnlineRoundSummary
-        state={state}
-        actionNeeded={action_needed}
-        onContinue={onContinueRound}
-        roundReady={roundReady}
-        seatBots={seatBots}
-        playerIndex={playerIndex}
-      />
-    );
-  }
-
-  if (action_needed.type === 'GameOver') {
-    return (
-      <OnlineGameOver
-        state={state}
-        actionNeeded={action_needed}
-        seatBots={seatBots}
-        replayRef={replayRef}
-        onPlayAgain={onPlayAgain}
-        onReturnToLobby={onReturnToLobby}
-        onLeave={onLeave}
-      />
-    );
-  }
-
-  const isMyTurn = activePlayer === playerIndex;
-  const isInitialFlips = action_needed.type === 'ChooseInitialFlips';
-  const isChooseDraw = action_needed.type === 'ChooseDraw';
-  const isDeckDrawAction = action_needed.type === 'ChooseDeckDrawAction';
-  const isDiscardPlacement = action_needed.type === 'ChooseDiscardDrawPlacement';
-
-  // Whether the game is in a draw/play phase (for stable layout)
-  const isPlayPhase = action_needed.type === 'ChooseDraw'
-    || action_needed.type === 'ChooseDeckDrawAction'
-    || action_needed.type === 'ChooseDiscardDrawPlacement';
-  const hasDrawnCard = (isDeckDrawAction && action_needed.drawn_card != null)
-    || isDiscardPlacement;
-
-  // Prompt text
-  let prompt: string;
-  if (!isMyTurn) {
-    prompt = `Waiting for ${getPlayerName(state, activePlayer)}...`;
-  } else if (isInitialFlips) {
-    const remaining = action_needed.count;
-    prompt = `Click ${remaining} hidden card${remaining !== 1 ? 's' : ''} to flip`;
-  } else if (isChooseDraw) {
-    prompt = 'Draw from the deck or discard pile';
-  } else if (isDeckDrawAction) {
-    const card = action_needed.drawn_card;
-    prompt = card != null
-      ? (wantsFlip
-        ? `Click a hidden card to flip (discarding the ${card})`
-        : `Click a card to replace with your ${card}, or discard & flip instead`)
-      : 'Waiting...';
-  } else if (isDiscardPlacement) {
-    const card = action_needed.drawn_card;
-    prompt = `Click a card to replace with your ${card}`;
-  } else {
-    prompt = '';
-  }
-
-  // Card interactivity
-  const getCardInteractive = (boardPlayerIdx: number, pos: number): boolean => {
-    if (pendingClearColumns) return false;
-    if (!isMyTurn) return false;
-    if (isInitialFlips) {
-      if (boardPlayerIdx !== playerIndex) return false;
-      return boards[boardPlayerIdx][pos] === 'Hidden';
-    }
-    if (boardPlayerIdx !== current_player) return false;
-    if (isDeckDrawAction) {
-      if (wantsFlip) return boards[boardPlayerIdx][pos] === 'Hidden';
-      return boards[boardPlayerIdx][pos] !== 'Cleared';
-    }
-    if (isDiscardPlacement) return boards[boardPlayerIdx][pos] !== 'Cleared';
-    return false;
-  };
-
-  const handleCardClick = (boardPlayerIdx: number, position: number) => {
-    if (!isMyTurn) return;
-    if (isInitialFlips && boardPlayerIdx === playerIndex) {
-      if (boards[boardPlayerIdx][position] === 'Hidden') {
-        onAction({ type: 'InitialFlip', position });
-      }
-    } else if (isDeckDrawAction) {
-      if (wantsFlip) {
-        if (boards[boardPlayerIdx][position] === 'Hidden') {
-          onAction({ type: 'DiscardAndFlip', position });
-          setWantsFlip(false);
-        }
-      } else {
-        if (boards[boardPlayerIdx][position] !== 'Cleared') {
-          onAction({ type: 'KeepDeckDraw', position });
-        }
-      }
-    } else if (isDiscardPlacement) {
-      if (boards[boardPlayerIdx][position] !== 'Cleared') {
-        onAction({ type: 'PlaceDiscardDraw', position });
-      }
-    }
-  };
-
-  const handleDrawDeck = () => {
-    if (isMyTurn && isChooseDraw) {
-      onAction({ type: 'DrawFromDeck' });
-    }
-  };
-
-  const handleDrawDiscard = (pileIndex: number) => {
-    if (isMyTurn && isChooseDraw) {
-      onAction({ type: 'DrawFromDiscard', pile_index: pileIndex });
-    }
-  };
-
-  const hasGoneOut = state.going_out_player !== null;
-
-  return (
-    <div className="space-y-4 rounded-lg border bg-table px-2 py-3 sm:p-5">
-      {/* Info / going-out banner */}
-      <div
-        className={cn(
-          'rounded-lg border p-3 text-center transition-all duration-300',
-          hasGoneOut
-            ? 'border-last border-2 bg-last-soft'
-            : 'border-border bg-card'
-        )}
-      >
-        {hasGoneOut ? (
-          <>
-            <p className="text-sm font-bold text-last">
-              {getPlayerName(state, state.going_out_player!)} has gone out!
-            </p>
-            <p className="text-xs text-last mt-0.5">
-              Each remaining player gets one final turn.
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="text-sm font-medium text-muted-foreground">
-              Online Game · {state.num_players} players
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Round {state.round_number + 1} · {state.deck_remaining} cards in deck
-            </p>
-          </>
-        )}
-      </div>
-
-      {/* Timeout flash */}
-      {wasTimeout && (
-        <div className="text-center text-sm font-medium text-destructive animate-pulse">
-          Time ran out! A random move was played.
-        </div>
-      )}
-
-      {/* Status bar */}
-      <div className="text-center space-y-1">
-        <h2 className={cn(
-          'text-lg font-semibold flex items-center justify-center gap-2',
-          state.is_final_turn && 'text-last'
-        )}>
-          <span>
-            {getPlayerName(state, activePlayer)}'s{' '}
-            {state.is_final_turn ? 'Final Turn!' : 'Turn'}
-          </span>
-          {turnDeadlineSecs != null && turnDeadlineSecs > 0 && (
-            <TurnTimer key={deadlineKey} deadlineSecs={turnDeadlineSecs} />
-          )}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Round {state.round_number + 1}
-        </p>
-        <p className="text-sm font-medium text-primary">{prompt}</p>
-      </div>
-
-      {/* Draw area — always rendered during play phase for layout stability */}
-      {isPlayPhase && (
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 md:gap-8">
-          {/* Deck + Discard piles group */}
-          <div className="flex items-center gap-2 sm:gap-4 md:gap-8">
-            {/* Deck */}
-            <button
-              onClick={handleDrawDeck}
-              disabled={!isMyTurn || !isChooseDraw}
-              className={cn(
-                'flex flex-col items-center gap-1 transition-transform',
-                isMyTurn && isChooseDraw && 'hover:scale-105 cursor-pointer'
-              )}
-            >
-              <span className="text-xs text-muted-foreground">
-                Deck ({state.deck_remaining})
-              </span>
-              <div
-                className={cn(
-                  'rounded-lg',
-                  isMyTurn && isChooseDraw && 'ring-3 ring-turn'
-                )}
-              >
-                <SkyjoCard slot={{ Hidden: 0 }} size={cardSizes.draw} />
-              </div>
-            </button>
-
-            {/* Discard piles */}
-            {state.discard_tops.map((top, pileIdx) => (
-              <button
-                key={pileIdx}
-                onClick={() => handleDrawDiscard(pileIdx)}
-                disabled={
-                  !isMyTurn ||
-                  !isChooseDraw ||
-                  top === null ||
-                  !action_needed.drawable_piles?.includes(pileIdx)
-                }
-                className={cn(
-                  'flex flex-col items-center gap-1 transition-transform',
-                  isMyTurn &&
-                    isChooseDraw &&
-                    top !== null &&
-                    action_needed.drawable_piles?.includes(pileIdx) &&
-                    'hover:scale-105 cursor-pointer'
-                )}
-              >
-                <span className="text-xs text-muted-foreground">
-                  Discard ({state.discard_sizes[pileIdx]})
-                </span>
-                <div
-                  className={cn(
-                    'rounded-lg',
-                    isMyTurn &&
-                      isChooseDraw &&
-                      top !== null &&
-                      action_needed.drawable_piles?.includes(pileIdx) &&
-                      'ring-3 ring-turn'
-                  )}
-                >
-                  {top !== null ? (
-                    <SkyjoCard slot={{ Revealed: top }} size={cardSizes.draw} />
-                  ) : (
-                    <SkyjoCard slot="Cleared" size={cardSizes.draw} />
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Drawn card + Action buttons group */}
-          <div className="flex items-center gap-2 sm:gap-4 md:gap-8">
-            {/* Drawn card / placeholder — stable slot */}
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-xs text-muted-foreground">Drawn</span>
-              {hasDrawnCard ? (
-                <div className="ring-3 ring-good rounded-lg">
-                  <SkyjoCard
-                    slot={{ Revealed: action_needed.drawn_card! }}
-                    size={cardSizes.draw}
-                  />
-                </div>
-              ) : (
-                <SkyjoCard slot="Cleared" size={cardSizes.draw} />
-              )}
-            </div>
-
-            {/* Action icon buttons */}
-            <ActionButtons
-              wantsFlip={wantsFlip}
-              onToggleFlip={() => setWantsFlip(!wantsFlip)}
-              onUndo={() => onAction({ type: 'UndoDrawFromDiscard' })}
-              trashEnabled={isMyTurn && isDeckDrawAction}
-              undoEnabled={isMyTurn && isDiscardPlacement}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Column clear notification */}
-      {state.last_column_clears.length > 0 && (
-        <div className="text-center text-sm font-medium text-good">
-          Column cleared! ({state.last_column_clears.map(c => {
-            const displaced = c.displaced_card !== null ? `, discarded ${c.displaced_card}` : '';
-            return `column ${c.column + 1}${displaced}`;
-          }).join('; ')})
-        </div>
-      )}
-
-      {/* Player boards */}
-      <div className="flex flex-wrap gap-2 sm:gap-4 justify-center">
-        {boards.map((board, boardPlayerIdx) => {
-          const isActive = boardPlayerIdx === activePlayer;
-          const cardSize = isActive ? cardSizes.boardActive : cardSizes.board;
-
-          return (
-            <div
-              key={boardPlayerIdx}
-              ref={isActive ? activeBoardRef : undefined}
-              className={cn(
-                'rounded-lg border bg-card p-3 transition-colors',
-                isActive && !state.is_final_turn && 'border-turn border-2',
-                isActive && state.is_final_turn && 'border-last border-2 bg-last-soft',
-                !isActive && boardPlayerIdx === state.going_out_player && 'border-last border-2',
-                !isActive && boardPlayerIdx !== state.going_out_player && 'border-border',
-              )}
-            >
-              <h3 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
-                <SeatName name={getPlayerName(state, boardPlayerIdx)} bot={seatBots[boardPlayerIdx]} live />
-                {boardPlayerIdx === playerIndex && (
-                  <Badge variant="outline" className="text-xs py-0">you</Badge>
-                )}
-                {boardPlayerIdx === state.going_out_player && (
-                  <span className="text-xs font-semibold text-last ml-1">went out</span>
-                )}
-              </h3>
-              <div className="flex gap-0.5 sm:gap-1">
-                {Array.from({ length: num_cols }, (_, c) => {
-                  const clearInfo = pendingClearColumns?.find(
-                    pc => pc.playerIndex === boardPlayerIdx && pc.column === c
-                  );
-                  const isColumnClearing = !!clearInfo;
-
-                  let clearStyle: React.CSSProperties | undefined;
-                  if (isColumnClearing) {
-                    const firstIdx = c * num_rows;
-                    const slot = board[firstIdx];
-                    const val = typeof slot === 'object' && 'Revealed' in slot ? slot.Revealed : 0;
-                    const colors = COLUMN_CLEAR_COLORS[getCardColorGroup(val as Parameters<typeof getCardColorGroup>[0])];
-                    clearStyle = {
-                      '--clear-color-base': colors.base,
-                      '--clear-color-bright': colors.bright,
-                      '--clear-color-glow': colors.glow,
-                    } as React.CSSProperties;
-                  }
-
-                  return (
-                    <div
-                      key={c}
-                      className={cn(
-                        'flex flex-col gap-0.5 sm:gap-1 rounded-lg transition-all duration-300',
-                        isColumnClearing && 'outline-4 outline outline-offset-2 animate-[border-pulse_1.5s_ease-in-out_infinite]',
-                      )}
-                      style={clearStyle}
-                    >
-                      {Array.from({ length: num_rows }, (_, r) => {
-                        const idx = c * num_rows + r;
-                        const interactive = getCardInteractive(boardPlayerIdx, idx);
-
-                        return (
-                          <button
-                            key={idx}
-                            onClick={() => interactive && handleCardClick(boardPlayerIdx, idx)}
-                            disabled={!interactive}
-                            className={cn(
-                              'transition-transform',
-                              interactive && 'hover:scale-110 cursor-pointer'
-                            )}
-                          >
-                            <SkyjoCard
-                              slot={toSlot(board[idx])}
-                              size={cardSize}
-                              highlight={interactive}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="text-xs mt-1 space-y-0.5">
-                <div className="text-muted-foreground">
-                  Visible: {computeVisibleScore(board)}
-                </div>
-                {state.cumulative_scores[boardPlayerIdx] !== 0 && (
-                  <div className="text-muted-foreground">
-                    Cumulative: {state.cumulative_scores[boardPlayerIdx]}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Round Scorecard */}
-      <RoundScorecard
-        roundHistory={roundHistory}
-        playerNames={state.player_names}
-        seatBots={seatBots}
-        live
-        currentCumulativeScores={state.cumulative_scores}
-      />
+  const over = action_needed.type === 'GameOver';
+  const connected = connectionStatus === 'connected';
+  const gaveUp = connectionStatus === 'disconnected' && game.reconnectAttempt >= game.maxReconnectAttempts;
+  const trouble = connected ? null : (
+    <div className="grid justify-items-center gap-1 px-2 py-1 text-center" role="alert">
+      <p className="text-lg font-bold">{gaveUp ? 'Not connected' : 'Connecting again…'}</p>
+      <p className="text-sm">{gaveUp ? game.lastError ?? 'The server cannot be reached. Your seat is kept for a while.' : 'The connection was lost. Your seat is kept for now.'}</p>
+      {gaveUp && <Button size="sm" onClick={game.retryConnect}>Try again</Button>}
     </div>
   );
-}
-
-// --- Round Summary ---
-
-function OnlineRoundSummary({
-  state,
-  actionNeeded,
-  onContinue,
-  roundReady,
-  seatBots,
-  playerIndex,
-}: {
-  state: InteractiveGameState;
-  actionNeeded: ActionNeeded & { type: 'RoundOver' };
-  onContinue: () => void;
-  roundReady: boolean[] | null;
-  seatBots: (SeatBot | null)[];
-  playerIndex: number;
-}) {
-  const { round_scores, raw_round_scores, cumulative_scores, going_out_player, end_of_round_clears } = actionNeeded;
-  const isPlayerReady = roundReady?.[playerIndex] ?? false;
-  const readyCount = roundReady?.filter(Boolean).length ?? 0;
-  const totalPlayers = roundReady?.length ?? state.player_names.length;
-
-  return (
-    <Card>
-      <CardContent className="space-y-4">
-        <h2 className="text-3xl text-center">
-          Round {actionNeeded.round_number + 1} Complete
-        </h2>
-
-        {end_of_round_clears.length > 0 && (
-          <div className="text-center text-sm text-good">
-            End-of-round column clears:{' '}
-            {end_of_round_clears.map(
-              (c) => `${getPlayerName(state, c.player_index)} col ${c.column + 1}`
-            ).join(', ')}
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2 sm:gap-4 justify-center">
-          {state.boards.map((board, playerIdx) => (
-            <div
-              key={playerIdx}
-              className={cn(
-                'rounded-lg border p-3',
-                playerIdx === going_out_player && 'border-last border-2'
-              )}
-            >
-              <h3 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
-                <SeatName name={getPlayerName(state, playerIdx)} bot={seatBots[playerIdx]} live />
-                {playerIdx === going_out_player && (
-                  <span className="text-xs text-last">(went out)</span>
-                )}
-                {roundReady && (
-                  <span className={cn(
-                    'ml-auto text-xs',
-                    roundReady[playerIdx] ? 'text-good' : 'text-muted-foreground',
-                  )}>
-                    {roundReady[playerIdx] ? '✓' : '…'}
-                  </span>
-                )}
-              </h3>
-              <div
-                className="grid gap-0.5 sm:gap-1"
-                style={{ gridTemplateColumns: `repeat(${state.num_cols}, 1fr)` }}
-              >
-                {Array.from({ length: state.num_rows }, (_, r) =>
-                  Array.from({ length: state.num_cols }, (_, c) => {
-                    const idx = c * state.num_rows + r;
-                    return (
-                      <SkyjoCard key={idx} slot={toSlot(board[idx])} size="sm" />
-                    );
-                  })
-                ).flat()}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="overflow-x-auto -mx-2 px-2">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b">
-                <th className="text-left py-2 pr-4">Player</th>
-                <th className="text-center py-2 px-2">Round Score</th>
-                <th className="text-center py-2 px-2">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.player_names.map((name, i) => {
-                const wasPenalized = round_scores[i] !== raw_round_scores[i];
-                return (
-                  <tr key={i} className="border-b last:border-0">
-                    <td className="py-2 any-pointer-coarse:py-3.5 pr-4 font-medium">
-                      <SeatName name={name} bot={seatBots[i]} live />
-                      {i === going_out_player && ' *'}
-                    </td>
-                    <td className={cn('text-center py-2 px-2', wasPenalized && 'text-destructive')}>
-                      {wasPenalized
-                        ? <>{raw_round_scores[i]} → <span className="font-bold">{round_scores[i]}</span></>
-                        : round_scores[i]
-                      }
-                    </td>
-                    <td className="text-center py-2 px-2 font-bold">{cumulative_scores[i]}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {roundReady && (
-          <p className="text-xs text-center text-muted-foreground">
-            {readyCount}/{totalPlayers} players ready
-          </p>
-        )}
-
-        <Button
-          onClick={onContinue}
-          className={cn('w-full', isPlayerReady && 'bg-low text-on-low hover:bg-low')}
-          disabled={isPlayerReady}
-        >
-          {isPlayerReady ? '✓ Waiting for others...' : 'Ready for Next Round'}
-        </Button>
-      </CardContent>
-    </Card>
+  const leave = (
+    <LeaveGame label="Leave the game" title="Leave the game?" confirm="Leave" onLeave={onLeave}>
+      After about a minute a bot plays on in your place. Without an account you cannot come back to your seat.
+    </LeaveGame>
   );
-}
-
-// --- Game Over ---
-
-function OnlineGameOver({
-  state,
-  actionNeeded,
-  seatBots,
-  replayRef,
-  onPlayAgain,
-  onReturnToLobby,
-  onLeave,
-}: {
-  state: InteractiveGameState;
-  actionNeeded: ActionNeeded & { type: 'GameOver' };
-  seatBots: (SeatBot | null)[];
-  replayRef: string | null;
-  onPlayAgain: () => void;
-  onReturnToLobby: () => void;
-  onLeave: () => void;
-}) {
-  const { final_scores, winners } = actionNeeded;
-
-  const sorted = [...state.player_names]
-    .map((name, i) => ({ name, bot: seatBots[i], score: final_scores[i], isWinner: winners.includes(i) }))
-    .sort((a, b) => a.score - b.score);
+  const notice = game.lastError ?? (game.updating
+    ? 'The server is being updated. Your move goes through in a moment.'
+    : game.wasTimeout ? 'Time ran out, so a random move was played.' : null);
 
   return (
-    <Card>
-      <CardContent className="space-y-4">
-        <h2 className="text-3xl text-center">Game Over</h2>
-
-        <div className="space-y-2">
-          {sorted.map((p, i) => (
-            <div
-              key={i}
-              className={cn(
-                'flex items-center justify-between px-3 py-2 rounded-md',
-                p.isWinner ? 'bg-win-soft border border-mid' : 'border'
-              )}
-            >
-              <span className="font-medium">
-                {i + 1}. <SeatName name={p.name} bot={p.bot} live />
-                {p.isWinner && ' (Winner!)'}
-              </span>
-              <span className="font-bold">{p.score}</span>
-            </div>
-          ))}
+    <>
+      <GameBar
+        title={over ? 'Skyjo' : `Round ${view.round}`}
+        status={
+          <span className="grid size-6 place-items-center">
+            {connected ? <Wifi className="size-4 text-good" aria-hidden /> : <WifiOff className="size-5 text-destructive" aria-hidden />}
+            <span className="sr-only">{connected ? 'Connected' : 'Not connected'}</span>
+          </span>
+        }
+        scores={<RoundScorecard roundHistory={history} playerNames={view.names} seatBots={view.bots} live currentCumulativeScores={over ? action_needed.final_scores : state.cumulative_scores} />}
+      >
+        <p>Room <b className="font-mono text-lg">{roomCode}</b></p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" onClick={() => navigator.clipboard.writeText(roomCode)}>Copy code</Button>
+          <Button variant="outline" onClick={() => navigator.clipboard.writeText(`${window.location.origin}${BASE}${roomPath(roomCode)}`)}>Copy link</Button>
         </div>
+        {!over && leave}
+      </GameBar>
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={onLeave}>Leave</Button>
-          <Button variant="secondary" className="grow" onClick={onReturnToLobby}>Return to Lobby</Button>
-          <Button className="flex-1 basis-32" onClick={onPlayAgain}>Play Again</Button>
-        </div>
-        {replayRef && <ShareReplay localRef={replayRef} className="w-full" />}
-      </CardContent>
-    </Card>
+      {over || action_needed.type === 'RoundOver' ? (
+        <>
+          {trouble ?? (notice && <Notice kind="problem" className="m-3">{notice}</Notice>)}
+          <Results key={`${action_needed.type}${view.round}`} state={state} view={view} you={playerIndex} live history={history} ready={roundReady}>
+            {over ? (
+              <>
+                {game.replayRef && <ShareReplay localRef={game.replayRef} />}
+                <Button variant="outline" onClick={onLeave}>Leave</Button>
+                <Button variant="secondary" onClick={game.returnToLobby}>Back to the lobby</Button>
+                <Button size="lg" onClick={game.playAgain}>Play again</Button>
+              </>
+            ) : roundReady?.[playerIndex] ? (
+              <p role="status" className="py-2 font-semibold">
+                Waiting for the others… {roundReady.filter(Boolean).length} of {roundReady.length} ready
+              </p>
+            ) : (
+              <Button size="lg" onClick={game.readyForNextRound}>Ready for the next round</Button>
+            )}
+          </Results>
+        </>
+      ) : (
+        <GameTable
+          view={view}
+          near={playerIndex}
+          you={playerIndex}
+          live
+          action={game.lastAction}
+          onAction={view.active === playerIndex ? game.applyAction : undefined}
+          aside={game.turnDeadlineSecs ? <TurnTimer key={game.deadlineKey} deadlineSecs={game.turnDeadlineSecs} /> : null}
+          instead={trouble}
+          notice={notice}
+        />
+      )}
+    </>
   );
 }

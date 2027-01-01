@@ -1,4 +1,3 @@
-import { Card, CardContent } from '@/components/ui/card';
 import {
   Table,
   TableBody,
@@ -25,13 +24,11 @@ export function RoundScorecard({
   live?: boolean;
   currentCumulativeScores: number[];
 }) {
-  if (roundHistory.length === 0) return null;
+  if (roundHistory.length === 0) return <p>No round is over yet.</p>;
 
   return (
-    <Card className="mt-4">
-      <CardContent>
-        <h3 className="text-sm font-semibold mb-2">Score Sheet</h3>
-        <div className="rounded-lg border overflow-auto">
+    <div className="min-w-0">
+        <div className="overflow-hidden rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -102,12 +99,10 @@ export function RoundScorecard({
             </TableBody>
           </Table>
         </div>
-        <div className="text-xs text-muted-foreground mt-1">
-          * = went out | <strong>Bold</strong> = lowest round score |{' '}
-          <span className="text-destructive">Red (raw→penalized)</span> = penalty applied |{' '}
-          <span className="italic">Small number</span> = cumulative score
-        </div>
-      </CardContent>
-    </Card>
+        <p className="mt-2 text-sm text-muted-foreground">
+          The large number is the round, the small one the total so far. * went out. <b>Bold</b>: lowest in the round.
+          An arrow: counted double for going out without the lowest score.
+        </p>
+    </div>
   );
 }

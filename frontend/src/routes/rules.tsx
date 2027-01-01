@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import SkyjoCard from '@/components/skyjo-card';
-import { ActionButtons } from '@/components/action-buttons';
+import { NearSide } from '@/components/table/game-table';
+import type { TableView } from '@/components/table/view';
 import ScoringSheet from '@/components/scoring-sheet';
 import { cn } from '@/lib/utils';
 import { getCardColorGroup, COLUMN_CLEAR_COLORS } from '@/lib/card-styles';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import type { Slot, GameHistory } from '@/types';
+import type { Slot, GameHistory, PlayerAction } from '@/types';
 
 // --- Table of Contents ---
 
@@ -256,145 +257,71 @@ type TurnDemoPhase =
   | 'placed'
   | 'discarded_and_flipped';
 
-function TurnFlowSection() {
-  const numRows = 3;
-  const numCols = 4;
-  // Pre-set board: a mix of revealed and hidden
-  const [boardValues] = useState(() => [3, 7, -1, 11, 0, 5, 8, 2, 12, -2, 4, 9]);
-  const initialRevealed = new Set([0, 4]); // two cards already flipped
-  const [board, setBoard] = useState<Slot[]>(() =>
-    boardValues.map((v, i) =>
-      initialRevealed.has(i) ? { Revealed: v } : { Hidden: v }
-    )
+const DEMO: TableView = {
+  names: ['You'],
+  bots: [null],
+  // Column by column.
+  boards: [[{ Revealed: 3 }, 'Hidden', 'Hidden', 'Hidden', { Revealed: 11 }, 'Hidden', { Revealed: 8 }, 'Hidden', 'Hidden', 'Hidden', 'Hidden', { Revealed: -1 }]],
+  rows: 3,
+  cols: 4,
+  round: 1,
+  active: 0,
+  step: 'draw',
+  left: 0,
+  held: null,
+  deck: 87,
+  discard: { top: 4, size: 12 },
+  totals: [0],
+  out: null,
+  lastTurns: false,
+  starter: null,
+  clearing: null,
+};
+const DEMO_DRAWN = 5;
+const DEMO_HIDDEN = 2;
+
+/** One turn to try, with the same cards and piles as in a game. */
+function TurnDemo() {
+  const [view, setView] = useState(DEMO);
+  const [flipping, setFlipping] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const act = (action: PlayerAction) => {
+    setFlipping(false);
+    if (action.type === 'DrawFromDeck') setView({ ...view, step: 'place-drawn', held: DEMO_DRAWN, deck: view.deck - 1 });
+    else if (action.type === 'DrawFromDiscard') setView({ ...view, step: 'place-taken', held: view.discard.top });
+    else if (action.type === 'UndoDrawFromDiscard') setView(DEMO);
+    else if ('position' in action) {
+      const flipped = action.type === 'DiscardAndFlip';
+      const old = view.boards[0][action.position];
+      const was = typeof old === 'object' ? old.Revealed : DEMO_HIDDEN;
+      const board = view.boards[0].map((slot, i) => (i === action.position ? { Revealed: flipped ? DEMO_HIDDEN : view.held! } : slot));
+      setView({ ...view, step: null, held: null, boards: [board], discard: { top: flipped ? view.held : was, size: 13 } });
+      setDone(flipped
+        ? `You discarded the ${view.held} and turned over a ${DEMO_HIDDEN}. Your turn is over.`
+        : `The ${view.held} is yours and the ${was} goes to the discard pile. Your turn is over.`);
+    }
+  };
+  const text = done ?? (view.step === 'draw'
+    ? `Draw from the deck, or take the ${view.discard.top}.`
+    : view.step === 'place-taken'
+      ? `Tap the card to replace with the ${view.held}. Or put it back.`
+      : flipping ? 'Tap a face-down card to turn it over.' : `Tap the card to replace with the ${view.held}. Or discard the ${view.held}.`);
+  return (
+    <div className="space-y-3 rounded-lg border bg-table px-1 py-3 sm:p-4">
+      <p role="status" className="px-2 text-center font-semibold">{text}</p>
+      <div className="flex justify-center">
+        <NearSide view={view} near={0} you={0} own={44} pile={44} flipping={flipping} onFlipping={setFlipping} onAction={done ? undefined : act} />
+      </div>
+      {done && (
+        <div className="flex justify-center">
+          <Button variant="outline" onClick={() => { setView(DEMO); setDone(null); }}>Try again</Button>
+        </div>
+      )}
+    </div>
   );
-  const [phase, setPhase] = useState<TurnDemoPhase>('choose_draw');
-  const [drawnCard, setDrawnCard] = useState<number | null>(null);
-  const [discardTop, setDiscardTop] = useState(6);
-  const discardUnder = 10; // card revealed when the 6 is drawn
-  const [message, setMessage] = useState('Choose: draw from the deck or the discard pile');
-  const [highlightPositions, setHighlightPositions] = useState<Set<number>>(new Set());
-  const [flipMode, setFlipMode] = useState(false);
+}
 
-  const resetDemo = useCallback(() => {
-    setBoard(boardValues.map((v, i) =>
-      initialRevealed.has(i) ? { Revealed: v } : { Hidden: v }
-    ));
-    setPhase('choose_draw');
-    setDrawnCard(null);
-    setDiscardTop(6);
-    setMessage('Choose: draw from the deck or the discard pile');
-    setHighlightPositions(new Set());
-    setFlipMode(false);
-  }, [boardValues]);
-
-  const undoDraw = useCallback(() => {
-    if (phase === 'drew_from_discard') {
-      // Put discard draw back
-      setDiscardTop(drawnCard!);
-    }
-    setDrawnCard(null);
-    setPhase('choose_draw');
-    setMessage('Choose: draw from the deck or the discard pile');
-    setHighlightPositions(new Set());
-    setFlipMode(false);
-  }, [phase, drawnCard]);
-
-  const handleDrawDeck = useCallback(() => {
-    if (phase !== 'choose_draw') return;
-    const card = 4; // pre-determined draw
-    setDrawnCard(card);
-    setPhase('drew_from_deck');
-    setMessage('You drew a 4. Place it on your board, or discard it and flip a hidden card.');
-    setHighlightPositions(new Set(board.map((_, i) => i).filter(i => board[i] !== 'Cleared')));
-  }, [phase, board]);
-
-  const handleDrawDiscard = useCallback(() => {
-    if (phase !== 'choose_draw') return;
-    setDrawnCard(discardTop);
-    setDiscardTop(discardUnder); // reveal the card underneath
-    setPhase('drew_from_discard');
-    setMessage(`You drew a ${discardTop} from the discard pile. You must place it on your board. Changed your mind? Hit undo (↩) to put it back.`);
-    setHighlightPositions(new Set(board.map((_, i) => i).filter(i => board[i] !== 'Cleared')));
-  }, [phase, discardTop, board]);
-
-  const handleToggleFlipMode = useCallback(() => {
-    if (phase !== 'drew_from_deck') return;
-    setFlipMode(prev => {
-      const next = !prev;
-      if (next) {
-        setMessage('Click a hidden card to flip it face-up. Hit the discard button again to go back to place mode.');
-        const hiddenPositions = new Set(
-          board.map((_, i) => i).filter(i => typeof board[i] === 'object' && 'Hidden' in (board[i] as object))
-        );
-        setHighlightPositions(hiddenPositions);
-      } else {
-        setMessage('You drew a 4. Place it on your board, or discard it and flip a hidden card.');
-        setHighlightPositions(new Set(board.map((_, i) => i).filter(i => board[i] !== 'Cleared')));
-      }
-      return next;
-    });
-  }, [phase, board]);
-
-  const handleBoardClick = useCallback((idx: number) => {
-    if (phase === 'drew_from_deck' && !flipMode) {
-      // Place drawn card, discard the replaced card
-      const replaced = board[idx];
-      const replacedValue = typeof replaced === 'object' && 'Revealed' in replaced
-        ? replaced.Revealed
-        : typeof replaced === 'object' && 'Hidden' in replaced
-          ? (replaced as { Hidden: number }).Hidden
-          : null;
-
-      setBoard(prev => {
-        const next = [...prev];
-        next[idx] = { Revealed: drawnCard! };
-        return next;
-      });
-      if (replacedValue !== null) setDiscardTop(replacedValue);
-      setDrawnCard(null);
-      setPhase('placed');
-      setMessage(`Placed the ${drawnCard} and discarded the replaced card. Turn complete!`);
-      setHighlightPositions(new Set());
-    } else if (phase === 'drew_from_deck' && flipMode) {
-      // Discard drawn card, flip hidden card
-      setDiscardTop(drawnCard!);
-      setBoard(prev => {
-        const next = [...prev];
-        const slot = next[idx];
-        if (typeof slot === 'object' && 'Hidden' in slot) {
-          next[idx] = { Revealed: (slot as { Hidden: number }).Hidden };
-        }
-        return next;
-      });
-      setDrawnCard(null);
-      setPhase('discarded_and_flipped');
-      setMessage(`Discarded the ${drawnCard} and flipped a hidden card. Turn complete!`);
-      setHighlightPositions(new Set());
-      setFlipMode(false);
-    } else if (phase === 'drew_from_discard') {
-      // Must place the discard draw
-      const replaced = board[idx];
-      const replacedValue = typeof replaced === 'object' && 'Revealed' in replaced
-        ? replaced.Revealed
-        : typeof replaced === 'object' && 'Hidden' in replaced
-          ? (replaced as { Hidden: number }).Hidden
-          : null;
-
-      setBoard(prev => {
-        const next = [...prev];
-        next[idx] = { Revealed: drawnCard! };
-        return next;
-      });
-      if (replacedValue !== null) setDiscardTop(replacedValue);
-      setDrawnCard(null);
-      setPhase('placed');
-      setMessage(`Placed the ${drawnCard} from the discard pile. Turn complete!`);
-      setHighlightPositions(new Set());
-    }
-  }, [phase, flipMode, drawnCard, board]);
-
-  const isDone = phase === 'placed' || phase === 'discarded_and_flipped';
-
+function TurnFlowSection() {
   return (
     <section id="turns" className="scroll-mt-12 lg:scroll-mt-20">
       <h2 className="text-3xl mb-4">Turn Flow</h2>
@@ -404,128 +331,20 @@ function TurnFlowSection() {
             <p>On your turn, you have two options:</p>
             <ol className="list-decimal list-inside space-y-1 ml-2">
               <li>
-                <strong>Draw from the deck</strong> — look at the card, then either:
+                <strong>Draw from the deck</strong>, look at the card, then either:
                 <ul className="list-disc list-inside ml-4 text-muted-foreground">
-                  <li>Keep it: replace any card on your board (hidden or revealed)</li>
-                  <li>Discard it: flip one of your hidden cards face-up</li>
+                  <li>Keep it: it replaces any of your cards, face up or face down</li>
+                  <li>Discard it: turn over one of your face-down cards</li>
                 </ul>
               </li>
               <li>
-                <strong>Draw from the discard pile</strong> — you must place it on your board
-                (replace any card). Since the discard is public knowledge, you can undo this draw
-                with the <strong>↩ undo button</strong>. Deck draws cannot be undone — that would
-                let you peek for free!
+                <strong>Take the top card of the discard pile</strong>. It has to replace one of your
+                cards. Everyone saw it already, so you can still <strong>put it back</strong>. A card
+                from the deck cannot go back, because that would be a free peek.
               </li>
             </ol>
           </div>
-
-          <div className="border rounded-lg p-3 sm:p-4 bg-table space-y-4">
-            <div className="text-sm font-medium text-center">{message}</div>
-
-            {/* Draw area — horizontal row matching real gameplay layout */}
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 md:gap-6">
-              {/* Deck + Discard piles group */}
-              <div className="flex items-center gap-2 sm:gap-4">
-                {/* Deck */}
-                <button
-                  onClick={handleDrawDeck}
-                  disabled={phase !== 'choose_draw'}
-                  className={cn(
-                    'flex flex-col items-center gap-1 transition-transform',
-                    phase === 'choose_draw' && 'hover:scale-105 cursor-pointer',
-                  )}
-                >
-                  <span className="text-xs text-muted-foreground">Deck</span>
-                  <div className={cn('rounded-lg', phase === 'choose_draw' && 'ring-3 ring-turn')}>
-                    <SkyjoCard slot={{ Hidden: 0 }} size="md" />
-                  </div>
-                </button>
-
-                {/* Discard */}
-                <button
-                  onClick={handleDrawDiscard}
-                  disabled={phase !== 'choose_draw'}
-                  className={cn(
-                    'flex flex-col items-center gap-1 transition-transform',
-                    phase === 'choose_draw' && 'hover:scale-105 cursor-pointer',
-                  )}
-                >
-                  <span className="text-xs text-muted-foreground">Discard</span>
-                  <div className={cn('rounded-lg', phase === 'choose_draw' && 'ring-3 ring-turn')}>
-                    <SkyjoCard slot={{ Revealed: discardTop }} size="md" />
-                  </div>
-                </button>
-              </div>
-
-              {/* Drawn card + Action buttons — stable slot, always present */}
-              <div className="flex items-center gap-2 sm:gap-4">
-                {/* Drawn card / placeholder */}
-                <div className="flex flex-col items-center gap-1">
-                  <span className="text-xs text-muted-foreground">Drawn</span>
-                  {drawnCard !== null ? (
-                    <div className="ring-3 ring-good rounded-lg">
-                      <SkyjoCard slot={{ Revealed: drawnCard }} size="md" />
-                    </div>
-                  ) : (
-                    <SkyjoCard slot="Cleared" size="md" />
-                  )}
-                </div>
-
-                {/* Action icon buttons — always present, enabled/disabled contextually */}
-                <ActionButtons
-                  wantsFlip={flipMode}
-                  onToggleFlip={handleToggleFlipMode}
-                  onUndo={undoDraw}
-                  trashEnabled={phase === 'drew_from_deck'}
-                  undoEnabled={phase === 'drew_from_discard'}
-                />
-              </div>
-            </div>
-
-            {/* Board */}
-            <div className="flex flex-col items-center gap-2">
-              <span className="text-xs text-muted-foreground">Your Board</span>
-              <div
-                className="grid gap-1.5"
-                style={{ gridTemplateColumns: `repeat(${numCols}, 1fr)` }}
-              >
-                {Array.from({ length: numRows }, (_, r) =>
-                  Array.from({ length: numCols }, (_, c) => {
-                    const idx = c * numRows + r;
-                    const slot = board[idx];
-                    const canClick =
-                      highlightPositions.has(idx) &&
-                      (phase === 'drew_from_deck' || phase === 'drew_from_discard');
-                    return (
-                      <button
-                        key={idx}
-                        onClick={() => canClick && handleBoardClick(idx)}
-                        disabled={!canClick}
-                        className={cn(
-                          'transition-transform',
-                          canClick && 'hover:scale-105 cursor-pointer',
-                        )}
-                      >
-                        <SkyjoCard
-                          slot={slot}
-                          size="md"
-                          highlight={highlightPositions.has(idx) && canClick}
-                        />
-                      </button>
-                    );
-                  })
-                ).flat()}
-              </div>
-            </div>
-
-            {isDone && (
-              <div className="flex justify-center">
-                <Button variant="outline" size="sm" onClick={resetDemo}>
-                  Try Again
-                </Button>
-              </div>
-            )}
-          </div>
+          <TurnDemo />
         </CardContent>
       </Card>
     </section>
@@ -603,7 +422,7 @@ function ColumnClearSection() {
           <div className="border rounded-lg p-3 sm:p-4 bg-table space-y-4">
             <div className="text-sm font-medium text-center">
               {phase === 'ready' && (
-                <>You drew from the deck and discarded. Now flip a hidden card — tap the <strong>pulsing card</strong> in column 2.</>
+                <>You drew from the deck and discarded. Now flip a hidden card — tap the <strong>outlined card</strong> in column 2.</>
               )}
               {phase === 'revealing' && (
                 <>All three cards in the column are 5s — they match! The column is being cleared…</>
@@ -628,23 +447,6 @@ function ColumnClearSection() {
                   <span className="text-xs text-muted-foreground">Discard</span>
                   <SkyjoCard slot={{ Revealed: 12 }} size="md" />
                 </div>
-              </div>
-
-              {/* Drawn card placeholder (empty — already discarded) + Action buttons */}
-              <div className="flex items-center gap-2 sm:gap-4">
-                <div className="flex flex-col items-center gap-1">
-                  <span className="text-xs text-muted-foreground">Drawn</span>
-                  <SkyjoCard slot="Cleared" size="md" />
-                </div>
-
-                {/* Action buttons — trash active & disabled, undo disabled */}
-                <ActionButtons
-                  wantsFlip={true}
-                  onToggleFlip={() => {}}
-                  onUndo={() => {}}
-                  trashEnabled={false}
-                  undoEnabled={false}
-                />
               </div>
             </div>
 

@@ -60,8 +60,8 @@ export default function SharedReplayRoute() {
       );
     case 'ok':
       return (
-        <div className="mx-auto max-w-5xl space-y-2">
-          <div className="space-y-2 sm:px-4">
+        <div className="space-y-3">
+          <div className="space-y-1">
             <h1 className="text-4xl wrap-anywhere">
               A game shared by {state.bundle.header.seats[state.bundle.shared_by]?.display_name}
             </h1>
@@ -69,8 +69,8 @@ export default function SharedReplayRoute() {
               Step through it one move at a time. Names of other people are hidden.
             </p>
           </div>
-          <ReplayViewer key={token} bundle={state.bundle} first={0} />
-          <p className="text-sm text-muted-foreground sm:px-4">For programs: {data}.</p>
+          <ReplayViewer key={token} bundle={state.bundle} first={0} near={state.bundle.shared_by} />
+          <p className="text-sm text-muted-foreground">For programs: {data}.</p>
         </div>
       );
   }
