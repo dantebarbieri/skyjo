@@ -41,7 +41,7 @@ export default function HomeRoute() {
           color="back"
           title={game ? 'New game' : 'Play now'}
           data-tile="play"
-          className="flex flex-wrap items-center justify-between gap-4"
+          className="flex flex-wrap items-start justify-between gap-x-4 [&>.pane-words]:grow [&>.pane-words]:basis-30 sm:max-lg:[&>.pane-words]:grow-0 sm:max-lg:[&>.pane-words]:basis-auto"
           art={
             <span aria-hidden className="grid shrink-0 grid-cols-4 gap-1 [zoom:.88] max-[22rem]:hidden sm:[zoom:1] lg:gap-2">
               {BOARD.map((slot, i) => <SkyjoCard key={i} slot={slot} size="sm" />)}

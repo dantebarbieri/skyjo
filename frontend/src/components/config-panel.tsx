@@ -115,7 +115,7 @@ export default function ConfigPanel({
           </div>
           <div className="space-y-1.5">
             <label className="text-sm font-medium">Seed</label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 type="number"
                 value={seed}
@@ -203,7 +203,7 @@ export default function ConfigPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {playerStrategies.map((strat, i) => (
               <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <label className="text-sm text-muted-foreground w-16 sm:w-20 shrink-0">
+                <label className="w-full shrink-0 text-sm text-muted-foreground sm:w-20">
                   Player {i + 1}:
                 </label>
                 <Select value={strat} onValueChange={(v) => updateStrategy(i, v)}>

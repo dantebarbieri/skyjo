@@ -4,6 +4,14 @@ import type { PartySeat } from '@/types';
 /** Longest player name the server accepts. */
 export const MAX_PLAYER_NAME_LENGTH = 32;
 
+export const ROOM_CODE_LENGTH = 6;
+
+/** The room code in what someone typed or pasted, which can be a whole link to the room. */
+export function roomCodeIn(text: string): string {
+  const code = /\/rooms\/([a-z0-9]+)/i.exec(text)?.[1] ?? text;
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
+}
+
 export function roomHeaders(bearer: string | null): HeadersInit {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (bearer) headers.Authorization = `Bearer ${bearer}`;

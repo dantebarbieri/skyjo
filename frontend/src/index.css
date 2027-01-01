@@ -150,6 +150,7 @@
   }
 
   body {
+    accent-color: var(--primary);
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
@@ -268,13 +269,50 @@ accounts-header {
   position: relative;
   margin: calc(-1 * var(--reach));
   padding: calc(var(--reach) + 1rem) calc(var(--reach) + 1.1rem);
-  background-size: 50rem;
+  background-size: 34rem;
   clip-path: polygon(
     calc(var(--reach) + var(--x1, 0px) + var(--gap)) calc(var(--reach) + var(--y1, 0px) + var(--gap)),
     calc(var(--far) + var(--x2, 0px) - var(--gap)) calc(var(--reach) + var(--y2, 0px) + var(--gap)),
     calc(var(--far) + var(--x3, 0px) - var(--gap)) calc(var(--far) + var(--y3, 0px) - var(--gap)),
     calc(var(--reach) + var(--x4, 0px) + var(--gap)) calc(var(--far) + var(--y4, 0px) - var(--gap))
   );
+}
+
+/* The plain facet under the words: from the top left corner of the tile to two crooked edges beyond the text. */
+.pane-words {
+  --edge: 0px;
+  position: relative;
+  isolation: isolate;
+  display: block;
+  background-color: inherit;
+  width: fit-content;
+  max-width: calc(100% - 1.25rem);
+  margin-bottom: 1.25rem;
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(-1rem - var(--reach)) -1.5rem -1rem calc(-1.1rem - var(--reach));
+    clip-path: polygon(
+      0 0,
+      calc(100% - 0.9rem + var(--edge)) 0,
+      calc(100% - 0.3rem + var(--edge)) 45%,
+      calc(100% - 0.9rem + var(--edge)) calc(100% - 0.3rem + var(--edge)),
+      40% calc(100% - 0.55rem + var(--edge)),
+      0 calc(100% - 0.15rem + var(--edge))
+    );
+  }
+
+  &::before {
+    --edge: 2px;
+    background: var(--lead, rgb(0 0 0 / 0.45));
+  }
+
+  &::after {
+    background-color: inherit;
+  }
 }
 
 @utility link {

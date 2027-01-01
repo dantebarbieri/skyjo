@@ -29,6 +29,8 @@ import {
   partyForRoom,
   rememberPlayerName,
   responseError,
+  ROOM_CODE_LENGTH,
+  roomCodeIn,
   roomHeaders,
   setCurrentRoom,
   storeOnlineSession,
@@ -489,16 +491,24 @@ function JoinOrCreate({
                 maxLength={20}
               />
             )}</Field>
-            <fieldset>
-              <legend className="mb-1.5 font-semibold">Room Code</legend>
-              <RoomCodeInput value={joinCode} onChange={setJoinCode} />
-            </fieldset>
+            <Field label="Room Code" hint="6 letters and numbers. You can also paste the link.">{control => (
+              <Input
+                {...control}
+                className="h-13 font-mono text-2xl font-bold tracking-[0.2em] uppercase placeholder:font-normal"
+                value={joinCode}
+                onChange={e => setJoinCode(roomCodeIn(e.target.value))}
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            )}</Field>
             <div className="flex gap-2">
               <Button onClick={() => setMode('choose')} variant="outline">Back</Button>
               <Button
                 onClick={() => onJoin(joinCode, effectiveName)}
                 className="flex-1"
-                disabled={!canSubmit || joinCode.replace(/[^A-Z0-9]/gi, '').length < 6}
+                disabled={!canSubmit || joinCode.length < ROOM_CODE_LENGTH}
               >
                 Join
               </Button>
@@ -511,83 +521,6 @@ function JoinOrCreate({
         Online play requires an internet connection.{' '}
         <Link to="/play" className="underline">Play locally</Link> for offline mode.
       </p>
-    </div>
-  );
-}
-
-// --- OTP-style Room Code Input ---
-
-function RoomCodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const CODE_LENGTH = 6;
-  // Always produce exactly CODE_LENGTH entries — never shrink the array
-  const chars = Array.from({ length: CODE_LENGTH }, (_, i) => value[i] ?? '');
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  const buildValue = (arr: string[]) =>
-    arr.join('').replace(/\s/g, '');
-
-  const handleChange = (index: number, char: string) => {
-    const upper = char.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!upper) return;
-
-    const newChars = [...chars];
-    newChars[index] = upper[0];
-    onChange(buildValue(newChars));
-
-    if (index < CODE_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      e.preventDefault();
-      if (value.length > 0) {
-        // Remove the last character and focus the appropriate cell
-        const newValue = value.slice(0, -1);
-        onChange(newValue);
-        const focusIdx = Math.max(0, newValue.length - 1);
-        // Use setTimeout so the re-render completes before focusing
-        setTimeout(() => inputRefs.current[focusIdx]?.focus(), 0);
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < CODE_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
-    if (pasted) {
-      onChange(pasted);
-      const focusIdx = Math.min(pasted.length, CODE_LENGTH - 1);
-      inputRefs.current[focusIdx]?.focus();
-    }
-  };
-
-  return (
-    <div className="flex justify-center gap-1 sm:gap-1.5">
-      {chars.map((char, i) => (
-        <input
-          key={i}
-          aria-label={`Character ${i + 1} of ${CODE_LENGTH}`}
-          ref={el => { inputRefs.current[i] = el; }}
-          type="text"
-          inputMode="text"
-          autoComplete="one-time-code"
-          maxLength={1}
-          value={char}
-          onChange={e => handleChange(i, e.target.value)}
-          onKeyDown={e => handleKeyDown(i, e)}
-          onPaste={handlePaste}
-          onFocus={e => e.target.select()}
-          className={cn(
-            'h-12 w-full max-w-11 min-w-0 rounded-md border border-input bg-card text-center font-mono text-xl font-bold uppercase',
-          )}
-        />
-      ))}
     </div>
   );
 }
@@ -1702,8 +1635,8 @@ function OnlineGameOver({
 
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={onLeave}>Leave</Button>
-          <Button variant="secondary" className="flex-1" onClick={onReturnToLobby}>Return to Lobby</Button>
-          <Button className="flex-1" onClick={onPlayAgain}>Play Again</Button>
+          <Button variant="secondary" className="grow" onClick={onReturnToLobby}>Return to Lobby</Button>
+          <Button className="flex-1 basis-32" onClick={onPlayAgain}>Play Again</Button>
         </div>
         {replayRef && <ShareReplay localRef={replayRef} className="w-full" />}
       </CardContent>
