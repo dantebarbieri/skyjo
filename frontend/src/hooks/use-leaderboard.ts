@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ZodError } from 'zod';
-import { useAuth } from '@/contexts/auth-context';
+import { useAuthHeaders } from '@/hooks/use-auth-headers';
 import { GameListResponseSchema } from '@/schemas';
 import type { GameSummary } from '@/types';
+import { fetchAsPlayer } from '@/lib/online-session';
 import { API } from '@/lib/paths';
 
 export type SortBy = 'created_at' | 'num_rounds' | 'num_players';
@@ -16,7 +17,7 @@ export interface LeaderboardFilters {
 }
 
 export function useLeaderboard() {
-  const { accessToken, user } = useAuth();
+  const { authHeaders, signedIn } = useAuthHeaders();
 
   const [games, setGames] = useState<GameSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -48,7 +49,11 @@ export function useLeaderboard() {
     };
   }, [filters.playerName]);
 
+  const mine = filters.myGames && signedIn;
+  const latestRequest = useRef(0);
+
   const fetchGames = useCallback(async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     setError(null);
 
@@ -61,8 +66,8 @@ export function useLeaderboard() {
     if (debouncedPlayerName.trim()) {
       params.set('player_name', debouncedPlayerName.trim());
     }
-    if (filters.myGames && user?.id) {
-      params.set('user_id', user.id);
+    if (mine) {
+      params.set('mine', 'true');
     }
     if (filters.numPlayers !== null) {
       params.set('min_players', String(filters.numPlayers));
@@ -73,12 +78,9 @@ export function useLeaderboard() {
     }
 
     try {
-      const headers: Record<string, string> = {};
-      if (accessToken) {
-        headers['Authorization'] = `Bearer ${accessToken}`;
-      }
-
-      const res = await fetch(`${API}/games?${params.toString()}`, { headers });
+      const res = await fetchAsPlayer(`${API}/games?${params.toString()}`, {
+        headers: await authHeaders(),
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error?.message ?? `Failed to load games (${res.status})`);
@@ -86,9 +88,12 @@ export function useLeaderboard() {
 
       const data = await res.json();
       const parsed = GameListResponseSchema.parse(data);
+      // Signing in asks again, and the answer without names may come last.
+      if (request !== latestRequest.current) return;
       setGames(parsed.games);
       setTotal(parsed.total);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       if (err instanceof ZodError) {
         setError('Failed to load games: unexpected data format from server');
       } else {
@@ -97,9 +102,9 @@ export function useLeaderboard() {
       setGames([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  }, [page, perPage, sortBy, sortOrder, debouncedPlayerName, filters.myGames, filters.numPlayers, filters.rules, accessToken, user?.id]);
+  }, [page, perPage, sortBy, sortOrder, debouncedPlayerName, mine, filters.numPlayers, filters.rules, authHeaders]);
 
   useEffect(() => {
     fetchGames();
@@ -131,6 +136,7 @@ export function useLeaderboard() {
   }, []);
 
   return {
+    signedIn,
     games,
     total,
     page,

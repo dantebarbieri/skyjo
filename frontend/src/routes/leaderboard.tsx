@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/auth-context';
 import { useLeaderboard, type SortBy } from '@/hooks/use-leaderboard';
+import { formatGameDate } from '@/lib/game-date';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -35,17 +35,6 @@ import { SeatName } from '@/components/seat-name';
 import type { GameSummary } from '@/types';
 
 const PAGE_SIZES = [25, 50, 100];
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 function SkeletonRow({ cols }: { cols: number }) {
   return (
@@ -83,7 +72,6 @@ function ScoreBadges({ game }: { game: GameSummary }) {
 
 export default function LeaderboardRoute() {
   const navigate = useNavigate();
-  const { user } = useAuth();
   const lb = useLeaderboard();
 
   const sortIndicator = (field: SortBy) =>
@@ -95,7 +83,7 @@ export default function LeaderboardRoute() {
     lb.setPage(Math.max(1, Math.min(newPage, totalPages)));
   };
 
-  const showYourScore = user !== null;
+  const showYourScore = lb.signedIn;
   const colCount = showYourScore ? 7 : 6;
 
   return (
@@ -129,10 +117,17 @@ export default function LeaderboardRoute() {
             </div>
           </div>
 
+          <p className="text-sm text-muted-foreground">
+            {lb.signedIn
+              ? 'Names of people are shown only in games you played.'
+              : 'Names of people are hidden. Sign in to see them in games you played.'}
+          </p>
+
           {/* Filters */}
           <div className="flex gap-2 items-center flex-wrap mt-2">
             <Input
-              placeholder="Search player..."
+              placeholder={lb.signedIn ? 'Search names...' : 'Search bots...'}
+              aria-label={lb.signedIn ? 'Search names in your games, or bots' : 'Search bots'}
               value={lb.filters.playerName}
               onChange={(e) => lb.setFilters({ playerName: e.target.value })}
               className="w-32 sm:w-40 h-8 text-sm"
@@ -169,7 +164,7 @@ export default function LeaderboardRoute() {
                 <SelectItem value="Standard">Standard</SelectItem>
               </SelectContent>
             </Select>
-            {user && (
+            {lb.signedIn && (
               <div className="flex items-center gap-1.5">
                 <Checkbox
                   id="my-games"
@@ -239,7 +234,7 @@ export default function LeaderboardRoute() {
                 lb.games.map((game) => (
                   <TableRow key={game.id}>
                     <TableCell className="text-sm">
-                      {formatDate(game.created_at)}
+                      {formatGameDate(game)}
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="secondary">{game.num_players}</Badge>

@@ -22,10 +22,10 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::accounts::{Accounts, human_accounts, is_human};
-use crate::bot_names::{BOT_NAMES, same_name};
+use crate::bot_names::{is_bot_name, public_strategy, same_name};
 use crate::error::ServerError;
 use crate::messages::PlayerSlotType;
-use crate::persistence::FinishedGame;
+use crate::persistence::{FinishedGame, GamePlayerSummary};
 use crate::rate_limit::limits;
 use crate::resume::{
     REPLAY_FORMAT, ReplayBundle, ReplayConfig, ReplayHeader, ReplayOutcome, ReplaySeat, ReplayStep,
@@ -44,7 +44,8 @@ pub struct PublicReplay {
     pub rules_rev: u32,
     pub engine_build: String,
     /// The seat of whoever made the link.
-    pub shared_by: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_by: Option<usize>,
     pub header: PublicHeader,
     pub steps: Vec<PublicStep>,
 }
@@ -118,21 +119,14 @@ fn is_own_bot(seat: &SeatRecord, name: &str) -> bool {
 /// What each bot is called in public, and `None` for people and their stand-ins.
 /// In a game from someone's device they may have named the bots after anyone,
 /// so only names that come with the game are kept.
-fn bot_names(seats: &[SeatRecord], names: &[String], shared_by: usize) -> Vec<Option<String>> {
-    let strategies = crate::room::available_strategies();
-    let ours = |name: &String| BOT_NAMES.contains(&name.as_str()) || strategies.contains(name);
-    let own: Vec<bool> = seats
-        .iter()
-        .zip(names)
-        .map(|(seat, name)| is_own_bot(seat, name))
-        .collect();
+fn bot_names(own: &[bool], names: &[String], shared_by: Option<usize>) -> Vec<Option<String>> {
     let mut public: Vec<Option<String>> = names
         .iter()
-        .zip(&own)
-        .map(|(name, &own)| (own && ours(name)).then(|| name.clone()))
+        .zip(own)
+        .map(|(name, &own)| (own && is_bot_name(name)).then(|| name.clone()))
         .collect();
-    let mut taken = vec![names[shared_by].clone()];
-    taken.extend(public.iter().flatten().cloned());
+    let mut taken: Vec<String> = public.iter().flatten().cloned().collect();
+    taken.extend(shared_by.map(|i| names[i].clone()));
     for i in (0..names.len()).filter(|&i| own[i]) {
         if public[i].is_some() {
             continue;
@@ -147,19 +141,54 @@ fn bot_names(seats: &[SeatRecord], names: &[String], shared_by: usize) -> Vec<Op
     public
 }
 
-/// The strategy without what follows it: a host can write anything after
-/// "Genetic", and saved generations have names.
-fn public_strategy(strategy: &str) -> Option<String> {
-    let known = crate::room::available_strategies();
-    let base = strategy.split(':').next().unwrap_or_default();
-    known
-        .into_iter()
-        .find(|name| name == base || (name == "Genetic" && base.starts_with("Genetic")))
+/// Take people's names, and any a host gave the bots, out of a game's players.
+/// `records` says who began the game in each seat; older games have none.
+pub fn hide_names(players: &mut [GamePlayerSummary], records: &[SeatRecord]) {
+    let own: Vec<bool> = players
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            p.is_bot
+                && !p.name.ends_with(" (Bot)")
+                && records
+                    .iter()
+                    .filter(|r| r.seat == i)
+                    .all(|r| is_own_bot(r, &r.name))
+        })
+        .collect();
+    let names: Vec<String> = players.iter().map(|p| p.name.clone()).collect();
+    let bots = bot_names(&own, &names, None);
+    let visible: Vec<SharedSeat> = names
+        .iter()
+        .zip(&bots)
+        .map(|(name, bot)| SharedSeat {
+            name: bot.as_deref().unwrap_or(name),
+            public: bot.is_some(),
+        })
+        .collect();
+    for (player, name) in players.iter_mut().zip(shared_names(&visible)) {
+        player.name = name;
+        player.bot_strategy = player.bot_strategy.as_deref().and_then(public_strategy);
+    }
 }
 
 /// The public copy of a stored bundle. `None` if `sharer` was not a person in
 /// this game, or if this version cannot read the stored replay.
 pub fn build(game: &FinishedGame, sharer: Uuid) -> Option<PublicReplay> {
+    let shared_by = game
+        .seats
+        .iter()
+        .position(|r| is_human(r) && r.account_id == Some(sharer))?;
+    copy(game, Some(shared_by))
+}
+
+/// A copy without anyone's name, for a game that nobody can prove to have
+/// played in.
+pub fn build_nameless(game: &FinishedGame) -> Option<PublicReplay> {
+    copy(game, None)
+}
+
+fn copy(game: &FinishedGame, shared_by: Option<usize>) -> Option<PublicReplay> {
     let FinishedGame {
         bundle,
         seats: records,
@@ -194,16 +223,18 @@ pub fn build(game: &FinishedGame, sharer: Uuid) -> Option<PublicReplay> {
         return None;
     }
 
-    let shared_by = records
+    let own: Vec<bool> = records
         .iter()
-        .position(|r| is_human(r) && r.account_id == Some(sharer))?;
-    let bots = bot_names(records, player_names, shared_by);
+        .zip(player_names)
+        .map(|(seat, name)| is_own_bot(seat, name))
+        .collect();
+    let bots = bot_names(&own, player_names, shared_by);
     let visible: Vec<SharedSeat> = player_names
         .iter()
         .enumerate()
         .map(|(i, name)| SharedSeat {
             name: bots[i].as_deref().unwrap_or(name),
-            public: (i == shared_by && !typed_name) || bots[i].is_some(),
+            public: (Some(i) == shared_by && !typed_name) || bots[i].is_some(),
         })
         .collect();
     let names: Arc<[String]> = shared_names(&visible).into();
@@ -619,7 +650,7 @@ mod tests {
         assert!(strategies.eq([None, Some("Random"), Some("Genetic"), None]));
         let stand_ins = copy.header.seats.iter().map(|s| s.stand_in);
         assert!(stand_ins.eq([false, true, false, false]));
-        assert_eq!(copy.shared_by, 0);
+        assert_eq!(copy.shared_by, Some(0));
         assert_eq!(copy.steps.len(), room.action_log.len() + 1);
         assert_eq!(copy.steps[0].label, "Deal");
         for step in &copy.steps {
@@ -641,6 +672,12 @@ mod tests {
         }
         for id in [ann, ben, room.game_id.unwrap()] {
             assert!(!text.contains(&id.to_string()));
+        }
+
+        let text = serde_json::to_string(&build_nameless(&game).unwrap()).unwrap();
+        assert!(text.contains("Player 1") && text.contains(&bot));
+        for secret in ["Benedict", "Zebulon", "Cleopatra", "shared_by", "seed"] {
+            assert!(!text.contains(secret), "{secret}");
         }
 
         assert!(build(&game, ben).is_none(), "a bot had his seat");

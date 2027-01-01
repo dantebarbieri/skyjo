@@ -984,6 +984,209 @@ async fn leaderboard_replay_of_an_anonymous_game_is_closed_but_its_link_works() 
     );
 }
 
+/// What someone can read about games in the list and the score sheets.
+async fn public_text(router: &axum::Router, ids: &[Uuid], bearer: Option<&str>) -> String {
+    let (status, mut text) = get_text(router, "/api/games?per_page=100", bearer).await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    let list: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // Other tests save games with the same names.
+    text = list["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| ids.iter().any(|id| g["id"] == id.to_string()))
+        .map(|g| g.to_string())
+        .collect();
+    for id in ids {
+        assert!(text.contains(&id.to_string()));
+        for page in ["", "/replay"] {
+            let uri = format!("/api/games/{id}{page}");
+            text += &get_text(router, &uri, bearer).await.1;
+        }
+    }
+    text
+}
+
+/// The listed games a query finds, by public id.
+async fn found(router: &axum::Router, query: &str, bearer: Option<&str>) -> Vec<String> {
+    let uri = format!("/api/games?per_page=100&{query}");
+    let (status, text) = get_text(router, &uri, bearer).await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{query}");
+    let list: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let games = list["games"].as_array().unwrap();
+    assert!(games.len() == 100 || list["total"] == games.len());
+    games
+        .iter()
+        .map(|g| g["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn names_are_only_in_the_callers_own_games() {
+    let Some((persistence, _accounts, fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let lobby = Lobby::new(10);
+    let owner = Uuid::new_v4();
+    let room = mixed_room(&lobby, &persistence, Some((owner, AccountKind::Full))).await;
+    let mut guard = room.lock().await;
+    play_out(&mut guard, &persistence).await;
+    let room_game = save_to_leaderboard(&guard, &persistence).await;
+    let bot = guard.players[2].name.clone();
+
+    let (user, legacy) = legacy_user(&persistence).await;
+    let tag = Uuid::new_v4().simple().to_string();
+    let [ada, ben, cleo, dora] = ["Ada", "Ben", "Cleo", "Dora"].map(|n| format!("{n}{tag}"));
+    let stand_in = format!("{cleo} (Bot)");
+    let genetic = format!("Genetic:{dora}");
+    let (_, old_game) = save_old_game(
+        &persistence,
+        &[
+            (0, &ada, Some(user), None),
+            (1, &stand_in, None, Some("Greedy")),
+        ],
+    )
+    .await;
+    // Nobody can prove to be Ben, and a host typed a bot's name and strategy.
+    let (_, typed_game) = save_old_game(
+        &persistence,
+        &[(0, &ben, None, None), (1, &dora, None, Some(&genetic))],
+    )
+    .await;
+    let (_, bot_game) = save_old_game(
+        &persistence,
+        &[
+            (0, "Mia", None, Some("Greedy")),
+            (1, &stand_in, None, Some("Greedy")),
+        ],
+    )
+    .await;
+    let ids = [room_game, old_game, typed_game, bot_game];
+    let secrets = [tag.as_str(), "Alice", "Bob", &guard.code, "OLD234"];
+
+    let own = token(&fake, owner, Uuid::new_v4());
+    let stranger = token(&fake, Uuid::new_v4(), Uuid::new_v4());
+    for bearer in [None, Some("not-a-token"), Some(stranger.as_str())] {
+        let text = public_text(&router, &ids, bearer).await;
+        for secret in secrets {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+        for shown in ["Player 1", "Player 2", "Computer 2", "\"Mia\"", &bot] {
+            assert!(text.contains(shown), "{shown} not in {text}");
+        }
+        let day = |text: &str| text.matches("T00:00:00Z").count();
+        assert_eq!(day(&text), 8, "only the day: {text}");
+        assert!(!text.contains("\"yours\":true") && !text.contains("your_score"));
+        for name in [&ada, &ben, &cleo, &dora, &format!("Bot ({genetic})")] {
+            for name in [name.clone(), format!("{name} (Bot)")] {
+                let query = format!("player_name={}", name.replace(' ', "%20"));
+                assert!(found(&router, &query, bearer).await.is_empty(), "{name}");
+            }
+        }
+        for name in ["Alice", "Bob"] {
+            let games = found(&router, &format!("player_name={name}"), bearer).await;
+            assert!(!games.contains(&room_game.to_string()));
+        }
+        let uri = "/api/games?mine=true";
+        let (status, body) = get_text(&router, uri, bearer).await;
+        if bearer == Some(&stranger) {
+            assert!(body.contains("\"total\":0"));
+        } else {
+            assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED);
+        }
+    }
+    let games = found(&router, "player_name=Mia", None).await;
+    assert!(games.contains(&bot_game.to_string()));
+
+    // Each person sees their own game as it was, and no other.
+    for (bearer, mine, names, others) in [
+        (&own, room_game, ["Alice", "Bob"], [&ada, &ben]),
+        (&legacy, old_game, [&ada, &stand_in], [&ben, &dora]),
+    ] {
+        let text = public_text(&router, &ids, Some(bearer)).await;
+        for name in names {
+            assert!(text.contains(name), "{name} not in {text}");
+            let query = format!("player_name={}", name.replace(' ', "%20"));
+            let games = found(&router, &query, Some(bearer)).await;
+            assert_eq!(games, [mine.to_string()]);
+        }
+        for name in others {
+            assert!(!text.contains(name.as_str()), "{name} in {text}");
+            let query = format!("player_name={name}");
+            assert!(found(&router, &query, Some(bearer)).await.is_empty());
+        }
+        let games = found(&router, "mine=true", Some(bearer)).await;
+        assert_eq!(games, [mine.to_string()]);
+    }
+    let games = found(&router, &format!("user_id={user}"), Some(&legacy)).await;
+    assert_eq!(games, [old_game.to_string()]);
+}
+
+#[tokio::test]
+async fn a_bot_name_finds_no_person_who_used_it() {
+    let Some((persistence, _accounts, _fake)) = postgres().await else {
+        return;
+    };
+    let router = leaderboard_router(&persistence);
+    let (_, person) = save_old_game(
+        &persistence,
+        &[
+            (0, "Mia 77", None, None),
+            (1, "Leo 77", None, Some("Greedy")),
+        ],
+    )
+    .await;
+    let games = found(&router, "player_name=Mia%2077", None).await;
+    assert!(!games.contains(&person.to_string()));
+    let games = found(&router, "player_name=Leo%2077", None).await;
+    assert!(games.contains(&person.to_string()));
+
+    // The bot was a person when the game began.
+    let lobby = Lobby::new(10);
+    let room = mixed_room(&lobby, &persistence, None).await;
+    let mut guard = room.lock().await;
+    play_out(&mut guard, &persistence).await;
+    let public_id = save_to_leaderboard(&guard, &persistence).await;
+    sqlx::query(
+        "UPDATE game_players SET player_name = 'Zoe 77', strategy_name = 'Greedy'
+         WHERE game_id = $1 AND player_index = 1",
+    )
+    .bind(guard.game_id.unwrap())
+    .execute(persistence.pool())
+    .await
+    .unwrap();
+    let games = found(&router, "player_name=Zoe%2077", None).await;
+    assert!(!games.contains(&public_id.to_string()));
+    let (_, text) = get_text(&router, &format!("/api/games/{public_id}"), None).await;
+    assert!(!text.contains("Zoe"), "{text}");
+}
+
+#[tokio::test]
+async fn the_link_to_an_anonymous_game_names_nobody() {
+    let Some((persistence, _accounts, _fake)) = postgres().await else {
+        return;
+    };
+    let lobby = Lobby::new(10);
+    let room = mixed_room(&lobby, &persistence, None).await;
+    let mut guard = room.lock().await;
+    play_out(&mut guard, &persistence).await;
+    let (state, _) = seat_router(&persistence);
+    let router = axum::Router::new()
+        .route(
+            "/api/replays/{local_ref}",
+            axum::routing::get(skyjo_server::get_replay_bundle),
+        )
+        .with_state(state);
+    let uri = format!("/api/replays/{}", guard.game_id.unwrap());
+    let (status, text) = get_text(&router, &uri, None).await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    assert!(text.contains("Player 1") && text.contains(&guard.players[2].name));
+    for secret in ["Alice", "Bob", "\"seed\"", "shared_by"] {
+        assert!(!text.contains(secret), "{secret}");
+    }
+}
+
 #[tokio::test]
 async fn leaderboard_replay_of_a_bot_only_game_is_open() {
     let Some((persistence, _accounts, _fake)) = postgres().await else {

@@ -1,30 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ZodError } from 'zod';
-import { useAuth } from '@/contexts/auth-context';
-import { useSharedAccount } from '@/lib/shared-accounts';
+import { useAuthHeaders } from '@/hooks/use-auth-headers';
 import { GameDetailSchema, GameHistorySchema } from '@/schemas';
 import type { GameDetail, GameHistory } from '@/types';
 import { fetchAsPlayer } from '@/lib/online-session';
 import { API } from '@/lib/paths';
 
 export function useGameDetail(gameId: string) {
-  const { accessToken } = useAuth();
-  const shared = useSharedAccount();
-  const accountId = shared.account?.id ?? null;
+  const { authHeaders } = useAuthHeaders();
 
   const [game, setGame] = useState<GameDetail | null>(null);
   const [replay, setReplay] = useState<GameHistory | null>(null);
   const [loading, setLoading] = useState(true);
   const [replayLoading, setReplayLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
-    const token =
-      shared.enabled && accountId
-        ? await shared.getGameToken().catch(() => null)
-        : accessToken;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }, [accessToken, shared.enabled, accountId]);
 
   useEffect(() => {
     let canceled = false;
