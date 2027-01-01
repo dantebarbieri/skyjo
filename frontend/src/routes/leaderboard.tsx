@@ -30,7 +30,6 @@ import {
   PaginationPrevious,
 } from '@/components/ui/pagination';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Trophy } from 'lucide-react';
 import { SeatName } from '@/components/seat-name';
 import type { GameSummary } from '@/types';
 
@@ -88,28 +87,25 @@ export default function LeaderboardRoute() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2">
-        <Trophy className="h-6 w-6" />
-        <h1 className="text-4xl">Leaderboard</h1>
-      </div>
+      <h1 className="text-4xl sm:text-5xl">Finished games</h1>
 
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <CardTitle>Game History</CardTitle>
+            <CardTitle>All online games</CardTitle>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>{lb.total} games</span>
               <Select
                 value={String(lb.perPage)}
                 onValueChange={(v) => lb.setPerPage(parseInt(v))}
               >
-                <SelectTrigger className="w-32" aria-label="Games on each page">
+                <SelectTrigger className="w-40" aria-label="Games on each page">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {PAGE_SIZES.map((s) => (
                     <SelectItem key={s} value={String(s)}>
-                      {s}/page
+                      {s} on a page
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -126,7 +122,7 @@ export default function LeaderboardRoute() {
           {/* Filters */}
           <div className="flex gap-2 items-center flex-wrap mt-2">
             <Input
-              placeholder={lb.signedIn ? 'Search names...' : 'Search bots...'}
+              placeholder={lb.signedIn ? 'Search names' : 'Search bots'}
               aria-label={lb.signedIn ? 'Search names in your games, or bots' : 'Search bots'}
               value={lb.filters.playerName}
               onChange={(e) => lb.setFilters({ playerName: e.target.value })}
@@ -142,7 +138,7 @@ export default function LeaderboardRoute() {
                 <SelectValue placeholder="Players" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All players</SelectItem>
+                <SelectItem value="all">Any number</SelectItem>
                 {[2, 3, 4, 5, 6, 7, 8].map((n) => (
                   <SelectItem key={n} value={String(n)}>
                     {n} players
@@ -160,7 +156,7 @@ export default function LeaderboardRoute() {
                 <SelectValue placeholder="Rules" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All rules</SelectItem>
+                <SelectItem value="all">Any rules</SelectItem>
                 <SelectItem value="Standard">Standard</SelectItem>
               </SelectContent>
             </Select>
@@ -174,7 +170,7 @@ export default function LeaderboardRoute() {
                   }
                 />
                 <label htmlFor="my-games" className="text-sm cursor-pointer">
-                  My Games
+                  Only my games
                 </label>
               </div>
             )}
@@ -201,8 +197,8 @@ export default function LeaderboardRoute() {
                 >
                   Players{sortIndicator('num_players')}
                 </TableHead>
-                <TableHead>Player Names</TableHead>
-                <TableHead>Final Scores</TableHead>
+                <TableHead>Who played</TableHead>
+                <TableHead>Points</TableHead>
                 <TableHead
                   className="text-right cursor-pointer select-none"
                   onClick={() => lb.setSort('num_rounds')}
@@ -210,7 +206,7 @@ export default function LeaderboardRoute() {
                   Rounds{sortIndicator('num_rounds')}
                 </TableHead>
                 {showYourScore && (
-                  <TableHead className="text-right">Your Score</TableHead>
+                  <TableHead className="text-right">Your points</TableHead>
                 )}
                 <TableHead className="w-20"><span className="sr-only">View</span></TableHead>
               </TableRow>
@@ -270,7 +266,6 @@ export default function LeaderboardRoute() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs"
                         onClick={() =>
                           navigate(`/leaderboard/${game.id}`)
                         }
@@ -283,9 +278,8 @@ export default function LeaderboardRoute() {
             </TableBody>
           </Table>
 
-          <div className="px-4 py-2 text-xs text-muted-foreground border-t">
-            <span className="text-good font-bold">Green bold</span> = winner |{' '}
-            <span className="text-xs">W</span> = winner
+          <div className="px-4 py-2 text-sm text-muted-foreground border-t">
+            <b className="text-good">W</b>: won the game
           </div>
 
           {totalPages > 1 && (

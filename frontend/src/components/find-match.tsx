@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { AccountsError, accountErrorMessage } from '@danteb/accounts-client';
 import { useAccount } from '@danteb/accounts-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { API, BASE, roomPath } from '@/lib/paths';
 
@@ -148,12 +147,11 @@ export function FindMatch() {
   };
 
   return (
-    <Card>
-      <CardContent className="space-y-3">
-        <h2 className="text-3xl">Find a Match</h2>
+    <section aria-label="Play with anyone" className="space-y-3 rounded-lg border bg-card p-4 sm:p-6">
+        <h2 className="text-3xl">Play with anyone</h2>
         {error && <p className="text-sm text-destructive">{error}</p>}
         {state.state === 'none' && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Select value={pool} onValueChange={setPool}>
               <SelectTrigger className="w-32" aria-label="Kind of match"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -162,11 +160,11 @@ export function FindMatch() {
                 ))}
               </SelectContent>
             </Select>
-            <Button className="flex-1" onClick={join} disabled={busy}>Find Match</Button>
+            <Button className="flex-1" onClick={join} disabled={busy}>Find a match</Button>
           </div>
         )}
         {state.state === 'queued' && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <p className="flex-1 text-sm text-muted-foreground" role="status">
               Searching for a {POOL_LABELS[state.partition?.pool ?? ''] ?? ''} match…
             </p>
@@ -174,28 +172,27 @@ export function FindMatch() {
           </div>
         )}
         {state.state === 'reserved' && acceptedId === state.request_id && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <p className="flex-1 text-sm text-muted-foreground" role="status">Waiting for the other players to accept…</p>
             <Button variant="outline" onClick={leave} disabled={busy}>Leave</Button>
           </div>
         )}
         {state.state === 'reserved' && acceptedId !== state.request_id && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <p className="flex-1 text-sm" role="status">Match found!</p>
-            <Button onClick={accept} disabled={busy}>Accept</Button>
             <Button variant="outline" onClick={leave} disabled={busy}>Decline</Button>
+            <Button onClick={accept} disabled={busy}>Accept</Button>
           </div>
         )}
         {(state.state === 'creating' || state.state === 'assigned') && !returning && (
           <p className="text-sm text-muted-foreground" role="status">Setting up your game…</p>
         )}
         {returning && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <p className="flex-1 text-sm">You have a matched game in progress.</p>
-            <Button onClick={openGame}>Return to Game</Button>
+            <Button onClick={openGame}>Back to the game</Button>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </section>
   );
 }

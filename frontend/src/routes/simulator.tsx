@@ -1,155 +1,40 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
+import { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { Notice } from '@/components/ui/notice';
 import { useWasmContext } from '@/contexts/wasm-context';
 import { useSimulation } from '@/hooks/use-simulation';
-import { useCache } from '@/hooks/use-cache';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import ConfigPanel from '@/components/config-panel';
 import ProgressSection from '@/components/progress-section';
 import StatsTable from '@/components/stats-table';
-import GameList from '@/components/game-list';
-import ReplaySection from '@/components/replay-section';
-import RealtimeSection from '@/components/realtime-section';
-import CachePanel from '@/components/cache-panel';
-import ScoringSheet from '@/components/scoring-sheet';
-import type { GameHistory, SimConfig, ProgressStats } from '@/types';
 
 export default function SimulatorRoute() {
   useDocumentTitle('Simulator');
   const wasm = useWasmContext();
   const sim = useSimulation();
-  const cache = useCache();
-  const [replayHistory, setReplayHistory] = useState<GameHistory | null>(null);
-  const [selectedGameIndex, setSelectedGameIndex] = useState<number | null>(null);
-  const progressRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLElement>(null);
+  const running = sim.status === 'running';
 
-  // Auto-scroll to progress when simulation starts
   useEffect(() => {
-    if (sim.status === 'running') {
-      progressRef.current?.scrollIntoView({ block: 'start' });
-    }
-  }, [sim.status]);
-
-  const handleStartSimulation = useCallback((config: SimConfig) => {
-    setReplayHistory(null);
-    setSelectedGameIndex(null);
-
-    // Check cache first
-    const cached = cache.load(config);
-    if (cached && (!config.withHistories || cached.hasHistories)) {
-      sim.loadFromCache(cached);
-      return;
-    }
-
-    sim.start(config);
-  }, [sim, cache]);
-
-  const handleViewGame = useCallback((history: GameHistory, index: number) => {
-    setReplayHistory(history);
-    setSelectedGameIndex(index);
-    // Auto-scroll to the combined view section after render
-    requestAnimationFrame(() => {
-      viewRef.current?.scrollIntoView({ block: 'start' });
-    });
-  }, []);
-
-  const handleCloseView = useCallback(() => {
-    setReplayHistory(null);
-    setSelectedGameIndex(null);
-  }, []);
-
-  const handleLoadFromCache = useCallback((stats: ProgressStats, config: SimConfig, histories: GameHistory[] | null, meta: { gamesCompleted: number; totalGames: number; elapsedMs: number }) => {
-    setReplayHistory(null);
-    setSelectedGameIndex(null);
-    sim.loadCacheResult(stats, config, histories, meta);
-  }, [sim]);
+    if (running) results.current?.scrollIntoView({ block: 'nearest' });
+  }, [running]);
 
   return (
-    <>
-      <h1 className="text-4xl mb-6">Skyjo Simulator</h1>
-
-      <div className="space-y-6">
-        <ConfigPanel
-          strategies={wasm.strategies}
-          rules={wasm.rules}
-          onStart={handleStartSimulation}
-          simRunning={sim.status === 'running' || sim.status === 'paused'}
-          onPause={sim.pause}
-          onResume={sim.resume}
-          onStop={sim.stop}
-          simStatus={sim.status}
-        />
-
-        <CachePanel
-          onLoad={handleLoadFromCache}
-        />
-
-        {sim.error && (
-          <Notice kind="problem">{sim.error}</Notice>
-        )}
-
-        <div ref={progressRef}>
-          <ProgressSection
-            status={sim.status}
-            gamesCompleted={sim.gamesCompleted}
-            totalGames={sim.totalGames}
-            elapsedMs={sim.elapsedMs}
-            stats={sim.stats}
-            onPause={sim.pause}
-            onResume={sim.resume}
-            onStop={sim.stop}
-          />
-        </div>
-
-        {(sim.status === 'running' || sim.status === 'paused') && (
-          <RealtimeSection
-            history={sim.realtimeHistory}
-            strategyNames={sim.config?.strategies ?? []}
-            onNeedNextGame={sim.requestRealtimeGame}
-          />
-        )}
-
-        {sim.stats && (
-          <StatsTable
-            stats={sim.stats}
-            strategyNames={sim.config?.strategies ?? []}
-            gamesCompleted={sim.gamesCompleted}
-            onExport={sim.config ? () => sim.exportResult() : undefined}
-          />
-        )}
-
-        {sim.histories && sim.histories.length > 0 && (
-          <GameList
-            histories={sim.histories}
-            onView={handleViewGame}
-            selectedIndex={selectedGameIndex}
-          />
-        )}
-
-        {(selectedGameIndex !== null || replayHistory) && (
-          <div ref={viewRef} className="space-y-6">
-            {selectedGameIndex !== null && sim.histories?.[selectedGameIndex] && (
-              <Card>
-                <CardContent>
-                  <ScoringSheet
-                    history={sim.histories[selectedGameIndex]}
-                    onClose={handleCloseView}
-                  />
-                </CardContent>
-              </Card>
-            )}
-            {replayHistory && (
-              <ReplaySection
-                history={replayHistory}
-                gameNumber={selectedGameIndex ?? undefined}
-                onClose={handleCloseView}
-              />
-            )}
-          </div>
-        )}
-      </div>
-    </>
+    <div className="mx-auto max-w-xl space-y-5">
+      <h1 className="text-4xl sm:text-5xl">Bots against bots</h1>
+      <p className="text-lg">
+        Let the computer play many games against itself and see who wins.{' '}
+        <Link to="/rules/strategies" className="link">Meet the bots</Link>
+      </p>
+      <ConfigPanel strategies={wasm.strategies} rules={wasm.rules} onStart={sim.start} running={running} />
+      {sim.error && <Notice kind="problem">{sim.error}</Notice>}
+      {sim.status !== 'idle' && (
+        <section ref={results} aria-label="Results" className="min-h-72 scroll-mb-4 space-y-3">
+          <h2 className="text-3xl">Results</h2>
+          <ProgressSection running={running} gamesCompleted={sim.gamesCompleted} totalGames={sim.totalGames} onStop={sim.stop} />
+          {sim.stats && <StatsTable stats={sim.stats} strategyNames={sim.config?.strategies ?? []} />}
+        </section>
+      )}
+    </div>
   );
 }

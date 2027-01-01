@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import type { GameHistory, ProgressStats, SimConfig, WorkerResponse, CacheExportFile, CacheEntry } from '../types';
-import { saveCacheEntry, getCacheEntry, getCacheHistories } from '../cache';
+import { getCacheEntry, getCacheHistories } from '../cache';
 import { API } from '@/lib/paths';
 
 export type SimStatus = 'idle' | 'running' | 'paused' | 'complete' | 'cached';
@@ -78,7 +78,7 @@ export function useSimulation() {
                 worker.postMessage({ type: 'start', config: cfg });
               })
               .catch(() => {
-                setError('Could not download genetic model. Make sure the game server is running.');
+                setError('Genetic needs the internet, and the server cannot be reached. Choose another bot, or try again later.');
                 setStatus('idle');
               });
           } else {
@@ -104,14 +104,6 @@ export function useSimulation() {
             setHistories(msg.histories);
           }
           setStatus('complete');
-          // Auto-save to cache
-          if (msg.gamesCompleted === msg.totalGames && configRef.current) {
-            saveCacheEntry(configRef.current, msg.stats, {
-              elapsedMs: msg.elapsedMs,
-              gamesCompleted: msg.gamesCompleted,
-              totalGames: msg.totalGames,
-            }, msg.histories);
-          }
           worker.terminate();
           workerRef.current = null;
           break;

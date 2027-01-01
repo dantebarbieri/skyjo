@@ -61,10 +61,11 @@ export function GameBar({ title, status, scores, children }: {
 }
 
 /** A way out of the game that asks first. */
-export function LeaveGame({ label, title, children, confirm, onLeave }: {
+export function LeaveGame({ label, title, children, stay = 'Keep playing', confirm, onLeave }: {
   label: string;
   title: string;
   children: ReactNode;
+  stay?: string;
   confirm: string;
   onLeave: () => void;
 }) {
@@ -79,7 +80,7 @@ export function LeaveGame({ label, title, children, confirm, onLeave }: {
             <DialogDescription>{children}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap justify-end gap-2">
-            <DialogClose asChild><Button variant="outline">Keep playing</Button></DialogClose>
+            <DialogClose asChild><Button variant="outline">{stay}</Button></DialogClose>
             <Button variant="destructive" onClick={onLeave}>{confirm}</Button>
           </div>
         </DialogContent>
