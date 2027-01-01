@@ -13,14 +13,15 @@ import PlayOnlineRoute, { OldRoomRoute } from '@/routes/play-online';
 import PartyRoute from '@/routes/party';
 import RulesRoute from '@/routes/rules';
 import StrategiesRoute from '@/routes/strategies';
-import GeneticManageRoute from '@/routes/genetic-manage';
+import TrainingOverRoute from '@/routes/training-over';
 import PlayMenuRoute from '@/routes/play-menu';
+import OldLoginRoute from '@/routes/old-login';
 import LoginRoute from '@/routes/login';
 import RegisterRoute from '@/routes/register';
 import AdminRoute from '@/routes/admin';
 import SettingsRoute from '@/routes/settings';
 import SetupRoute from '@/routes/setup';
-import LeaderboardRoute from '@/routes/leaderboard';
+import YourGamesRoute from '@/routes/your-games';
 import GameDetailRoute from '@/routes/game-detail';
 import ReplayRoute from '@/routes/replay';
 import SharedReplayRoute from '@/routes/shared-replay';
@@ -49,14 +50,14 @@ createRoot(document.getElementById('root')!).render(
               <Route path="scorecard" element={<ScorecardRoute />} />
               <Route path="rules" element={<RulesRoute />} />
               <Route path="rules/strategies" element={<StrategiesRoute />} />
-              <Route path="rules/strategies/Genetic/manage" element={<GeneticManageRoute />} />
+              <Route path="rules/strategies/Genetic/manage" element={<TrainingOverRoute />} />
               <Route path="rules/strategies/:strategyName" element={<StrategiesRoute />} />
-              <Route path="login" element={<LoginRoute />} />
-              <Route path="register" element={<RegisterRoute />} />
-              <Route path="setup" element={<SetupRoute />} />
-              <Route path="admin" element={<AdminRoute />} />
-              <Route path="settings" element={<SettingsRoute />} />
-              <Route path="leaderboard" element={<LeaderboardRoute />} />
+              <Route path="login" element={<OldLoginRoute page={<LoginRoute />} />} />
+              <Route path="register" element={<OldLoginRoute page={<RegisterRoute />} />} />
+              <Route path="setup" element={<OldLoginRoute page={<SetupRoute />} />} />
+              <Route path="admin" element={<OldLoginRoute page={<AdminRoute />} />} />
+              <Route path="settings" element={<OldLoginRoute page={<SettingsRoute />} />} />
+              <Route path="leaderboard" element={<YourGamesRoute />} />
               <Route path="leaderboard/:gameId" element={<GameDetailRoute />} />
               <Route path="replay/:id" element={<ReplayRoute />} />
               <Route path="shared/:token" element={<SharedReplayRoute />} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
-import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NavBar from '@/components/nav-bar';
@@ -47,7 +47,6 @@ export default function App() {
   useFreshPages();
   const auth = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const playing = useGameOnScreen();
 
   // Initialize the API client with auth callbacks
@@ -60,13 +59,6 @@ export default function App() {
       },
     );
   }, [auth.accessToken, auth.refresh]);
-
-  // Redirect to setup when needed (only if backend is reachable)
-  useEffect(() => {
-    if (!auth.isLoading && auth.backendAvailable && auth.needsSetup && location.pathname !== '/setup') {
-      navigate('/setup', { replace: true });
-    }
-  }, [auth.isLoading, auth.backendAvailable, auth.needsSetup, location.pathname, navigate]);
 
   return (
     <TooltipProvider>

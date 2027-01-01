@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import * as playwright from 'playwright';
-import { answering, autoplay, BASE, fakeAccounts, freePort, ISSUER, OTHER, PASSWORD, REPLAY, ROOT, startHost, startIssuer } from './host.mjs';
+import { answering, autoplay, BASE, fakeAccounts, freePort, ISSUER, OTHER, REPLAY, ROOT, startHost, startIssuer } from './host.mjs';
 import { move, offers } from './table.mjs';
 
 const build = join(ROOT, 'frontend/dist');
@@ -193,13 +193,6 @@ async function checkSite(browser, host, accounts) {
     await di.locator('h1, h2, [data-slot=card-title]').first().waitFor();
     check((await linksOf(di)).every(inside), `${path} opens directly`, (await linksOf(di)).join());
   }
-
-  const signIn = await di.evaluate(async (password) => {
-    const ask = async (path, body) => (await fetch(`/skyjo/api/auth/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
-    return [await ask('login', { username: 'check', password }), await ask('refresh', {})];
-  }, PASSWORD);
-  const cookies = (await di.context().cookies()).filter(({ name }) => name === 'refresh_token');
-  check(signIn.join() === '200,200' && cookies.length === 1 && cookies[0].path === `${BASE}/api/auth`, 'old sign-in: its cookie stays under the game', JSON.stringify([signIn, cookies.map((c) => c.path)]));
 
   const keys = await ann.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]);
   check(keys.includes('flip7-save'), "another game's storage is kept");
@@ -540,12 +533,6 @@ const api = `http://127.0.0.1:${port}`;
 let browser, host, issuer;
 try {
   await answering(api);
-  // Without a first user every page leads to the setup page.
-  await fetch(`${api}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'check', password: PASSWORD, confirm_password: PASSWORD, display_name: null }),
-  });
   browser = await playwright[options.browser].launch();
   const accounts = fakeAccounts();
   host = await startHost(api, accounts, { frontend: options.frontend });

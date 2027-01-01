@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use skyjo_core::game::Game;
+use skyjo_core::genetic_nn;
 use skyjo_core::rules::StandardRules;
 use skyjo_core::strategy::Strategy;
 use skyjo_core::{
@@ -243,6 +244,36 @@ impl GeneticTrainingState {
             training_target_fitness: 0.0,
             training_start_fitness: 0.0,
             lineage_hash,
+            fitness_history: Vec::new(),
+            current_mutation_rate: BASE_MUTATION_RATE,
+            current_mutation_sigma: BASE_MUTATION_SIGMA,
+            current_reset_rate: BASE_RESET_RATE,
+            stagnation_counter: 0,
+            current_gen_individuals_evaluated: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    /// The fixed network, while training is turned off. The model file is neither read nor written.
+    pub fn fixed() -> Self {
+        let best_genome = genetic_nn::network();
+        Self {
+            population: Vec::new(),
+            lineage_hash: compute_lineage_hash(&best_genome),
+            best_genome,
+            // As the model recorded it. JSON has no infinity.
+            best_fitness: -80.8625,
+            generation: genetic_nn::NETWORK_GENERATION,
+            total_games_trained: genetic_nn::NETWORK_GAMES_TRAINED,
+            is_training: false,
+            training_start_generation: 0,
+            training_target_generation: 0,
+            training_started_at: None,
+            training_last_gen_elapsed_ms: 0,
+            model_path: PathBuf::new(),
+            saved_generations: Vec::new(),
+            training_mode: "generations".to_string(),
+            training_target_fitness: 0.0,
+            training_start_fitness: 0.0,
             fitness_history: Vec::new(),
             current_mutation_rate: BASE_MUTATION_RATE,
             current_mutation_sigma: BASE_MUTATION_SIGMA,

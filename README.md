@@ -27,16 +27,12 @@ A web-based [Skyjo](https://magilano.com/en/products/skyjo) card game — play i
 - **Shared replays** — turn a finished online game into a link anyone can open, with nobody's name but yours
 - **Deterministic** — every simulation is seeded and fully reproducible
 
-### Train
-- **Genetic algorithm** — evolve neural network strategies via server-side training
-- **Save & load generations** — persist and resume training, import/export genomes
-
 ## Architecture
 
 ```
 skyjo-core/     Rust library — game engine, simulation, 11 AI strategies
 skyjo-wasm/     wasm-bindgen wrapper exposing the engine to JavaScript
-skyjo-server/   Axum game server — WebSocket multiplayer, genetic training, static file serving
+skyjo-server/   Axum game server — WebSocket multiplayer, static file serving
 frontend/       React + TypeScript + Tailwind CSS (Vite)
 ```
 
@@ -129,6 +125,22 @@ When enabled:
   Sign in, Continue as guest, Save account, Sign out and Account settings, and it replaces the
   nav bar's own sign-in controls.
 
+### Features that are being removed
+
+These are off unless the server is started with their setting. Nothing stored changes either way,
+and a later release removes the code.
+
+| Variable | Turns on again |
+|---|---|
+| `SKYJO_LEGACY_LOGIN=1` | Skyjo's own login, registration, setup, settings and admin pages with `/api/auth/*`, `/api/users/me/*` and `/api/admin/*`. While shared accounts are on, all but `/api/admin/settings` still answer 410 |
+| `SKYJO_GENETIC_TRAINING=1` | Training and the saved networks of Genetic at `/rules/strategies/Genetic/manage`, with the model file in the data folder. Games use the fixed network either way |
+| `SKYJO_GAME_LIST=1` | The list of everyone's games at `/leaderboard`. Off, `GET /api/games` gives callers only their own |
+
+Empty, `0` and `false` leave them off. `GET /api/features` tells the pages. Off, those addresses stay
+and say what replaced them, and `/leaderboard` also lists the caller's own games, because the history
+in shared accounts begins later and has none of guests. Score sheets (`/leaderboard/:id`) and replays
+open as before. `game-admin legacy-sync` needs none of these.
+
 #### Legacy account migration (§14)
 
 Existing Skyjo users move to shared accounts by claiming them with their old
@@ -207,8 +219,8 @@ calibration anchor). Bot account names are unique across every game on the
 accounts service, so Skyjo's carry a `-SJ` suffix (`Greedy-SJ`); profiles and
 calibration still match bots by strategy id. The accounts owner creates or updates the 🤖 accounts
 with `accounts-admin bots sync --manifest bots.json`. Bot seats resolve to the
-profile whose strategy matches exactly, then by base strategy, so saved genetic
-generations (`Genetic:<name>`) use the Genetic account. Bump a bot's `version`
+profile whose strategy matches exactly, then by base strategy, so rooms that name
+a former Genetic version (`Genetic:<name>`) use the Genetic account. Bump a bot's `version`
 whenever its behavior changes; a test keeps the list in sync with
 `available_strategies()`.
 
@@ -217,8 +229,9 @@ holds the fitted starting ratings for the `skyjo:ffa` pool, and
 [`skyjo-ffa.md`](calibration/skyjo-ffa.md) is its report. They come from the
 `skyjo-calibrate` crate: 10,000 games × 5 seeds of 4-player mixed lineups,
 Greedy anchored at 1500, with held-out, live-probe, synthetic-recovery and
-golden-hash checks. Random (under 1% wins) is excluded, and Genetic isn't rated
-because its genome isn't in the repo. A file can't contain its own commit SHA,
+golden-hash checks. Random (under 1% wins) is excluded. Genetic was added later
+with `skyjo-calibrate add`, which rates one more bot and moves no other; its network
+and how it was chosen are in [`genetic.md`](calibration/genetic.md). A file can't contain its own commit SHA,
 so before import the deploy re-binds `engine_build` to the deployed commit.
 `restamp` replays the golden run and refuses if the engine plays differently:
 
@@ -231,7 +244,7 @@ accounts-admin calibration import /tmp/skyjo-ffa.json
 The accounts service needs `ACCOUNTS_ENGINE_BUILD_SKYJO=$GIT_SHA` and
 `ACCOUNTS_RULES_VERSION_SKYJO=2` (`skyjo_core::RULES_REV`). To refit after an
 engine change, run `cargo run --release -p skyjo-calibrate -- run
---engine-build <sha>` and commit both files.
+--engine-build <sha>`, then `… -- add --bot Genetic`, and commit both files.
 
 ### Address
 
@@ -336,7 +349,7 @@ Prerequisites: [Rust](https://rustup.rs/), [wasm-pack](https://rustwasm.github.i
    pnpm install
    ```
 
-3. **Start the game server** (for online multiplayer / genetic training)
+3. **Start the game server** (for online multiplayer / the rest of the online game)
 
    ```bash
    cargo run --package skyjo-server -- --port 3001

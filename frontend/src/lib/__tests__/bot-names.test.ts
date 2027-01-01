@@ -35,10 +35,9 @@ describe('typedNames', () => {
 });
 
 it('labels bot types', () => {
-  expect(botTypeLabel('Greedy', 5)).toBe('Greedy');
+  expect(botTypeLabel('Greedy')).toBe('Greedy');
   expect(botTypeLabel('Genetic')).toBe('Genetic');
-  expect(botTypeLabel('Genetic', 5)).toBe('Genetic (Gen 5)');
-  expect(botTypeLabel('Genetic:gen-42')).toBe('Genetic (gen-42)');
+  expect(botTypeLabel('Genetic:gen-42')).toBe('Genetic');
 });
 
 it('describes every bot with the text in bots.json', () => {

@@ -126,7 +126,7 @@ test('the hands in the rules can be played', async ({ page }) => {
 });
 
 // Twice the text size, as in the settings of a phone or browser.
-for (const path of ['.', 'play', 'play/local', 'play/online', 'rules', 'rules/strategies', 'rules/strategies/Greedy', 'simulator', 'scorecard', 'scorecard?new', 'leaderboard', 'nowhere']) {
+for (const path of ['.', 'play', 'play/local', 'play/online', 'rules', 'rules/strategies', 'rules/strategies/Greedy', 'simulator', 'scorecard', 'scorecard?new', 'leaderboard', 'login', 'rules/strategies/Genetic/manage', 'nowhere']) {
   test(`${path} can be read with large text`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole('heading').first()).toBeVisible();

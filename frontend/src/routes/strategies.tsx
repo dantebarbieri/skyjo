@@ -33,7 +33,7 @@ const PLAIN: Record<string, { how: string; good: string; bad: string }> = {
   Saboteur: { how: 'Makes sure that you never find a good card on the discard pile.', good: 'Slows down the next player.', bad: 'Pays for it with its own cards.' },
   Survivor: { how: 'Plays boldly while its total is low, and carefully when it gets close to 100.', good: 'Hard to push out of a long game.', bad: 'Being careful late seldom wins back a bad start.' },
   Statistician: { how: 'Remembers every card it saw and works out the best move.', good: 'One of the strongest bots.', bad: 'Only thinks about the next move, not about a whole plan.' },
-  Genetic: { how: 'Learned the game by playing against copies of itself, and kept what worked.', good: 'Finds moves that nobody taught it.', bad: 'Nobody can say exactly why it does something.' },
+  Genetic: { how: 'Learned the game by playing against copies of itself, and kept what worked. It no longer changes.', good: 'Finds moves that nobody taught it.', bad: 'Nobody can say exactly why it does something.' },
 };
 
 // --- Decision Logic Renderers ---

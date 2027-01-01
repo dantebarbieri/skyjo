@@ -66,19 +66,15 @@ export const BOT_DESCRIPTIONS: Record<string, string> = {
   Saboteur: 'Controls the discard pile so the next player never finds a useful card.',
   Survivor: 'Adjusts its risk to its cumulative score: bold when safe, cautious near 100.',
   Statistician: 'Counts cards and decides every move by expected value.',
-  Genetic: 'A neural network whose weights were evolved by a genetic algorithm.',
+  Genetic: 'A neural network that evolved by playing against itself, and no longer changes.',
 };
 
 export function botDescription(strategy: string): string | null {
   return BOT_DESCRIPTIONS[strategy.split(':')[0]] ?? null;
 }
 
-/** "Greedy", or "Genetic (gen-42)" for a saved generation ("Genetic:gen-42"). */
-export function botTypeLabel(strategy: string, generation = 0): string {
-  const [type, saved] = strategy.split(/:(.*)/);
-  if (saved) return `${type} (${saved})`;
-  return type === 'Genetic' && generation > 0 ? `Genetic (Gen ${generation})` : type;
-}
+/** "Greedy". Older games may name a version of Genetic, "Genetic:gen-42". */
+export const botTypeLabel = (strategy: string) => strategy.split(':')[0];
 
 /**
  * The setup entries that lead to a finished game's names, with defaults left

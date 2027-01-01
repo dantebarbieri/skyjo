@@ -1,7 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import type { GameHistory, ProgressStats, SimConfig, WorkerResponse, CacheExportFile, CacheEntry } from '../types';
 import { getCacheEntry, getCacheHistories } from '../cache';
-import { API } from '@/lib/paths';
 
 export type SimStatus = 'idle' | 'running' | 'paused' | 'complete' | 'cached';
 
@@ -57,35 +56,9 @@ export function useSimulation() {
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const msg = e.data;
       switch (msg.type) {
-        case 'ready': {
-          const geneticStrategy = cfg.strategies.find(s => s.startsWith('Genetic'));
-          if (geneticStrategy) {
-            const savedName = geneticStrategy.startsWith('Genetic:') ? geneticStrategy.slice(8) : null;
-            const url = savedName
-              ? `${API}/genetic/saved/${encodeURIComponent(savedName)}/model`
-              : `${API}/genetic/model`;
-            fetch(url)
-              .then(res => {
-                if (!res.ok) throw new Error('Server unavailable');
-                return res.json();
-              })
-              .then(modelData => {
-                worker.postMessage({
-                  type: 'setGeneticGenome',
-                  genome: modelData.best_genome,
-                  gamesTrained: modelData.total_games_trained,
-                });
-                worker.postMessage({ type: 'start', config: cfg });
-              })
-              .catch(() => {
-                setError('Genetic needs the internet, and the server cannot be reached. Choose another bot, or try again later.');
-                setStatus('idle');
-              });
-          } else {
-            worker.postMessage({ type: 'start', config: cfg });
-          }
+        case 'ready':
+          worker.postMessage({ type: 'start', config: cfg });
           break;
-        }
         case 'progress':
           setStats(msg.stats);
           setGamesCompleted(msg.gamesCompleted);

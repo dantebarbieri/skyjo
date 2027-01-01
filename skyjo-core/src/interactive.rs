@@ -120,6 +120,14 @@ pub enum PlayerAction {
     ContinueToNextRound,
 }
 
+/// The move to play for a bot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotMove {
+    pub action: PlayerAction,
+    /// What was wrong with the bot's own choice, when `action` replaces it.
+    pub replaced: Option<String>,
+}
+
 /// Serializable game state for a specific player's view.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InteractiveGameState {
@@ -960,6 +968,120 @@ impl InteractiveGame {
                 result
             }
         }
+    }
+
+    /// The bot's choice from [`Self::get_bot_action`], or a legal move in its place if
+    /// that choice cannot be played, so that a mistake in a bot never stops a game.
+    ///
+    /// The replacement depends only on the state of the game. Fails only if the game is over.
+    pub fn get_bot_move(&mut self, strategy: &dyn Strategy) -> Result<BotMove> {
+        if self.is_game_over() {
+            return Err(SkyjoError::GameAlreadyOver);
+        }
+        let problem = match self.get_bot_action(strategy) {
+            Ok(action) if self.is_legal(&action) => {
+                return Ok(BotMove {
+                    action,
+                    replaced: None,
+                });
+            }
+            Ok(action) => format!("{action:?} is not possible"),
+            Err(e) => e.to_string(),
+        };
+        Ok(BotMove {
+            action: self.replacement_action(),
+            replaced: Some(problem),
+        })
+    }
+
+    /// Whether [`Self::apply_action`] would accept the action now.
+    fn is_legal(&self, action: &PlayerAction) -> bool {
+        let slot = |player: usize, position: usize| self.boards[player].slots.get(position);
+        let hidden = |player, position| matches!(slot(player, position), Some(Slot::Hidden(_)));
+        let in_play = |position| {
+            matches!(
+                slot(self.current_player, position),
+                Some(Slot::Hidden(_) | Slot::Revealed(_))
+            )
+        };
+        match (&self.phase, action) {
+            (Phase::SetupFlips { next_player, .. }, PlayerAction::InitialFlip { position }) => {
+                hidden(*next_player, *position)
+            }
+            (Phase::WaitingForDraw, PlayerAction::DrawFromDeck) => self.can_draw_from_deck(),
+            (Phase::WaitingForDraw, PlayerAction::DrawFromDiscard { pile_index }) => {
+                self.drawable_discard_piles().contains(pile_index)
+            }
+            (Phase::WaitingForDeckDrawAction { .. }, PlayerAction::KeepDeckDraw { position })
+            | (
+                Phase::WaitingForDiscardPlacement { .. },
+                PlayerAction::PlaceDiscardDraw { position },
+            ) => in_play(*position),
+            (Phase::WaitingForDeckDrawAction { .. }, PlayerAction::DiscardAndFlip { position }) => {
+                hidden(self.current_player, *position)
+            }
+            (Phase::WaitingForDiscardPlacement { .. }, PlayerAction::UndoDrawFromDiscard)
+            | (Phase::RoundOver, PlayerAction::ContinueToNextRound) => true,
+            _ => false,
+        }
+    }
+
+    /// A plain legal move: improve the highest revealed card, or else use the first hidden one.
+    fn replacement_action(&self) -> PlayerAction {
+        let player = self.current_player_index().unwrap_or(self.current_player);
+        let slots = &self.boards[player].slots;
+        let hidden = slots.iter().position(|s| matches!(s, Slot::Hidden(_)));
+        let highest = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| match s {
+                Slot::Revealed(v) => Some((i, *v)),
+                _ => None,
+            })
+            .max_by_key(|(_, v)| *v);
+        let improves = |drawn: CardValue| highest.filter(|(_, v)| drawn < *v).map(|(i, _)| i);
+        let highest = highest.map(|(i, _)| i);
+
+        match &self.phase {
+            Phase::SetupFlips { .. } => PlayerAction::InitialFlip {
+                position: hidden.unwrap_or(0),
+            },
+            Phase::WaitingForDraw => match self.drawable_discard_piles().first() {
+                Some(&pile_index) if !self.can_draw_from_deck() => {
+                    PlayerAction::DrawFromDiscard { pile_index }
+                }
+                _ => PlayerAction::DrawFromDeck,
+            },
+            Phase::WaitingForDeckDrawAction { drawn_card } => {
+                match (improves(*drawn_card), hidden) {
+                    (None, Some(position)) => PlayerAction::DiscardAndFlip { position },
+                    (better, _) => PlayerAction::KeepDeckDraw {
+                        position: better.or(highest).unwrap_or(0),
+                    },
+                }
+            }
+            Phase::WaitingForDiscardPlacement { drawn_card, .. } => {
+                PlayerAction::PlaceDiscardDraw {
+                    position: improves(*drawn_card).or(hidden).or(highest).unwrap_or(0),
+                }
+            }
+            Phase::RoundOver | Phase::GameOver => PlayerAction::ContinueToNextRound,
+        }
+    }
+
+    fn drawable_discard_piles(&self) -> Vec<usize> {
+        self.rules
+            .drawable_piles(self.current_player, self.num_players)
+            .into_iter()
+            .filter(|&pile| self.discard_piles.get(pile).is_some_and(|p| !p.is_empty()))
+            .collect()
+    }
+
+    /// An empty deck is refilled from the discard piles, which keep one card.
+    fn can_draw_from_deck(&self) -> bool {
+        !self.deck.is_empty()
+            || (self.rules.reshuffle_on_empty_deck()
+                && self.discard_piles.iter().map(Vec::len).sum::<usize>() > 1)
     }
 
     fn bot_action_with_rng(

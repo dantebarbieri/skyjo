@@ -203,3 +203,33 @@ for (const [name, { unfinished, finished }] of saves().filter(([name]) => !LOST.
     }
   });
 }
+
+test('a game with an older version of Genetic goes on without the server', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('**/api/genetic/**', (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  const { save } = saves().at(-1)![1].unfinished;
+  const types = save.config.player_types!.map((type) => (type === 'Human' ? type : 'Bot:Genetic:Gen 50'));
+  await openSave(page, { ...save, config: { ...save.config, player_types: types } });
+  await expect(offers(page).first()).toBeVisible();
+  const before = await actionsSaved(page);
+  await playUntil(page, async () => (await actionsSaved(page)) >= before + 9);
+  await page.goto('simulator');
+  await page.getByRole('combobox').filter({ hasText: /^Greedy$/ }).first().click();
+  await page.getByRole('option', { name: 'Genetic' }).click();
+  await button(page, 'Let them play').click();
+  await expect(page.getByText('100 of 100 games played')).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
+test('a game that stood still because Survivor chose a cleared place goes on to its end', async ({ page }) => {
+  // Written by the version that got stuck, just before the move it could not make.
+  const save = JSON.parse(readFileSync(new URL('./stuck-survivor-save.json', import.meta.url), 'utf8'));
+  await openSave(page, save);
+  await expect.poll(() => actionsSaved(page)).toBeGreaterThan(save.actions.length);
+  const next = await page.evaluate((at) => JSON.parse(localStorage.getItem('skyjo-play-save')!).actions[at], save.actions.length);
+  expect(next).toEqual({ type: 'KeepDeckDraw', position: 3 });
+  await expect(gameOver(page)).toBeVisible({ timeout: 45_000 });
+});

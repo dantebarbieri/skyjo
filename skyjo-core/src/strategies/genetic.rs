@@ -30,6 +30,20 @@ pub const GENOME_SIZE: usize = INPUT_SIZE * HIDDEN1_SIZE + HIDDEN1_SIZE +     //
 /// Deprecated alias for backward compatibility.
 pub const HIDDEN_SIZE: usize = HIDDEN1_SIZE;
 
+/// The one network that every Genetic bot plays with, online, on one device and in the simulator:
+/// generation 3000 of the population once trained on the live server. Little-endian f32 weights in
+/// genome order. Where it comes from and how it was chosen: `calibration/genetic.md`.
+/// Another network is another bot: raise its version in `bots.json` and calibrate it again.
+static NETWORK: &[u8; GENOME_SIZE * 4] = include_bytes!("genetic_network.f32");
+pub const NETWORK_GENERATION: usize = 3000;
+pub const NETWORK_GAMES_TRAINED: usize = 69_885_000;
+
+/// The weights of the fixed network.
+pub fn network() -> Vec<f32> {
+    let (weights, _) = NETWORK.as_chunks();
+    weights.iter().copied().map(f32::from_le_bytes).collect()
+}
+
 // Output slice ranges
 const FLIP_START: usize = 0;
 const DRAW_START: usize = 12;
@@ -545,6 +559,11 @@ impl GeneticStrategy {
         }
     }
 
+    /// The bot with the fixed network.
+    pub fn fixed() -> Self {
+        Self::new(network(), NETWORK_GAMES_TRAINED)
+    }
+
     /// Helper: pick the index with the highest output score among valid positions.
     fn best_valid_position(&self, outputs: &[f32], start: usize, valid: &[usize]) -> usize {
         valid
@@ -588,11 +607,11 @@ impl Strategy for GeneticStrategy {
         StrategyDescription {
             name: "Genetic".into(),
             summary: format!(
-                "A neural network strategy evolved through {} games of neuroevolution. \
+                "A fixed neural network, evolved through {} games of neuroevolution. \
                  Uses a two-hidden-layer feedforward network ({INPUT_SIZE} inputs, \
                  {HIDDEN1_SIZE}+{HIDDEN2_SIZE} hidden neurons with ReLU activation, \
                  {OUTPUT_SIZE} outputs) to evaluate board positions and make decisions. \
-                 The network's weights are evolved via a genetic algorithm with tournament \
+                 The network's weights were evolved via a genetic algorithm with tournament \
                  selection, crossover, and mutation — no gradient-based training.",
                 self.games_trained
             ),
@@ -600,12 +619,10 @@ impl Strategy for GeneticStrategy {
             strengths: vec![
                 "Learns from experience rather than hand-coded rules".into(),
                 "Can discover non-obvious strategies through evolution".into(),
-                "Improves over time as more games are trained".into(),
             ],
             weaknesses: vec![
-                "Quality depends on training — may play poorly before sufficient evolution".into(),
+                "Learned only by evolution, and plays worse than most hand-coded bots".into(),
                 "Decisions are not human-interpretable (black box)".into(),
-                "Requires server connection for training; plays offline with cached weights".into(),
             ],
             phases: vec![
                 PhaseDescription {

@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { loadFeatures } from '@/lib/features';
 import { API } from '@/lib/paths';
 
 // --- Types ---
@@ -174,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Server + DB are healthy
       setConnectivityStatus('online');
 
-      if (runFullInit) {
+      if (runFullInit && (await loadFeatures()).legacy_login) {
         // Re-run setup status and session restoration
         try {
           const setupRes = await fetch(`${API}/auth/setup-status`);
@@ -234,6 +235,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIsLoading(false);
           return;
         }
+      }
+
+      if (!(await loadFeatures()).legacy_login) {
+        setIsLoading(false);
+        return;
       }
 
       // Server + DB healthy — proceed with setup-status and session restore

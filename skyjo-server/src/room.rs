@@ -537,18 +537,7 @@ impl Room {
         let (current, action, delta) = {
             let game = self.game.as_mut().ok_or(ServerError::NotInGame)?;
             let current = game.current_player_index().ok_or(ServerError::NotInGame)?;
-            let strategy = RandomStrategy;
-            let action = game
-                .get_bot_action(&strategy)
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let before = game.get_player_state(current);
-
-            game.apply_action(action.clone())
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let after = game.get_player_state(current);
-            let delta = compute_delta(&before, &after);
+            let (action, delta) = play_bot_move(game, current, &RandomStrategy, self.game_id)?;
 
             (current, action, delta)
         };
@@ -874,17 +863,7 @@ impl Room {
                 self.genetic_genome.as_ref(),
                 self.genetic_games_trained,
             )?;
-            let action = game
-                .get_bot_action(strategy.as_ref())
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let before = game.get_player_state(current);
-
-            game.apply_action(action.clone())
-                .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
-
-            let after = game.get_player_state(current);
-            let delta = compute_delta(&before, &after);
+            let (action, delta) = play_bot_move(game, current, strategy.as_ref(), self.game_id)?;
 
             (current, action, delta)
         };
@@ -1834,32 +1813,42 @@ fn make_strategy(
         "Survivor" => Ok(Box::new(SurvivorStrategy)),
         "Mimic" => Ok(Box::new(MimicStrategy)),
         "Saboteur" => Ok(Box::new(SaboteurStrategy)),
-        "Genetic" => {
-            let genome = genetic_genome
-                .ok_or(ServerError::InvalidStrategy(
-                    "Genetic strategy requires a trained model".to_string(),
-                ))?
-                .clone();
-            Ok(Box::new(GeneticStrategy::new(
-                genome,
-                genetic_games_trained,
-            )))
-        }
-        s if s.starts_with("Genetic:") => {
-            // Specific saved generation: "Genetic:Gen 50"
-            // Genome is provided via genetic_genome (resolved by caller)
-            let genome = genetic_genome
-                .ok_or(ServerError::InvalidStrategy(
-                    "Saved genetic generation not found".to_string(),
-                ))?
-                .clone();
-            Ok(Box::new(GeneticStrategy::new(
-                genome,
-                genetic_games_trained,
-            )))
-        }
+        // A game keeps the network it began with. Any other uses the fixed one.
+        s if s == "Genetic" || s.starts_with("Genetic:") => Ok(Box::new(match genetic_genome {
+            Some(genome) => GeneticStrategy::new(genome.clone(), genetic_games_trained),
+            None => GeneticStrategy::fixed(),
+        })),
         _ => Err(ServerError::InvalidStrategy(name.to_string())),
     }
+}
+
+/// Play one move for the seat whose turn it is. A bot that asks for an impossible move gets a
+/// legal one instead, and the log says so: a bot that cannot move would stop the room.
+fn play_bot_move(
+    game: &mut InteractiveGame,
+    seat: usize,
+    strategy: &dyn Strategy,
+    game_id: Option<uuid::Uuid>,
+) -> Result<(PlayerAction, StateDelta), ServerError> {
+    let chosen = game
+        .get_bot_move(strategy)
+        .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
+    if let Some(problem) = &chosen.replaced {
+        tracing::error!(
+            game_id = ?game_id,
+            seat,
+            bot = strategy.name(),
+            action_index = game.action_count(),
+            played = ?chosen.action,
+            "Bot chose an illegal move, played another: {problem}"
+        );
+    }
+
+    let before = game.get_player_state(seat);
+    game.apply_action(chosen.action.clone())
+        .map_err(|e| ServerError::InvalidAction(e.to_string()))?;
+    let after = game.get_player_state(seat);
+    Ok((chosen.action, compute_delta(&before, &after)))
 }
 
 pub(crate) fn make_rules(name: &str) -> Result<Box<dyn Rules>, ServerError> {
@@ -2386,6 +2375,63 @@ mod tests {
             assert!(player_idx < room.num_players);
         }
         // At minimum we've verified bot action doesn't error
+    }
+
+    #[test]
+    fn a_bot_that_chooses_an_illegal_move_plays_a_legal_one() {
+        struct Broken;
+        impl Strategy for Broken {
+            fn name(&self) -> &str {
+                "Broken"
+            }
+            fn describe(&self) -> skyjo_core::StrategyDescription {
+                RandomStrategy.describe()
+            }
+            fn choose_initial_flips(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: usize,
+                _: &mut dyn rand::Rng,
+            ) -> Vec<usize> {
+                vec![99]
+            }
+            fn choose_draw(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: &mut dyn rand::Rng,
+            ) -> skyjo_core::DrawChoice {
+                skyjo_core::DrawChoice::DrawFromDiscard(9)
+            }
+            fn choose_deck_draw_action(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: skyjo_core::CardValue,
+                _: &mut dyn rand::Rng,
+            ) -> skyjo_core::DeckDrawAction {
+                skyjo_core::DeckDrawAction::Keep(99)
+            }
+            fn choose_discard_draw_placement(
+                &self,
+                _: &skyjo_core::StrategyView,
+                _: skyjo_core::CardValue,
+                _: &mut dyn rand::Rng,
+            ) -> usize {
+                99
+            }
+        }
+
+        let names = vec!["Alice".to_string(), "Bob".to_string()];
+        let mut game = InteractiveGame::new(Box::new(StandardRules), 2, names, 7).unwrap();
+        while !game.is_game_over() {
+            let Some(seat) = game.current_player_index() else {
+                game.apply_action(PlayerAction::ContinueToNextRound)
+                    .unwrap();
+                continue;
+            };
+            let before = game.action_count();
+            play_bot_move(&mut game, seat, &Broken, None).unwrap();
+            assert_eq!(game.action_count(), before + 1);
+        }
     }
 
     #[test]
@@ -2935,28 +2981,16 @@ mod tests {
     }
 
     #[test]
-    fn make_strategy_genetic_requires_genome() {
-        let result = make_strategy("Genetic", None, 0);
-        assert!(result.is_err());
-        assert!(
-            result
-                .err()
-                .unwrap()
-                .message()
-                .contains("requires a trained model")
-        );
+    fn make_strategy_genetic_always_has_a_network() {
+        for name in ["Genetic", "Genetic:Gen 5", "Genetic:a version nobody kept"] {
+            assert!(make_strategy(name, None, 0).is_ok(), "{name}");
+        }
     }
 
     #[test]
     fn make_strategy_genetic_with_genome() {
         let genome = vec![0.0f32; skyjo_core::GENOME_SIZE];
         assert!(make_strategy("Genetic", Some(&genome), 100).is_ok());
-    }
-
-    #[test]
-    fn make_strategy_genetic_generation_variant() {
-        let genome = vec![0.0f32; skyjo_core::GENOME_SIZE];
-        assert!(make_strategy("Genetic:Gen 5", Some(&genome), 100).is_ok());
     }
 
     #[test]

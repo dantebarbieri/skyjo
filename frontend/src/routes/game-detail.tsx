@@ -15,7 +15,7 @@ function Page({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <Link to="/leaderboard" className="link inline-flex min-h-11 items-center gap-1">
-        <ArrowLeft className="size-5" aria-hidden /> Leaderboard
+        <ArrowLeft className="size-5" aria-hidden /> Your games
       </Link>
       {children}
     </div>

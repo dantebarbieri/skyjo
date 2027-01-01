@@ -3,9 +3,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
+use skyjo_core::genetic_nn;
 use skyjo_core::{
-    AggregateStats, ClearerStrategy, DefensiveStrategy, GENOME_SIZE, GamblerStrategy, Game,
-    GameHistory, GameStats, GeneticStrategy, GreedyStrategy, InteractiveGame, MimicStrategy,
+    AggregateStats, BotMove, ClearerStrategy, DefensiveStrategy, GENOME_SIZE, GamblerStrategy,
+    Game, GameHistory, GameStats, GeneticStrategy, GreedyStrategy, InteractiveGame, MimicStrategy,
     PlayerAction, RandomStrategy, Rules, RusherStrategy, SaboteurStrategy, Simulator,
     SimulatorConfig, StandardRules, StatisticianStrategy, Strategy, SurvivorStrategy,
     common_concepts,
@@ -51,20 +52,13 @@ fn make_strategy_factory(name: &str) -> Result<Box<dyn Fn() -> Box<dyn Strategy>
         "Survivor" => Ok(Box::new(|| Box::new(SurvivorStrategy))),
         "Mimic" => Ok(Box::new(|| Box::new(MimicStrategy))),
         "Saboteur" => Ok(Box::new(|| Box::new(SaboteurStrategy))),
-        s if s == "Genetic" || s.starts_with("Genetic:") => {
-            // Validate that the genome is loaded
-            GENETIC_MODEL.with(|m| {
-                let model = m.borrow();
-                let (genome, games) = model
-                    .as_ref()
-                    .ok_or("Genetic model not loaded. Call set_genetic_genome() first.")?;
-                let g = genome.clone();
-                let gt = *games;
-                Ok(Box::new(move || {
-                    Box::new(GeneticStrategy::new(g.clone(), gt)) as Box<dyn Strategy>
-                }) as Box<dyn Fn() -> Box<dyn Strategy>>)
-            })
-        }
+        s if s == "Genetic" || s.starts_with("Genetic:") => GENETIC_MODEL.with(|m| {
+            let (g, gt) = m.borrow().clone();
+            Ok(
+                Box::new(move || Box::new(GeneticStrategy::new(g.clone(), gt)) as Box<dyn Strategy>)
+                    as Box<dyn Fn() -> Box<dyn Strategy>>,
+            )
+        }),
         _ => Err(format!("Unknown strategy: {name}")),
     }
 }
@@ -93,11 +87,8 @@ fn make_strategy(name: &str) -> Result<Box<dyn Strategy>, String> {
         "Mimic" => Ok(Box::new(MimicStrategy)),
         "Saboteur" => Ok(Box::new(SaboteurStrategy)),
         s if s == "Genetic" || s.starts_with("Genetic:") => GENETIC_MODEL.with(|m| {
-            let model = m.borrow();
-            let (genome, games) = model
-                .as_ref()
-                .ok_or("Genetic model not loaded. Call set_genetic_genome() first.")?;
-            Ok(Box::new(GeneticStrategy::new(genome.clone(), *games)) as Box<dyn Strategy>)
+            let (genome, games) = m.borrow().clone();
+            Ok(Box::new(GeneticStrategy::new(genome, games)) as Box<dyn Strategy>)
         }),
         _ => Err(format!("Unknown strategy: {name}")),
     }
@@ -276,14 +267,12 @@ pub fn get_strategy_descriptions() -> String {
             "Saboteur",
             "Survivor",
             "Statistician",
+            "Genetic",
         ];
-        let mut descriptions: Vec<_> = names
+        let descriptions: Vec<_> = names
             .iter()
             .map(|n| make_strategy(n).map(|s| s.describe()))
             .collect::<Result<_, _>>()?;
-        // Genetic doesn't need a loaded genome to describe itself — use zero weights
-        let genetic = GeneticStrategy::new(vec![0.0; GENOME_SIZE], 0);
-        descriptions.push(genetic.describe());
         let concepts = common_concepts();
         Ok(serde_json::json!({
             "strategies": descriptions,
@@ -350,8 +339,10 @@ pub fn get_rules_info(rules_name: &str) -> String {
 thread_local! {
     static INTERACTIVE_GAMES: RefCell<HashMap<u32, InteractiveGame>> = RefCell::new(HashMap::new());
     static NEXT_GAME_ID: RefCell<u32> = const { RefCell::new(1) };
-    /// Cached genetic model genome and games_trained count, set via set_genetic_genome().
-    static GENETIC_MODEL: RefCell<Option<(Vec<f32>, usize)>> = const { RefCell::new(None) };
+    /// Weights of the Genetic bot and the games it learned from: the fixed network, unless
+    /// set_genetic_genome() loaded another.
+    static GENETIC_MODEL: RefCell<(Vec<f32>, usize)> =
+        RefCell::new((genetic_nn::network(), genetic_nn::NETWORK_GAMES_TRAINED));
 }
 
 #[derive(Deserialize)]
@@ -445,9 +436,13 @@ pub fn apply_action(game_id: u32, action_json: &str) -> String {
 struct BotActionResponse {
     action: PlayerAction,
     state: skyjo_core::InteractiveGameState,
+    /// What was wrong with the bot's own choice, when a legal move replaces it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaced: Option<String>,
 }
 
 /// Compute and apply the action a bot strategy would take, returning both the action and new state.
+/// If the bot chooses an impossible move, a legal one is played instead.
 #[wasm_bindgen]
 pub fn apply_bot_action(game_id: u32, strategy_name: &str) -> String {
     to_json_or_error(|| {
@@ -456,13 +451,17 @@ pub fn apply_bot_action(game_id: u32, strategy_name: &str) -> String {
         INTERACTIVE_GAMES.with(|games| {
             let mut games = games.borrow_mut();
             let game = games.get_mut(&game_id).ok_or("Game not found")?;
-            let action = game
-                .get_bot_action(&*strategy)
+            let BotMove { action, replaced } = game
+                .get_bot_move(&*strategy)
                 .map_err(|e| format!("Bot action failed: {e}"))?;
             game.apply_action(action.clone())
                 .map_err(|e| format!("Applying bot action failed: {e}"))?;
             let state = game.get_full_state();
-            Ok(BotActionResponse { action, state })
+            Ok(BotActionResponse {
+                action,
+                state,
+                replaced,
+            })
         })
     })
 }
@@ -475,8 +474,7 @@ pub fn destroy_interactive_game(game_id: u32) -> String {
     })
 }
 
-/// Set the genetic model genome for use in simulations and interactive games.
-/// Call this before using "Genetic" as a strategy name.
+/// Replace the network of the Genetic bot, for the page that trains it.
 /// Input: JSON string `{ "genome": [f32, ...], "games_trained": usize }`
 #[wasm_bindgen]
 pub fn set_genetic_genome(model_json: &str) -> String {
@@ -495,7 +493,7 @@ pub fn set_genetic_genome(model_json: &str) -> String {
                 .to_string();
             }
             GENETIC_MODEL.with(|m| {
-                *m.borrow_mut() = Some((input.genome, input.games_trained));
+                *m.borrow_mut() = (input.genome, input.games_trained);
             });
             serde_json::json!({ "ok": true }).to_string()
         }
@@ -503,10 +501,10 @@ pub fn set_genetic_genome(model_json: &str) -> String {
     }
 }
 
-/// Check if a genetic model is currently loaded.
+/// Always true: a network comes with the engine.
 #[wasm_bindgen]
 pub fn is_genetic_loaded() -> bool {
-    GENETIC_MODEL.with(|m| m.borrow().is_some())
+    true
 }
 
 /// Build string of this engine, sent with local game history submissions.

@@ -122,7 +122,7 @@ describe('Mobile responsiveness regression tests', () => {
       expect(within(dialog).getByRole('link', { name: 'Rules' })).toBeInTheDocument();
       expect(within(dialog).getByRole('link', { name: 'Play' })).toBeInTheDocument();
       expect(within(dialog).getByRole('link', { name: 'Simulator' })).toBeInTheDocument();
-      expect(within(dialog).getByRole('link', { name: /Leaderboard/ })).toBeInTheDocument();
+      expect(within(dialog).queryByRole('link', { name: /Leaderboard|Sign/ })).not.toBeInTheDocument();
     });
 
     it('links to all games in the same tab, on desktop and in the drawer', async () => {

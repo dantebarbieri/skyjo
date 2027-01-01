@@ -7,6 +7,9 @@ export const API = `${BASE}/api`;
 /** The portal that lists every game, at the root of the shared host. */
 export const ALL_GAMES_URL = '/';
 
+/** Every finished game of who is signed in, kept by the shared accounts. */
+export const HISTORY_URL = '/accounts/history?game=skyjo';
+
 /** The page of an online room, within the app. Turn alerts and invitations open it too. */
 export const roomPath = (roomCode: string) => `/rooms/${roomCode}`;
 

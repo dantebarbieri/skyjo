@@ -52,6 +52,10 @@
       {
         "id": "Statistician",
         "kind": "bot"
+      },
+      {
+        "id": "Genetic",
+        "kind": "bot"
       }
     ],
     "anchor": 0
@@ -156,6 +160,17 @@
           28.241646336817205
         ],
         "fixed_uncertainty": 0.5
+      },
+      {
+        "id": "Genetic",
+        "kind": "bot",
+        "latent": 17.02311912060775,
+        "standard_error": 0.03025776955859577,
+        "interval_95": [
+          16.963813892272903,
+          17.082424348942595
+        ],
+        "fixed_uncertainty": 0.5
       }
     ],
     "iterations": 6,
@@ -214,73 +229,84 @@
       "parameter_id": "Statistician",
       "games": 5010,
       "wins": 2055.333333333333
+    },
+    {
+      "parameter_id": "Genetic",
+      "games": 5098,
+      "wins": 268.16666666666663
     }
   ],
   "acceptance": {
     "held_out_cells": [
       {
         "id": "Greedy",
-        "games": 908,
-        "observed": 0.573478876086517,
-        "predicted": 0.5823657255634012
+        "games": 762,
+        "observed": 0.6121130879844017,
+        "predicted": 0.6028123981200381
       },
       {
         "id": "Gambler",
-        "games": 848,
-        "observed": 0.17264526956156911,
-        "predicted": 0.17825460559615197
+        "games": 786,
+        "observed": 0.1837949187457084,
+        "predicted": 0.2016622455302538
       },
       {
         "id": "Rusher",
-        "games": 898,
-        "observed": 0.20233029381965553,
-        "predicted": 0.20019247030269308
+        "games": 787,
+        "observed": 0.22662202724543984,
+        "predicted": 0.22872397632660288
       },
       {
         "id": "Defensive",
-        "games": 832,
-        "observed": 0.6054696012203095,
-        "predicted": 0.5849788101521181
+        "games": 796,
+        "observed": 0.6076181734740707,
+        "predicted": 0.6054673923443702
       },
       {
         "id": "Clearer",
-        "games": 851,
-        "observed": 0.4677055566946894,
-        "predicted": 0.4773204266055219
+        "games": 792,
+        "observed": 0.502289901534234,
+        "predicted": 0.5069146796569896
       },
       {
         "id": "Mimic",
-        "games": 851,
-        "observed": 0.5857853742968412,
-        "predicted": 0.5992000789665043
+        "games": 788,
+        "observed": 0.613673805601318,
+        "predicted": 0.61381281161786
       },
       {
         "id": "Saboteur",
-        "games": 858,
-        "observed": 0.6120707382274316,
-        "predicted": 0.609405099520589
+        "games": 801,
+        "observed": 0.6443509888611048,
+        "predicted": 0.6321363497670627
       },
       {
         "id": "Survivor",
-        "games": 805,
-        "observed": 0.5791592128801432,
-        "predicted": 0.5783998773700072
+        "games": 826,
+        "observed": 0.6155210643015521,
+        "predicted": 0.6063726084664721
       },
       {
         "id": "Statistician",
-        "games": 871,
-        "observed": 0.7198820556023589,
-        "predicted": 0.7075281621574366
+        "games": 773,
+        "observed": 0.7241173664122137,
+        "predicted": 0.7227680934985916
+      },
+      {
+        "id": "Genetic",
+        "games": 785,
+        "observed": 0.2818515123739688,
+        "predicted": 0.2910698407660278
       }
     ],
-    "held_out_log_loss": 0.5662174591713923,
+    "held_out_log_loss": 0.554656256786809,
     "equal_strength_log_loss": 0.6931471805599453,
     "probe": {
       "parameter_id": "Statistician",
       "games": 400,
-      "final_display": 1606.6932818050511,
+      "final_display": 1653.4644700011509,
       "fitted_display": 1626.8978932800176,
-      "final_rd": 30.924617533948005
+      "final_rd": 31.121523311074306
     },
     "synthetic_recovery": [
       {
@@ -292,55 +318,61 @@
       {
         "parameter_id": "Gambler",
         "truth": 14.263587588771063,
-        "fitted": 14.404305786745008,
-        "standard_error": 0.12945761844453932
+        "fitted": 14.330889650221613,
+        "standard_error": 0.13255545357864354
       },
       {
         "parameter_id": "Rusher",
         "truth": 15.074427119020534,
-        "fitted": 15.135772775295175,
-        "standard_error": 0.12551597925455638
+        "fitted": 15.119379965869234,
+        "standard_error": 0.1297034240902843
       },
       {
         "parameter_id": "Defensive",
         "truth": 25.039040662349386,
-        "fitted": 25.019964597444524,
-        "standard_error": 0.10859731577829303
+        "fitted": 24.94634617054569,
+        "standard_error": 0.11652920146462524
       },
       {
         "parameter_id": "Clearer",
         "truth": 22.560026595369465,
-        "fitted": 22.604142219502894,
-        "standard_error": 0.10853982564608101
+        "fitted": 22.517886926084067,
+        "standard_error": 0.11594029269940072
       },
       {
         "parameter_id": "Mimic",
         "truth": 25.383061296788977,
-        "fitted": 25.525908057269962,
-        "standard_error": 0.1084105424770717
+        "fitted": 25.277370689686553,
+        "standard_error": 0.11689258465623621
       },
       {
         "parameter_id": "Saboteur",
         "truth": 25.711798218653435,
-        "fitted": 25.874995431523203,
-        "standard_error": 0.10886872978202802
+        "fitted": 25.54804914612272,
+        "standard_error": 0.1180483228341566
       },
       {
         "parameter_id": "Survivor",
         "truth": 25.085862072623144,
-        "fitted": 25.2562992795266,
-        "standard_error": 0.10851751685270919
+        "fitted": 24.846627101361676,
+        "standard_error": 0.11719640867074593
       },
       {
         "parameter_id": "Statistician",
         "truth": 28.17244733200044,
-        "fitted": 28.283457183488768,
-        "standard_error": 0.1118794546766153
+        "fitted": 28.111429985107222,
+        "standard_error": 0.12132665469404048
+      },
+      {
+        "parameter_id": "Genetic",
+        "truth": 17.02311912060775,
+        "fitted": 16.83358591697415,
+        "standard_error": 0.12549798270751097
       }
     ],
     "golden_games": 500,
-    "golden_sha256": "e8040005dbf90d6622e17966aa012643ef0e622847876e79493e6ad6c0f755ef",
-    "repeated_golden_sha256": "e8040005dbf90d6622e17966aa012643ef0e622847876e79493e6ad6c0f755ef",
+    "golden_sha256": "78ffd679cf277d5263644e37dd9c53fbf9dc61f68446194e1177b1228445c1ba",
+    "repeated_golden_sha256": "78ffd679cf277d5263644e37dd9c53fbf9dc61f68446194e1177b1228445c1ba",
     "seed_spreads": [
       {
         "parameter_id": "Greedy",
@@ -430,6 +462,16 @@
           28.443759632930032,
           28.25915512717435,
           27.985069666096813
+        ]
+      },
+      {
+        "parameter_id": "Genetic",
+        "estimates": [
+          16.874016433714942,
+          17.00909117116185,
+          17.144021583332695,
+          17.095336004563833,
+          16.99435889176015
         ]
       }
     ]

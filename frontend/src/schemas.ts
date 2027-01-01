@@ -182,7 +182,6 @@ export const WorkerRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resume') }),
   z.object({ type: z.literal('stop') }),
   z.object({ type: z.literal('requestRealtimeGame') }),
-  z.object({ type: z.literal('setGeneticGenome'), genome: z.array(z.number()), gamesTrained: z.number() }),
 ]);
 
 export const WorkerResponseSchema = z.discriminatedUnion('type', [
@@ -266,6 +265,8 @@ export const InteractiveGameStateSchema = z.object({
 export const BotActionResponseSchema = z.object({
   action: PlayerActionSchema,
   state: InteractiveGameStateSchema,
+  /** What was wrong with the bot's own choice, when a legal move replaces it. */
+  replaced: z.string().optional(),
 });
 
 export const WasmErrorResponseSchema = z.object({
@@ -279,11 +280,6 @@ export const CreateGameResponseSchema = z.object({
 
 export const ApplyActionResponseSchema = z.object({
   state: InteractiveGameStateSchema,
-});
-
-export const SetGenomeResponseSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
 });
 
 // ─── Online Game Schemas ────────────────────────────────────────────

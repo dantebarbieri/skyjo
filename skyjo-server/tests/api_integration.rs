@@ -35,6 +35,7 @@ async fn test_app() -> Option<Router> {
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
 
     let api_routes = Router::new()
@@ -312,6 +313,7 @@ async fn test_app_with_auth() -> Option<Router> {
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
 
     // Protected mutation routes behind moderator auth middleware

@@ -24,7 +24,7 @@ interface AgedSave {
  * start since December 14, 2026 (`0a178c9`), and still earlier ones have no mark at all. The cards
  * changed on December 9 (`b2c38bd`), so a save without a mark is refused only with proof: a move that
  * is not possible with the cards of today, or a bot that now moves differently. Bots always move the
- * same in the same place, except Genetic, which depends on its training.
+ * same in the same place, except Genetic, which was still learning then.
  */
 export function saveAge(engine: SaveEngine, save: AgedSave): 'current' | 'old' | 'newer' {
   const now = engine.rules_rev();

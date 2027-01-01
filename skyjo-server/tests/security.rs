@@ -43,6 +43,7 @@ async fn test_app() -> Option<Router> {
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
 
     let api_routes = Router::new()
@@ -80,6 +81,7 @@ async fn test_app_with_auth() -> Option<Router> {
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
 
     let genetic_mutation_routes = Router::new()
@@ -262,6 +264,7 @@ async fn session_token_invalid_after_kick() {
         persistence,
         rate_limiter: Arc::new(skyjo_server::rate_limit::RateLimiter::new()),
         jwt_secret: "test-secret".to_string(),
+        features: Default::default(),
     });
 
     // Create room directly in lobby

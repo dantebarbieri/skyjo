@@ -59,6 +59,8 @@ applyTo: "skyjo-server/**/*.rs"
 
 ## Genetic Training API
 
+Off unless `SKYJO_GENETIC_TRAINING=1`; games always use the fixed network in `skyjo-core` (`src/features.rs`).
+
 - Population of 100, 30 games per evaluation, 3-way tournament selection.
 - Adaptive mutation with stagnation detection.
 - BLX-α crossover.

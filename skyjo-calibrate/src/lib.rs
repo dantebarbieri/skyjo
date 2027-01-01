@@ -7,21 +7,23 @@
 //!
 //! Every quantity is derived from fixed seeds, so a run is reproducible.
 
+pub mod networks;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
 use game_ratings::calibrate::{
-    Acceptance, CalibrationFile, Fit, FitSpec, HeldOutCell, Model, Observation, Parameter,
-    ParameterKind, Probe, Recovery, SeedSpread, SeededLineups, StrategyWinRate, duel, fit,
-    free_for_all, held_out_log_loss, validate_import,
+    Acceptance, CalibrationFile, Estimate, Fit, FitSpec, HeldOutCell, Model, Observation,
+    Parameter, ParameterKind, Probe, Recovery, SeedSpread, SeededLineups, StrategyWinRate, duel,
+    fit, free_for_all, held_out_log_loss, validate_import,
 };
 use game_ratings::{ALGORITHM_VERSION, RankedPlayer, WengLinRating, update_weng_lin};
 use rayon::prelude::*;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use skyjo_core::{
-    ClearerStrategy, DefensiveStrategy, GamblerStrategy, Game, GreedyStrategy, MimicStrategy,
-    RULES_REV, RandomStrategy, RusherStrategy, SaboteurStrategy, StandardRules,
+    ClearerStrategy, DefensiveStrategy, GamblerStrategy, Game, GeneticStrategy, GreedyStrategy,
+    MimicStrategy, RULES_REV, RandomStrategy, RusherStrategy, SaboteurStrategy, StandardRules,
     StatisticianStrategy, Strategy, SurvivorStrategy,
 };
 
@@ -31,9 +33,8 @@ pub const ANCHOR: &str = "Greedy";
 /// Played as a new human through the live update for acceptance test 4.
 pub const PROBE: &str = "Statistician";
 
-/// Room strategies that can be calibrated from the repository alone, anchor
-/// first. `Genetic` is omitted: its genome is evolved on the server's data
-/// volume, not committed, so no reproducible fit of it exists.
+/// Room strategies that are fitted together, anchor first. Adding one here
+/// changes every estimate; [`ADDED`] bots join afterwards without doing so.
 pub const STRATEGIES: [&str; 10] = [
     "Greedy",
     "Random",
@@ -46,6 +47,9 @@ pub const STRATEGIES: [&str; 10] = [
     "Survivor",
     "Statistician",
 ];
+
+/// Room strategies rated after the others with [`add`].
+pub const ADDED: [&str; 1] = ["Genetic"];
 
 pub const SEEDS: [u64; 5] = [
     0x5eed_0001,
@@ -117,6 +121,7 @@ pub fn make_strategy(name: &str) -> Result<Box<dyn Strategy>> {
         "Survivor" => Box::new(SurvivorStrategy),
         "Mimic" => Box::new(MimicStrategy),
         "Saboteur" => Box::new(SaboteurStrategy),
+        "Genetic" => Box::new(GeneticStrategy::fixed()),
         other => return Err(CalibrateError::UnknownStrategy(other.into())),
     })
 }
@@ -536,6 +541,103 @@ pub fn run(config: &Config, log: &mut dyn FnMut(&str)) -> Result<Outcome> {
     })
 }
 
+/// Fits only the last bot of `spec`; the others keep their latents. The same
+/// penalized likelihood as `game_ratings::calibrate::fit`, in one dimension.
+fn fit_last(spec: &FitSpec, known: &[Estimate], observations: &[Observation]) -> Result<Estimate> {
+    let last = known.len();
+    let model = spec.model;
+    let games: Vec<(f64, f64, f64)> = observations
+        .iter()
+        .filter_map(|o| match (o.terms[0].0, o.terms[1].0) {
+            (a, b) if a == last => Some((known[b].latent, o.score, o.weight)),
+            (a, b) if b == last => Some((known[a].latent, 1.0 - o.score, o.weight)),
+            _ => None,
+        })
+        .collect();
+    let precision = model.prior_width().powi(-2);
+    let mut latent = model.prior();
+    for _ in 0..100 {
+        let mut gradient = (model.prior() - latent) * precision;
+        let mut information = precision;
+        for (other, score, weight) in &games {
+            let p = game_ratings::weng_lin_expectation(latent - other);
+            gradient += weight * (score - p) / model.scale();
+            information += weight * p * (1.0 - p) / model.scale().powi(2);
+        }
+        let step = gradient / information;
+        if step.abs() < 1e-9 {
+            let standard_error = information.sqrt().recip();
+            return Ok(Estimate {
+                id: spec.parameters[last].id.clone(),
+                kind: ParameterKind::Bot,
+                latent,
+                standard_error,
+                interval_95: [
+                    latent - 1.96 * standard_error,
+                    latent + 1.96 * standard_error,
+                ],
+                fixed_uncertainty: standard_error.max(model.uncertainty_floor()),
+            });
+        }
+        latent += step.clamp(-5.0, 5.0);
+    }
+    Err(game_ratings::Error::NonConvergence.into())
+}
+
+/// Rates one more bot without moving anyone: every estimate in `file` stays as
+/// it is, and the new bot is fitted against them in games of the whole pool.
+/// The acceptance tests are run again with the new bot in the pool.
+pub fn add(
+    file: &CalibrationFile,
+    bot: &str,
+    log: &mut dyn FnMut(&str),
+) -> Result<CalibrationFile> {
+    log("checking that the engine still plays as it was calibrated");
+    let mut ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
+    check_golden(file, &ids)?;
+    ids.push(bot);
+    let last = ids.len() - 1;
+    let spec = spec(&ids);
+    let per_seed = file.fitting_games as usize / SEEDS.len();
+    let (mut pooled, mut spread, mut rates) = (Vec::new(), Vec::new(), None);
+    for seed in SEEDS {
+        log(&format!("{per_seed} games, seed {seed}"));
+        let results = simulate(&ids, seed, per_seed)?;
+        let obs = observations(&results)?;
+        spread.push(fit_last(&spec, &file.fit.estimates, &obs)?.latent);
+        pooled.extend(obs);
+        rates.get_or_insert_with(|| win_rates(&ids, &results));
+    }
+
+    let mut out = file.clone();
+    out.fit
+        .estimates
+        .push(fit_last(&spec, &file.fit.estimates, &pooled)?);
+    out.win_rates.extend(rates.and_then(|mut r| r.pop()));
+    log("acceptance");
+    let held = simulate(&ids, HELD_OUT_SEED, file.held_out_games as usize)?;
+    let (loss, baseline) = held_out_log_loss(&spec, &out.fit, &observations(&held)?)?;
+    let a = &mut out.acceptance;
+    a.held_out_cells = held_out_cells(&ids, &out.fit, &held);
+    a.held_out_log_loss = loss;
+    a.equal_strength_log_loss = baseline;
+    a.probe = probe(
+        &ids,
+        &out.fit,
+        &file.acceptance.probe.parameter_id,
+        PROBE_GAMES,
+    )?;
+    a.synthetic_recovery = synthetic_recovery(&ids, &out.fit, per_seed)?;
+    a.golden_sha256 = golden(&ids)?;
+    a.repeated_golden_sha256 = golden(&ids)?;
+    a.seed_spreads.push(SeedSpread {
+        parameter_id: ids[last].into(),
+        estimates: spread,
+    });
+    out.spec = spec;
+    Ok(out)
+}
+
 pub fn spread_display(s: &SeedSpread) -> f64 {
     let max = s
         .estimates
@@ -546,17 +648,22 @@ pub fn spread_display(s: &SeedSpread) -> f64 {
     (max - min) * Model::WengLin.display_scale()
 }
 
-/// Re-binds a calibration to a deployed engine build after proving, via the
-/// fixed-seed golden, that the deployed engine plays byte-identically.
-pub fn restamp(file: &CalibrationFile, engine_build: &str) -> Result<CalibrationFile> {
-    let ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
-    let actual = golden(&ids)?;
+fn check_golden(file: &CalibrationFile, ids: &[&str]) -> Result<()> {
+    let actual = golden(ids)?;
     if actual != file.acceptance.golden_sha256 {
         return Err(CalibrateError::GoldenMismatch {
             expected: file.acceptance.golden_sha256.clone(),
             actual,
         });
     }
+    Ok(())
+}
+
+/// Re-binds a calibration to a deployed engine build after proving, via the
+/// fixed-seed golden, that the deployed engine plays byte-identically.
+pub fn restamp(file: &CalibrationFile, engine_build: &str) -> Result<CalibrationFile> {
+    let ids: Vec<&str> = file.spec.parameters.iter().map(|p| p.id.as_str()).collect();
+    check_golden(file, &ids)?;
     let mut out = file.clone();
     out.engine_build = engine_build.into();
     validate_import(&out, engine_build, &RULES_REV.to_string())?;
@@ -705,7 +812,7 @@ pub fn report(file: &CalibrationFile, passes: Option<usize>) -> String {
     w(&mut s, "\n## Notes\n".into());
     w(
         &mut s,
-        "- `Genetic` is not calibrated: its genome is trained on the server's data volume, not committed, so it has no reproducible fit and no fixed rating.".into(),
+        "- `Genetic` was added later (`skyjo-calibrate add`): fitted against the other bots' ratings, which stayed exactly as they were. The acceptance tests were run again with it in the pool. Its network: `calibration/genetic.md`.".into(),
     );
     w(
         &mut s,
@@ -713,7 +820,7 @@ pub fn report(file: &CalibrationFile, passes: Option<usize>) -> String {
     );
     w(
         &mut s,
-        "- Regenerate with `cargo run --release -p skyjo-calibrate -- run --engine-build <sha>`; re-bind to a deployed build with `skyjo-calibrate restamp`.".into(),
+        "- Regenerate with `cargo run --release -p skyjo-calibrate -- run --engine-build <sha>`, then `skyjo-calibrate add --bot Genetic`; re-bind to a deployed build with `skyjo-calibrate restamp`.".into(),
     );
     s
 }
@@ -729,12 +836,24 @@ mod tests {
     }
 
     #[test]
-    fn genetic_and_unknown_strategies_are_rejected() {
-        for name in STRATEGIES {
+    fn knows_every_bot_of_the_manifest_and_no_other() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../bots.json")).unwrap();
+        let mut bots: Vec<_> = manifest["bots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["strategy"].as_str().unwrap())
+            .collect();
+        let mut known: Vec<_> = STRATEGIES.into_iter().chain(ADDED).collect();
+        bots.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(bots, known);
+        for name in known {
             assert_eq!(make_strategy(name).unwrap().name(), name);
         }
         assert!(matches!(
-            make_strategy("Genetic"),
+            make_strategy("Genetic:Gen 50"),
             Err(CalibrateError::UnknownStrategy(_))
         ));
     }
@@ -771,6 +890,50 @@ mod tests {
             serde_json::to_string(&out.file).unwrap()
         };
         assert_eq!(run_json(), run_json());
+    }
+
+    #[test]
+    fn genetic_plays_with_the_documented_network() {
+        let bytes: Vec<u8> = skyjo_core::genetic_nn::network()
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        let sum: String = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert!(include_str!("../../calibration/genetic.md").contains(&sum));
+    }
+
+    #[test]
+    fn adding_a_bot_moves_no_other() {
+        let config = Config {
+            engine_build: "test".into(),
+            games_per_seed: 100,
+            held_out_games: 40,
+            max_passes: 1,
+            strategies: vec!["Greedy", "Gambler", "Statistician"],
+            probe: "Statistician",
+        };
+        let before = run(&config, &mut |_| {}).unwrap();
+        let after = add(&before.file, "Genetic", &mut |_| {}).unwrap();
+        assert_eq!(after.fit.estimates[..3], before.file.fit.estimates[..]);
+        assert_eq!(after.fit.estimates[3].id, "Genetic");
+        assert!(after.fit.estimates[3].latent < 25.0);
+        assert_eq!(
+            after.fit.estimates.len(),
+            after.acceptance.held_out_cells.len()
+        );
+    }
+
+    #[test]
+    fn the_last_bot_is_fitted_as_the_full_fit_would() {
+        let ids = ["Greedy", "Genetic"];
+        let obs = observations(&simulate(&ids, 1, 200).unwrap()).unwrap();
+        let full = fit(&spec(&ids), &obs).unwrap();
+        let last = fit_last(&spec(&ids), &full.estimates[..1], &obs).unwrap();
+        assert!((last.latent - full.estimates[1].latent).abs() < 1e-5);
+        assert!((last.standard_error - full.estimates[1].standard_error).abs() < 1e-5);
     }
 
     #[test]
