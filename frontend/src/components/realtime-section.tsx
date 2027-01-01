@@ -41,7 +41,7 @@ export default function RealtimeSection({ history, strategyNames, onNeedNextGame
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Live Game</CardTitle>
+          <CardTitle className="font-sans text-lg font-bold">Live Game</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">Run a simulation to watch live games</p>
@@ -55,7 +55,7 @@ export default function RealtimeSection({ history, strategyNames, onNeedNextGame
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CardTitle className="text-base">Live Game</CardTitle>
+            <CardTitle className="font-sans text-lg font-bold">Live Game</CardTitle>
             {rt.gameNumber > 0 && (
               <Badge variant="outline">#{rt.gameNumber}</Badge>
             )}

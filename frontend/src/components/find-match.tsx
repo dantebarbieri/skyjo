@@ -149,8 +149,8 @@ export function FindMatch() {
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-3">
-        <h2 className="text-lg font-semibold">Find a Match</h2>
+      <CardContent className="space-y-3">
+        <h2 className="text-3xl">Find a Match</h2>
         {error && <p className="text-sm text-destructive">{error}</p>}
         {state.state === 'none' && (
           <div className="flex gap-2">

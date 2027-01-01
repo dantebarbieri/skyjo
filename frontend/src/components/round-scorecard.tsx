@@ -29,7 +29,7 @@ export function RoundScorecard({
 
   return (
     <Card className="mt-4">
-      <CardContent className="pt-4">
+      <CardContent>
         <h3 className="text-sm font-semibold mb-2">Score Sheet</h3>
         <div className="rounded-lg border overflow-auto">
           <Table>
@@ -79,9 +79,9 @@ export function RoundScorecard({
                               ? <>{rawScore}→{score}</>
                               : score
                             }
-                            {isGoingOut && <span className="text-[10px] ml-0.5">*</span>}
+                            {isGoingOut && <span className="text-xs ml-0.5">*</span>}
                           </div>
-                          <div className="text-[10px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             {round.cumulativeScores[i]}
                           </div>
                         </TableCell>
@@ -102,7 +102,7 @@ export function RoundScorecard({
             </TableBody>
           </Table>
         </div>
-        <div className="text-[10px] text-muted-foreground mt-1">
+        <div className="text-xs text-muted-foreground mt-1">
           * = went out | <strong>Bold</strong> = lowest round score |{' '}
           <span className="text-destructive">Red (raw→penalized)</span> = penalty applied |{' '}
           <span className="italic">Small number</span> = cumulative score

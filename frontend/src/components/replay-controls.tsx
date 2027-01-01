@@ -56,7 +56,7 @@ export default function ReplayControls({
           >
             R{i + 1} ({r.turns.length})
             {r.truncated && (
-              <Badge variant="destructive" className="ml-1 text-[8px] px-0.5 py-0">!</Badge>
+              <Badge variant="destructive" className="ml-1 text-xs px-0.5 py-0">!</Badge>
             )}
           </Button>
         ))}

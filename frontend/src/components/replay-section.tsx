@@ -22,7 +22,7 @@ export default function ReplaySection({ history, gameNumber, seats, onClose }: R
   const sectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    sectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+    sectionRef.current?.scrollIntoView();
   }, [history]);
 
   const { step } = replay;
@@ -68,10 +68,10 @@ export default function ReplaySection({ history, gameNumber, seats, onClose }: R
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-2">
             <div className="flex gap-4 flex-wrap text-xs text-muted-foreground">
-              <span><span className="inline-block w-3 h-3 rounded border-2 border-blue-500 mr-1 align-middle" /> Active player</span>
-              <span><span className="inline-block w-3 h-3 rounded border-2 border-green-500 bg-green-50 mr-1 align-middle" /> Went out — solo lowest</span>
-              <span><span className="inline-block w-3 h-3 rounded border-2 border-red-500 bg-red-50 mr-1 align-middle" /> Went out — penalized</span>
-              <span><span className="inline-block w-3 h-3 rounded border-2 border-blue-400 bg-blue-50 mr-1 align-middle" /> Went out — safe</span>
+              <span><span className="inline-block w-3 h-3 rounded border-2 border-turn mr-1 align-middle" /> Active player</span>
+              <span><span className="inline-block w-3 h-3 rounded border-2 border-good bg-good-soft mr-1 align-middle" /> Went out — solo lowest</span>
+              <span><span className="inline-block w-3 h-3 rounded border-2 border-destructive bg-destructive/10 mr-1 align-middle" /> Went out — penalized</span>
+              <span><span className="inline-block w-3 h-3 rounded border-2 border-good mr-1 align-middle" /> Went out — safe</span>
               <span><strong>Bold</strong> = lowest round score</span>
             </div>
           </CollapsibleContent>

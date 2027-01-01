@@ -210,7 +210,7 @@ describe('PlayerBoard', () => {
     expect(screen.getByText('Known: 8 | True: 78')).toBeInTheDocument();
   });
 
-  it('highlights active player with blue border', () => {
+  it('highlights active player with a border', () => {
     const board = allHidden([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     const { container } = render(
       <PlayerBoard
@@ -225,7 +225,7 @@ describe('PlayerBoard', () => {
       />,
     );
     const wrapper = container.firstElementChild!;
-    expect(wrapper.className).toContain('border-blue-500');
+    expect(wrapper.className).toContain('border-turn');
   });
 
   it('does not highlight non-active player', () => {
@@ -243,7 +243,7 @@ describe('PlayerBoard', () => {
       />,
     );
     const wrapper = container.firstElementChild!;
-    expect(wrapper.className).not.toContain('border-blue-500');
+    expect(wrapper.className).not.toContain('border-turn');
   });
 
   it('renders with different grid dimensions', () => {

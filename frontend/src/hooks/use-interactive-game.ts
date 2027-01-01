@@ -18,6 +18,7 @@ import {
   SetGenomeResponseSchema,
 } from '@/schemas';
 import { soleHumanSeat, type LocalSubmission } from '@/lib/local-history';
+import { loadedWasm } from '@/hooks/use-wasm';
 import { API } from '@/lib/paths';
 
 export type PlayPhase =
@@ -210,6 +211,27 @@ function loadSavedGame(): GameSaveData | null {
     return result.data;
   } catch { /* ignore corrupt data */ }
   return null;
+}
+
+/** The saved game for the home page: null without one, or when it is over. Needs the engine to be loaded. */
+export function savedGameSummary(): { round: number; others: string } | null {
+  const saved = loadSavedGame();
+  const mod = loadedWasm();
+  if (!saved || !mod) return null;
+  try {
+    const result = extractRoundHistory(mod, saved.config, saved.actions);
+    if ('error' in result) return null;
+    mod.destroy_interactive_game(result.gameId);
+    if (result.state.action_needed.type === 'GameOver') return null;
+    const { player_names, player_types } = saved.config;
+    const me = player_types?.indexOf('Human') ?? 0;
+    return {
+      round: result.state.round_number + 1,
+      others: new Intl.ListFormat('en').format(player_names.filter((_, i) => i !== me)),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function saveToStorage(config: PlayConfig, actions: PlayerAction[], meta: { client_game_id: string; started_at: string } | null) {

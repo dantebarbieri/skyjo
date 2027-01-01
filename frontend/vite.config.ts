@@ -34,8 +34,8 @@ export default defineConfig({
         start_url: `${BASE}/`,
         scope: `${BASE}/`,
         display: 'standalone',
-        theme_color: '#0d9488',
-        background_color: '#ffffff',
+        theme_color: '#0b6462',
+        background_color: '#e6eeed',
         icons: [
           {
             src: `${BASE}/favicon-192.png`,
@@ -61,7 +61,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,wasm,png,jpg,svg,ico}'],
+        globPatterns: ['**/*.{js,css,html,wasm,png,jpg,svg,ico,woff2}'],
         // Every game on the shared host sees the same caches, so ours need a name.
         cacheId: 'skyjo',
         navigateFallback: `${BASE}/index.html`,

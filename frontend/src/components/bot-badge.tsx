@@ -113,7 +113,7 @@ export function BotBadge({
         onPointerLeave={closeAfterHover}
         className={cn(
           badgeVariants({ variant: 'secondary' }),
-          'relative z-10 min-w-8 cursor-pointer touch-manipulation overflow-visible border-border px-1.5 py-0 align-middle text-[10px] leading-4 select-none',
+          'relative z-10 min-w-8 cursor-pointer touch-manipulation overflow-visible border-border px-1.5 py-0 align-middle text-xs leading-4 select-none',
           'any-pointer-coarse:after:absolute any-pointer-coarse:after:top-1/2 any-pointer-coarse:after:left-1/2 any-pointer-coarse:after:size-11 any-pointer-coarse:after:-translate-1/2',
         )}
       >

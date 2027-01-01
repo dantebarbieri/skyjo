@@ -95,11 +95,10 @@ describe('Mobile responsiveness regression tests', () => {
 
     it('mobile nav has correct full-bleed margin classes', () => {
       const { container } = renderWithRouter(<StrategiesRoute />, ['/rules/strategies']);
-      // Mobile nav should use responsive negative margins matching App container padding
+      // Mobile nav should use negative margins matching App container padding
       const mobileNav = container.querySelector('nav.lg\\:hidden');
       expect(mobileNav).not.toBeNull();
-      expect(mobileNav!.className).toContain('-mx-3');
-      expect(mobileNav!.className).toContain('sm:-mx-4');
+      expect(mobileNav!.className).toContain('-mx-4');
     });
 
     it('desktop sidebar is hidden on mobile', () => {
@@ -152,15 +151,15 @@ describe('Mobile responsiveness regression tests', () => {
       const { container } = renderWithRouter(<NavBar />);
       const trigger = screen.getByRole('button', { name: /open menu/i });
       expect(trigger).toBeInTheDocument();
-      // Trigger lives inside the sm:hidden container
-      const mobileWrapper = container.querySelector('.sm\\:hidden');
+      // Trigger lives inside the md:hidden container
+      const mobileWrapper = container.querySelector('.md\\:hidden');
       expect(mobileWrapper).not.toBeNull();
       expect(mobileWrapper!.contains(trigger)).toBe(true);
     });
 
-    it('desktop links container is hidden below sm', () => {
+    it('desktop links container is hidden below md', () => {
       const { container } = renderWithRouter(<NavBar />);
-      const desktopLinks = container.querySelector('.hidden.sm\\:flex');
+      const desktopLinks = container.querySelector('.hidden.md\\:flex');
       expect(desktopLinks).not.toBeNull();
     });
 

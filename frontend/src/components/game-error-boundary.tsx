@@ -41,8 +41,8 @@ export class GameErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <Card className="max-w-lg mx-auto mt-8">
-          <CardContent className="pt-6 space-y-4">
-            <h2 className="text-xl font-bold text-destructive text-center">
+          <CardContent className="space-y-4">
+            <h2 className="text-3xl text-destructive text-center">
               Something went wrong
             </h2>
             <p className="text-sm text-muted-foreground text-center">

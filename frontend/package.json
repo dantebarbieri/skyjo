@@ -27,6 +27,8 @@
   "dependencies": {
     "@danteb/accounts-client": "file:vendor/danteb-accounts-client-0.5.1.tgz",
     "@danteb/accounts-react": "file:vendor/danteb-accounts-react-0.2.0.tgz",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.1",
+    "@fontsource/londrina-solid": "^6.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

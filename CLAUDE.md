@@ -154,6 +154,8 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 - **React 19 + TypeScript + Tailwind CSS 4 + shadcn/ui**, bundled with Vite 6
 - **PWA support**: vite-plugin-pwa with Workbox for offline caching and install prompts. Scope and cache names are limited to `/skyjo/`, because other games share the host
 - **Base path**: the site is served under `/skyjo/`. Router links leave it out; everything else uses `BASE`/`API` from `src/lib/paths.ts`. `src/lib/__tests__/paths.test.ts` fails on root-absolute paths and storage names without the `skyjo` prefix
+- **Look**: colors are tokens in `src/index.css`, one set for light and one for dark (`.dark` on `<html>`), so components never use literal Tailwind colors. `src/lib/theme.ts` keeps the choice as `skyjo-theme`; a script in `index.html` applies it before the first paint. Headings and card numbers use Londrina Solid, text uses Atkinson Hyperlegible Next, both self-hosted. The glass facets in `src/assets/` are drawn by `scripts/mosaic.mjs`, and a `.pane` of `PaneTile`s is the large menu on `/` and `/play`
+- **Shared pieces**: `src/components/ui/` also has `Field` (label, control, hint) and `Notice` (messages to the player). `App.tsx` owns the only `<main>`, the skip link, the footer, and focus after navigation
 - **Component architecture**: React components in `src/components/`, custom hooks in `src/hooks/`, pure logic in `src/lib/`, route components in `src/routes/`
 - **WASM context**: `WasmProvider` (`src/contexts/wasm-context.tsx`) loads and provides the WASM module to the component tree
 - **Async simulation via Web Worker**: Simulations run in a dedicated Web Worker (`src/worker.ts`) to avoid blocking the main thread. The worker loads WASM independently, runs games one at a time via `simulate_one()`, accumulates stats incrementally, and posts progress updates to the main thread every ~50ms.
@@ -176,12 +178,14 @@ Axum-based multiplayer game server providing room management, real-time WebSocke
 | Path | Component | Purpose |
 |------|-----------|---------|
 | `/` | redirect | → `/rules` |
+| `/` | HomeRoute | Start page: continue a saved game, play now, play with friends, rules, scorecard |
 | `/rules` | RulesRoute | Game rules documentation |
 | `/rules/strategies` | StrategiesRoute | Strategy list and details |
 | `/rules/strategies/:name` | StrategiesRoute | Individual strategy deep-dive |
 | `/rules/strategies/Genetic/manage` | GeneticManageRoute | Genetic algorithm training UI |
 | `/simulator` | SimulatorRoute | Batch simulation with AI strategies |
-| `/play` | PlayRoute | Local multiplayer + vs bots |
+| `/play` | PlayMenuRoute | Choice between local, online and real cards |
+| `/play/local` | PlayRoute | Local multiplayer + vs bots |
 | `/play/online` | PlayOnlineRoute | Online multiplayer lobby |
 | `/rooms/:roomCode` | PlayOnlineRoute | An online room; turn alerts look for exactly this address |
 | `/play/online/:roomCode` | redirect | → `/rooms/:roomCode` |

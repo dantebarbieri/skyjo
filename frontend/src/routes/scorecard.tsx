@@ -79,7 +79,7 @@ function GameList({ games, onNew, onRematch, onDelete }: {
   return (
     <div className="max-w-lg mx-auto space-y-6">
       <div className="text-center">
-        <h1 className="text-2xl font-bold">Scorecard</h1>
+        <h1 className="text-4xl">Scorecard</h1>
         <p className="text-sm text-muted-foreground mt-2">
           Keep score for a game played with real cards. Saved on this device and works offline.
         </p>
@@ -89,7 +89,7 @@ function GameList({ games, onNew, onRematch, onDelete }: {
       </Button>
       {games.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base">Your manual games</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="font-sans text-lg font-bold">Your manual games</CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {games.map((g) => {
               const st = standings(g);
@@ -166,15 +166,15 @@ function Setup({ initial, onStart, onCancel }: {
 
   return (
     <div className="max-w-lg mx-auto space-y-4">
-      <h1 className="text-2xl font-bold text-center">New scorecard</h1>
+      <h1 className="text-4xl text-center">New scorecard</h1>
       <Card>
-        <CardContent className="pt-6 space-y-2">
+        <CardContent className="space-y-2">
           <form
             className="space-y-2"
             onSubmit={(e) => { e.preventDefault(); onStart(createGame(names)); }}
           >
             {names.map((name, i) => (
-              <div key={i} className="flex items-center gap-1">
+              <div key={i} className="flex flex-wrap items-center gap-1">
                 <Input
                   value={name}
                   placeholder={`Player ${i + 1}`}
@@ -233,7 +233,7 @@ function ScoreCell({ value, onCommit, round, col, label }: {
       aria-label={label}
       aria-invalid={parsed === undefined}
       data-cell={`${round}:${col}`}
-      className="h-9 w-16 text-center tabular-nums px-1"
+      className="w-16 px-1 text-center tabular-nums"
       value={text}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setText(e.target.value)}
@@ -326,7 +326,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold mr-auto">Scorecard <Badge variant="outline" className="ml-1 align-middle">Manual</Badge></h1>
+        <h1 className="text-4xl mr-auto">Scorecard <Badge variant="outline" className="ml-1 align-middle">Manual</Badge></h1>
         <Button variant="outline" size="sm" onClick={undo} disabled={!history.length}>
           <Undo2 className="h-4 w-4" /> Undo
         </Button>
@@ -335,9 +335,9 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
 
       {game.result ? (
         <Card className="border-primary">
-          <CardContent className="pt-6 space-y-3">
+          <CardContent className="space-y-3">
             <div className="text-lg font-semibold flex items-center gap-2">
-              <Crown className="h-5 w-5 text-yellow-500" />
+              <Crown className="size-6" aria-hidden />
               {game.result.winners.length > 1 ? 'Tie: ' : ''}
               {game.result.winners.map((w) => names[w]).join(' & ')} {game.result.winners.length > 1 ? 'win' : 'wins'}!
             </div>
@@ -366,7 +366,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
         </p>
       )}
 
-      <div ref={tableRef} className="overflow-x-auto rounded-md border">
+      <div ref={tableRef} className="overflow-x-auto rounded-lg border bg-card">
         <table className="text-sm border-collapse w-full">
           <thead>
             <tr className="bg-muted/50">
@@ -383,7 +383,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
           <tbody>
             {game.rounds.map((r, ri) => (
               <tr key={ri} className="border-t">
-                <td className="sticky left-0 bg-background p-2 text-muted-foreground">{ri + 1}</td>
+                <td className="sticky left-0 bg-card p-2 text-muted-foreground">{ri + 1}</td>
                 {game.players.map((p, ci) => {
                   const doubled = r.doubled && r.wentOut === p.seatId;
                   return (
@@ -396,11 +396,11 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
                         onCommit={(v) => apply(setScore(game, ri, p.seatId, v))}
                       />
                       {doubled && (
-                        <div className="text-[11px] text-destructive tabular-nums" title="Went out without the lowest score: doubled">
+                        <div className="text-xs text-destructive tabular-nums" title="Went out without the lowest score: doubled">
                           ×2 = {r.scores[p.seatId]}
                         </div>
                       )}
-                      <div className="text-[11px] text-muted-foreground tabular-nums">Σ {running[ri][p.seatId]}</div>
+                      <div className="text-xs text-muted-foreground tabular-nums">Σ {running[ri][p.seatId]}</div>
                     </td>
                   );
                 })}
@@ -408,7 +408,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
                   <select
                     data-wentout={ri}
                     aria-label={`Round ${ri + 1}: who went out`}
-                    className="h-9 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30"
+                    className="h-11 max-w-full rounded-md border border-input bg-card px-2 text-base"
                     value={r.wentOut ?? ''}
                     onChange={(e) => apply(setWentOut(game, ri, e.target.value || null))}
                   >

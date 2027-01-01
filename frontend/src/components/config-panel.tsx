@@ -171,7 +171,7 @@ export default function ConfigPanel({
         </div>
 
         <Collapsible>
-          <CollapsibleTrigger className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+          <CollapsibleTrigger className="min-h-11 cursor-pointer text-left text-muted-foreground underline underline-offset-4">
             Rules: {selectedRules} ...
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-2">
@@ -202,12 +202,12 @@ export default function ConfigPanel({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {playerStrategies.map((strat, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <label className="text-sm text-muted-foreground w-16 sm:w-20 shrink-0">
                   Player {i + 1}:
                 </label>
                 <Select value={strat} onValueChange={(v) => updateStrategy(i, v)}>
-                  <SelectTrigger className="flex-1">
+                  <SelectTrigger className="min-w-0 flex-1 basis-20">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -244,10 +244,10 @@ export default function ConfigPanel({
                 )}
                 <Link
                   to={`/rules/strategies/${strat.startsWith('Genetic:') ? 'Genetic' : strat}`}
-                  className="text-muted-foreground hover:text-primary transition-colors shrink-0"
+                  className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent"
                   title={`View ${strat.startsWith('Genetic:') ? 'Genetic' : strat} strategy guide`}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
                 </Link>
               </div>
             ))}

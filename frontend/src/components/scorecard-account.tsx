@@ -113,7 +113,7 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
     if (!game.finishedAt && !saved) return null;
     return (
       <Card>
-        <CardContent className="pt-6 text-sm flex flex-wrap items-center gap-2">
+        <CardContent className="text-sm flex flex-wrap items-center gap-2">
           <span className="mr-auto">
             {saved ? 'Sign in to keep this game up to date in your account.' : 'Sign in to save this game to your account.'}
           </span>
@@ -127,7 +127,7 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
     if (!game.finishedAt) return null;
     return (
       <Card>
-        <CardContent className="pt-6 text-sm flex flex-wrap items-center gap-2">
+        <CardContent className="text-sm flex flex-wrap items-center gap-2">
           <span className="mr-auto">Guest accounts don't keep history. Save your account to keep this game.</span>
           <Button asChild size="sm"><a href={shared.loginUrl('upgrade')}>Save your account first</a></Button>
         </CardContent>
@@ -151,13 +151,13 @@ export function ScorecardAccount({ game, onAccount }: { game: ManualGame; onAcco
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-3 text-sm">
+      <CardContent className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 mr-auto">
             I was
             <select
               aria-label="I was"
-              className="h-9 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30"
+              className="h-11 max-w-full rounded-md border border-input bg-card px-2 text-base"
               value={seat}
               onChange={(e) => chooseSeat(e.target.value)}
             >
@@ -276,7 +276,7 @@ function LinkRow({ link, name, busy, onRevoke }: {
     <div className="space-y-1">
       <div className="font-medium">{name}</div>
       <div className="flex items-center gap-1">
-        <Input ref={field} readOnly value={link.url} aria-label={`Link for ${name}`} className="h-8 text-xs" />
+        <Input ref={field} readOnly value={link.url} aria-label={`Link for ${name}`} className="text-sm" />
         <Button
           size="icon" variant="ghost" aria-label={`Copy link for ${name}`}
           onClick={() => void copyLink(link.url, field.current).then(setCopied)}

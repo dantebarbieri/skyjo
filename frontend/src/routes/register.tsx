@@ -87,9 +87,9 @@ export default function RegisterRoute() {
   return (
     <div className="flex items-center justify-center min-h-[70vh]">
       <Card className="w-full max-w-md">
-        <CardContent className="pt-6">
+        <CardContent>
           <div className="text-center mb-6">
-            <h1 className="text-2xl font-bold">Create Account</h1>
+            <h1 className="text-4xl">Create Account</h1>
             <p className="text-sm text-muted-foreground mt-2">
               Sign up to track your games on the leaderboard.
             </p>

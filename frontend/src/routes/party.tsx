@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Notice } from '@/components/ui/notice';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/auth-context';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -137,7 +138,7 @@ export default function PartyRoute() {
 
   return (
     <div className="max-w-md mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-center">Join Game</h1>
+      <h1 className="text-4xl text-center">Join Game</h1>
 
       {step === 'joining' && (
         <p className="text-center text-muted-foreground" role="status">Joining the game…</p>
@@ -145,7 +146,7 @@ export default function PartyRoute() {
 
       {step === 'name' && (
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <form
               className="space-y-4"
               onSubmit={e => {
@@ -154,7 +155,7 @@ export default function PartyRoute() {
               }}
             >
               <div>
-                <label htmlFor="party-name" className="text-sm font-medium">Your name</label>
+                <label htmlFor="party-name" className="mb-1.5 block font-semibold">Your name</label>
                 <Input
                   id="party-name"
                   value={name}
@@ -171,9 +172,7 @@ export default function PartyRoute() {
 
       {step === 'error' && (
         <div className="space-y-4">
-          <div className="bg-destructive/15 text-destructive px-4 py-3 rounded-md text-sm text-center" role="alert">
-            {error}
-          </div>
+          <Notice kind="problem">{error}</Notice>
           <div className="flex gap-2">
             <Button className="flex-1" onClick={() => void join()}>Try again</Button>
             <Button variant="outline" className="flex-1" asChild>

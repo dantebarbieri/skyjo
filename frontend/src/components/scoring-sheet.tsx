@@ -37,7 +37,7 @@ export default function ScoringSheet({ history, onClose }: ScoringSheetProps) {
               {Array.from({ length: num_players }, (_, p) => (
                 <TableHead key={p} className="text-center min-w-16 sm:min-w-24">
                   <div className="font-medium">P{p + 1}</div>
-                  <div className="text-[10px] text-muted-foreground font-normal">
+                  <div className="text-xs text-muted-foreground font-normal">
                     {strategy_names[p]}
                   </div>
                 </TableHead>
@@ -56,7 +56,7 @@ export default function ScoringSheet({ history, onClose }: ScoringSheetProps) {
                   <TableCell className="text-center font-medium text-sm">
                     {ri + 1}
                     {round.truncated && (
-                      <span className="text-destructive text-[10px] ml-1">!</span>
+                      <span className="text-destructive text-xs ml-1">!</span>
                     )}
                   </TableCell>
                   {Array.from({ length: num_players }, (_, p) => {
@@ -83,9 +83,9 @@ export default function ScoringSheet({ history, onClose }: ScoringSheetProps) {
                           wasPenalized && 'text-destructive',
                         )}>
                           {roundScore}
-                          {isGoingOut && <span className="text-[10px] ml-0.5">*</span>}
+                          {isGoingOut && <span className="text-xs ml-0.5">*</span>}
                         </div>
-                        <div className="text-[10px] text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           {cumScore}
                         </div>
                       </TableCell>
@@ -102,11 +102,11 @@ export default function ScoringSheet({ history, onClose }: ScoringSheetProps) {
                   key={p}
                   className={cn(
                     'text-center text-sm',
-                    winners.includes(p) && 'text-green-600 dark:text-green-400',
+                    winners.includes(p) && 'text-good',
                   )}
                 >
                   {final_scores[p]}
-                  {winners.includes(p) && <span className="text-[10px] ml-0.5">W</span>}
+                  {winners.includes(p) && <span className="text-xs ml-0.5">W</span>}
                 </TableCell>
               ))}
             </TableRow>
@@ -114,10 +114,10 @@ export default function ScoringSheet({ history, onClose }: ScoringSheetProps) {
         </Table>
       </div>
 
-      <div className="text-[10px] text-muted-foreground">
+      <div className="text-xs text-muted-foreground">
         * = went out | <strong>Bold</strong> = lowest round score |{' '}
         <span className="text-destructive">Red</span> = penalized |{' '}
-        <span className="text-green-600">W</span> = winner |{' '}
+        <span className="text-good">W</span> = winner |{' '}
         <span className="italic">Small number</span> = cumulative score
       </div>
     </div>

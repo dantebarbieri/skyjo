@@ -29,11 +29,11 @@ export default function SettingsRoute() {
 
   return (
     <div className="space-y-6 max-w-lg mx-auto">
-      <h1 className="text-2xl font-bold">Account Settings</h1>
+      <h1 className="text-4xl">Account Settings</h1>
 
       <Card>
-        <CardContent className="pt-6">
-          <h2 className="text-lg font-semibold mb-1">Profile</h2>
+        <CardContent>
+          <h2 className="text-3xl mb-1">Profile</h2>
           <p className="text-sm text-muted-foreground mb-4">
             Username: <span className="font-medium text-foreground">{user.username}</span>
             {' · '}
@@ -44,8 +44,8 @@ export default function SettingsRoute() {
       </Card>
 
       <Card>
-        <CardContent className="pt-6">
-          <h2 className="text-lg font-semibold mb-4">Change Password</h2>
+        <CardContent>
+          <h2 className="text-3xl mb-4">Change Password</h2>
           <PasswordForm />
         </CardContent>
       </Card>

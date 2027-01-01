@@ -26,7 +26,7 @@ export default function RulesInfo({ rulesName }: RulesInfoProps) {
   return (
     <Card className="w-full">
       <CardHeader className="pb-2">
-        <CardTitle className="text-sm">Rules: {rulesName}</CardTitle>
+        <CardTitle className="font-sans text-lg font-bold">Rules: {rulesName}</CardTitle>
       </CardHeader>
       <CardContent className="p-0">
         <Table>

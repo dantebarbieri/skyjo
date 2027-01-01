@@ -66,7 +66,7 @@ export default function ProgressSection({
     <Card>
       <CardHeader className="pb-2">
         <div className="flex items-center gap-2">
-          <CardTitle className="text-base">Progress</CardTitle>
+          <CardTitle className="font-sans text-lg font-bold">Progress</CardTitle>
           <Badge variant={STATUS_VARIANT[status]}>{STATUS_LABEL[status]}</Badge>
         </div>
       </CardHeader>

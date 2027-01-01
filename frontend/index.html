@@ -2,10 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Skyjo</title>
   <meta name="description" content="Play Skyjo, run AI simulations, and analyze strategies — all in your browser. Local multiplayer, configurable bot opponents, full game replay, and detailed statistics." />
-  <meta name="theme-color" content="#0d9488" />
+  <meta name="theme-color" content="#fbfdfc" />
+  <script>
+    // Before anything is painted, so that the page never flashes in the other theme. See src/lib/theme.ts.
+    var theme = null;
+    try { theme = localStorage.getItem('skyjo-theme'); } catch (e) {}
+    if (theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+      document.querySelector('meta[name=theme-color]').content = '#14252a';
+    }
+  </script>
   <link rel="canonical" href="https://games.danteb.com/skyjo/" />
 
   <!-- Favicon -->

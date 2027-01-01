@@ -195,7 +195,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
                   <TableCell className="text-right">
                     {totalTurns}
                     {wasTruncated && (
-                      <Badge variant="destructive" className="ml-1 text-[10px] px-1 py-0">!</Badge>
+                      <Badge variant="destructive" className="ml-1 text-xs px-1 py-0">!</Badge>
                     )}
                   </TableCell>
                   <TableCell className="text-right hidden md:table-cell">{totalClears}</TableCell>
@@ -232,7 +232,7 @@ export default function GameList({ histories, onView, selectedIndex }: GameListP
           </TableBody>
         </Table>
 
-        <div className="px-4 py-2 text-[10px] text-muted-foreground border-t">
+        <div className="px-4 py-2 text-xs text-muted-foreground border-t">
           <strong>Bold</strong> = winner | <span className="underline underline-offset-2">Underline</span> = went out (single-round games)
         </div>
 

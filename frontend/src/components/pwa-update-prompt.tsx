@@ -1,4 +1,5 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { Button } from '@/components/ui/button';
 
 export default function PwaUpdatePrompt() {
   const {
@@ -9,20 +10,13 @@ export default function PwaUpdatePrompt() {
   if (!needRefresh) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 shadow-lg">
-      <span className="text-sm text-card-foreground">A new version is available.</span>
-      <button
-        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        onClick={() => updateServiceWorker(true)}
-      >
-        Update
-      </button>
-      <button
-        className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-        onClick={() => setNeedRefresh(false)}
-      >
-        Dismiss
-      </button>
+    <div
+      role="status"
+      className="fixed right-[max(1rem,var(--inset-right))] bottom-[max(1rem,var(--inset-bottom))] left-[max(1rem,var(--inset-left))] z-50 flex flex-wrap items-center justify-end gap-2 rounded-lg border-2 border-input bg-popover p-3 text-popover-foreground shadow-lg sm:left-auto"
+    >
+      <span className="mr-auto px-1">A new version is available.</span>
+      <Button onClick={() => updateServiceWorker(true)}>Update</Button>
+      <Button variant="ghost" onClick={() => setNeedRefresh(false)}>Dismiss</Button>
     </div>
   );
 }

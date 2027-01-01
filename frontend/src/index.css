@@ -1,43 +1,141 @@
 @import "tailwindcss";
+@import "@fontsource/londrina-solid/latin-400.css";
+@import "@fontsource/londrina-solid/latin-900.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/* Space at the sides of a page, clear of a notch. */
+@utility gutter {
+  padding-left: max(1rem, var(--inset-left));
+  padding-right: max(1rem, var(--inset-right));
+}
+
+:root {
+  color-scheme: light;
+  --background: #e6eeed;
+  --foreground: #0e2a30;
+  --card: #fbfdfc;
+  --card-foreground: #0e2a30;
+  --popover: #fbfdfc;
+  --popover-foreground: #0e2a30;
+  /* The glaze on the back of every card. */
+  --primary: #0b6462;
+  --primary-foreground: #ffffff;
+  --secondary: #d5e2e0;
+  --secondary-foreground: #0e2a30;
+  --muted: #dde8e6;
+  --muted-foreground: #46606a;
+  --accent: #cfe0dd;
+  --accent-foreground: #0e2a30;
+  --destructive: #b0261c;
+  --destructive-foreground: #ffffff;
+  --border: #bfd0ce;
+  --input: #71898c;
+  --ring: #6a33a8;
+  /* Behind the boards of a game. */
+  --table: #cbdcda;
+  /* Whose turn it is and what can be tapped, the last turns of a round, and good news. */
+  --turn: #6a33a8;
+  --last: #99400a;
+  --last-soft: #fbe6d2;
+  --good: #1c6a35;
+  --good-soft: #d9efdc;
+  --win-soft: #fdeeb6;
+  /* The values of the cards, and lettering that can be read on each. The faces look the same in the dark. */
+  --negative: #5c2d91;
+  --on-negative: #ffffff;
+  --zero: #86cdf0;
+  --on-zero: #0b2f47;
+  --low: #1f7a3c;
+  --on-low: #ffffff;
+  --mid: #f7c52b;
+  --on-mid: #3a2a00;
+  --high: #c5281f;
+  --on-high: #ffffff;
+  --back: #0b6462;
+  --card-edge: #ffffff;
+  /* Variables, so that tests can pretend to have a notch. */
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0b181c;
+  --foreground: #e4efee;
+  --card: #14252a;
+  --card-foreground: #e4efee;
+  --popover: #1a2e34;
+  --popover-foreground: #e4efee;
+  --primary: #76d6cb;
+  --primary-foreground: #04211f;
+  --secondary: #223a40;
+  --secondary-foreground: #e4efee;
+  --muted: #1c3137;
+  --muted-foreground: #a5bcbd;
+  --accent: #27434a;
+  --accent-foreground: #e4efee;
+  --destructive: #ff9e94;
+  --destructive-foreground: #33060a;
+  --border: #2c464d;
+  --input: #64828a;
+  --ring: #cba8f7;
+  --table: #0f1f24;
+  --turn: #cba8f7;
+  --last: #ffb784;
+  --last-soft: #3b2413;
+  --good: #8bdba0;
+  --good-soft: #16351f;
+  --win-soft: #3d3410;
+  --card-edge: #d3dfde;
+}
+
 @theme inline {
-  --color-background: oklch(1 0 0);
-  --color-foreground: oklch(0.145 0 0);
-  --color-card: oklch(1 0 0);
-  --color-card-foreground: oklch(0.145 0 0);
-  --color-popover: oklch(1 0 0);
-  --color-popover-foreground: oklch(0.145 0 0);
-  --color-primary: oklch(0.205 0 0);
-  --color-primary-foreground: oklch(0.985 0 0);
-  --color-secondary: oklch(0.97 0 0);
-  --color-secondary-foreground: oklch(0.205 0 0);
-  --color-muted: oklch(0.97 0 0);
-  --color-muted-foreground: oklch(0.556 0 0);
-  --color-accent: oklch(0.97 0 0);
-  --color-accent-foreground: oklch(0.205 0 0);
-  --color-destructive: oklch(0.577 0.245 27.325);
-  --color-destructive-foreground: oklch(0.577 0.245 27.325);
-  --color-border: oklch(0.922 0 0);
-  --color-input: oklch(0.922 0 0);
-  --color-ring: oklch(0.708 0 0);
-  --color-chart-1: oklch(0.646 0.222 41.116);
-  --color-chart-2: oklch(0.6 0.118 184.704);
-  --color-chart-3: oklch(0.398 0.07 227.392);
-  --color-chart-4: oklch(0.828 0.189 84.429);
-  --color-chart-5: oklch(0.769 0.188 70.08);
-  --color-sidebar: oklch(0.985 0 0);
-  --color-sidebar-foreground: oklch(0.145 0 0);
-  --color-sidebar-primary: oklch(0.205 0 0);
-  --color-sidebar-primary-foreground: oklch(0.985 0 0);
-  --color-sidebar-accent: oklch(0.97 0 0);
-  --color-sidebar-accent-foreground: oklch(0.205 0 0);
-  --color-sidebar-border: oklch(0.922 0 0);
-  --color-sidebar-ring: oklch(0.708 0 0);
-  --radius: 0.625rem;
-  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
-    "Segoe UI Symbol", "Noto Color Emoji";
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-table: var(--table);
+  --color-turn: var(--turn);
+  --color-last: var(--last);
+  --color-last-soft: var(--last-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-win-soft: var(--win-soft);
+  --color-negative: var(--negative);
+  --color-on-negative: var(--on-negative);
+  --color-zero: var(--zero);
+  --color-on-zero: var(--on-zero);
+  --color-low: var(--low);
+  --color-on-low: var(--on-low);
+  --color-mid: var(--mid);
+  --color-on-mid: var(--on-mid);
+  --color-high: var(--high);
+  --color-on-high: var(--on-high);
+  --color-back: var(--back);
+  --color-card-edge: var(--card-edge);
+  --radius: 0.5rem;
+  --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-display: "Londrina Solid", "Arial Narrow", ui-sans-serif, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
     "Courier New", monospace;
 }
@@ -48,27 +146,69 @@
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--color-border);
+    border-color: var(--border);
   }
 
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background-color: var(--background);
+    color: var(--foreground);
     font-family: var(--font-sans);
+    /* Names have no spaces to break at. */
+    overflow-wrap: break-word;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Lettering cut with a knife, like the glass. It is narrow, so it needs some size. */
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 900;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
 html {
-  scroll-behavior: smooth;
+  /* Quick taps in a game must not zoom the page. */
+  touch-action: manipulation;
   /* The "Share replay" dialog of every game, in this site's colors. */
-  --share-surface: var(--color-card);
-  --share-text: var(--color-card-foreground);
-  --share-muted: var(--color-muted-foreground);
-  --share-line: var(--color-border);
-  --share-accent: var(--color-primary);
-  --share-on-accent: var(--color-primary-foreground);
-  --share-error: var(--color-destructive);
+  --share-surface: var(--card);
+  --share-text: var(--card-foreground);
+  --share-muted: var(--muted-foreground);
+  --share-line: var(--input);
+  --share-accent: var(--primary);
+  --share-on-accent: var(--primary-foreground);
+  --share-error: var(--destructive);
   --share-font: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::after,
+  ::before {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* The shared account widget, in this site's colors. */
+accounts-header {
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  --account-header-surface: transparent;
+  --account-header-accent: var(--primary);
 }
 
 /* Column-clear border pulse animation — uses CSS custom properties for color matching */
@@ -77,7 +217,195 @@ html {
   50% { outline-color: var(--clear-color-bright); box-shadow: 0 0 16px 3px var(--clear-color-glow); }
 }
 
-/* Skyjo stained-glass / Voronoi mosaic pattern for cards */
-.bg-hex-pattern {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'%3E%3Cpath d='M62.1 19.5 L55.7 19.4 L53.4 15.9 L53.2 10.9 L66.6 0.0 L66.6 0.0 L68.9 0.0 L70.9 0.0 L71.3 0.0 Z M17.6 19.4 L29.5 24.6 L32.3 22.0 L32.0 20.2 L24.5 12.9 L19.7 14.1 L17.5 17.3 Z M74.0 58.0 L78.3 64.8 L76.2 71.6 L66.6 84.5 L66.6 84.5 L65.4 83.7 L64.8 70.1 Z M77.1 19.3 L91.0 20.3 L99.2 10.4 L100.0 0.0 L98.0 0.0 L78.9 11.1 Z M32.6 5.7 L44.4 13.3 L53.4 15.9 L53.2 10.9 L41.3 0.0 L32.5 1.5 Z M28.7 40.0 L6.4 49.8 L6.3 50.3 L9.1 55.0 L29.4 54.6 L33.2 41.3 L30.2 40.1 Z M1.3 27.8 L0.0 24.1 L0.0 20.3 L0.0 10.4 L8.6 16.5 Z M74.0 58.0 L54.2 57.4 L51.4 55.6 L51.2 46.5 L51.3 46.5 L76.9 47.5 L76.0 53.1 Z M29.4 54.6 L9.1 55.0 L10.8 62.8 L33.2 70.7 Z M78.9 11.1 L98.0 0.0 L70.9 0.0 L71.3 0.0 Z M89.6 68.2 L90.3 68.4 L90.7 69.8 L87.9 71.1 L76.2 71.6 L78.3 64.8 Z M32.6 5.7 L44.4 13.3 L32.0 20.2 L24.5 12.9 Z M90.1 38.5 L94.0 24.1 L100.0 27.8 L100.0 28.8 L100.0 37.5 L100.0 43.6 Z M17.5 17.3 L19.7 14.1 L13.3 0.5 L0.5 0.0 L0.1 0.0 L0.0 10.4 L8.6 16.5 Z M79.6 55.9 L91.8 62.5 L90.3 68.4 L89.6 68.2 Z M66.6 84.5 L76.2 71.6 L87.9 71.1 L68.9 85.8 Z M42.0 82.0 L41.3 86.9 L53.2 100.0 L66.6 84.5 L65.4 83.7 Z M51.2 46.5 L45.4 38.6 L33.2 41.3 L29.4 54.6 L33.2 70.7 L36.9 75.1 L51.4 55.6 Z M74.0 58.0 L74.0 58.0 L78.3 64.8 L89.6 68.2 L79.6 55.9 L76.0 53.1 Z M76.0 53.1 L79.6 55.9 L91.8 62.5 L95.5 54.8 L77.5 46.8 L76.9 47.5 Z M73.1 21.8 L77.1 19.3 L78.9 11.1 L71.3 0.0 L62.1 19.5 Z M17.0 21.8 L16.2 31.0 L28.7 40.0 L30.2 40.1 L27.5 29.3 L17.5 20.6 Z M17.0 21.8 L2.1 28.8 L1.3 27.8 L8.6 16.5 L17.5 17.3 L17.6 19.4 L17.5 20.6 Z M17.0 21.8 L16.2 31.0 L5.7 37.5 L2.1 28.8 Z M51.2 46.5 L45.4 38.6 L46.4 35.3 L55.7 19.4 L62.1 19.5 L73.1 21.8 L75.0 31.3 L51.3 46.5 Z M32.0 20.2 L44.4 13.3 L53.4 15.9 L55.7 19.4 L46.4 35.3 L32.3 22.0 Z M37.1 76.3 L22.7 82.9 L24.4 98.3 L32.5 100.0 L41.3 86.9 L42.0 82.0 Z M74.0 58.0 L74.0 58.0 L64.8 70.1 L54.2 57.4 Z M36.9 75.1 L33.2 70.7 L10.8 62.8 L1.6 81.6 L2.3 86.7 L22.7 82.9 L37.1 76.3 Z M28.7 40.0 L6.4 49.8 L4.4 43.6 L5.7 37.5 L16.2 31.0 Z M100.0 50.3 L95.5 54.8 L91.8 62.5 L90.3 68.4 L90.7 69.8 L100.0 81.6 L100.0 62.8 L100.0 55.0 Z M54.2 57.4 L64.8 70.1 L65.4 83.7 L42.0 82.0 L37.1 76.3 L36.9 75.1 L51.4 55.6 Z M100.0 90.7 L100.0 86.7 L100.0 81.6 L90.7 69.8 L87.9 71.1 L68.9 85.8 L70.9 87.4 L98.0 91.4 L100.0 91.0 Z M32.6 5.7 L24.5 12.9 L19.7 14.1 L13.3 0.5 L24.4 0.0 L32.5 1.5 Z M30.2 40.1 L33.2 41.3 L45.4 38.6 L46.4 35.3 L32.3 22.0 L29.5 24.6 L27.5 29.3 Z M13.3 100.0 L0.5 90.7 L2.3 86.7 L22.7 82.9 L24.4 98.3 Z M78.8 41.5 L75.0 31.3 L73.1 21.8 L77.1 19.3 L91.0 20.3 L94.0 24.1 L90.1 38.5 Z M76.9 47.5 L77.5 46.8 L78.8 41.5 L75.0 31.3 L51.3 46.5 Z M100.0 50.3 L95.5 54.8 L77.5 46.8 L78.8 41.5 L90.1 38.5 L100.0 43.6 L100.0 49.8 Z M17.5 20.6 L27.5 29.3 L29.5 24.6 L17.6 19.4 Z' fill='none' stroke='white' stroke-opacity='0.4' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E");
+/* Long words break rather than push a page sideways when the text is large. */
+@layer base {
+  p, li, code, h1, h2, h3 {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Buttons have the thick lower edge of a glazed tile, which goes flat when pressed. */
+@utility glazed {
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.22);
+
+  &:active {
+    box-shadow: none;
+    translate: 0 1px;
+  }
+}
+
+/* The irregular glass of the cards, as shades over any color. Drawn by scripts/mosaic.mjs. */
+.mosaic {
+  background-image: url("./assets/mosaic.svg");
+  background-size: cover;
+}
+
+/* The same under dark lettering. */
+.mosaic-pale {
+  background-image: url("./assets/mosaic-pale.svg");
+  background-size: cover;
+}
+
+/* The same where words run across it. */
+.mosaic-large {
+  background-image: url("./assets/mosaic-large.svg");
+}
+
+/*
+ * A pane of colored glass: the tiles share crooked edges with a gap between them. Each tile reaches
+ * `--reach` past its cell on every side, and its corners (x and y, in order from the top left) say
+ * where in there the glass ends.
+ */
+.pane {
+  --reach: 10px;
+  --gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pane-tile {
+  --far: calc(100% - var(--reach));
+  position: relative;
+  margin: calc(-1 * var(--reach));
+  padding: calc(var(--reach) + 1rem) calc(var(--reach) + 1.1rem);
+  background-size: 50rem;
+  clip-path: polygon(
+    calc(var(--reach) + var(--x1, 0px) + var(--gap)) calc(var(--reach) + var(--y1, 0px) + var(--gap)),
+    calc(var(--far) + var(--x2, 0px) - var(--gap)) calc(var(--reach) + var(--y2, 0px) + var(--gap)),
+    calc(var(--far) + var(--x3, 0px) - var(--gap)) calc(var(--far) + var(--y3, 0px) - var(--gap)),
+    calc(var(--reach) + var(--x4, 0px) + var(--gap)) calc(var(--far) + var(--y4, 0px) - var(--gap))
+  );
+}
+
+@utility link {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.play-pane {
+  grid-template-columns: minmax(0, 1fr);
+
+  > :nth-child(1) {
+    --y3: 7px;
+    --y4: -7px;
+  }
+
+  > :nth-child(2) {
+    --y1: -7px;
+    --y2: 7px;
+    --y3: -7px;
+    --y4: 7px;
+  }
+
+  > :nth-child(3) {
+    --y1: 7px;
+    --y2: -7px;
+  }
+}
+
+/* Where the crooked edges of the home page's pane meet. Shared corners move by the same amount. */
+.home-pane {
+  > [data-tile="continue"],
+  > [data-tile="play"],
+  > [data-tile="friends"] {
+    grid-column: 1 / -1;
+  }
+
+  > [data-tile="continue"] {
+    --y3: -6px;
+    --y4: 6px;
+
+    + [data-tile="play"] {
+      --y1: 6px;
+      --y2: -6px;
+    }
+  }
+
+  > [data-tile="play"] {
+    --y3: 7px;
+    --y4: -7px;
+  }
+
+  > [data-tile="friends"] {
+    --y1: -7px;
+    --y2: 7px;
+    --y3: -6px;
+    --y4: 6px;
+  }
+
+  > [data-tile="rules"] {
+    --y1: 6px;
+    --x2: -8px;
+    --x3: 8px;
+  }
+
+  > [data-tile="score"] {
+    --x1: -8px;
+    --y2: -6px;
+    --x4: 8px;
+  }
+
+  /* No room for two side by side, which is how large text ends up on a phone. */
+  @container (max-width: 15rem) {
+    > [data-tile="rules"],
+    > [data-tile="score"] {
+      grid-column: 1 / -1;
+      --x1: 0px;
+      --x2: 0px;
+      --x3: 0px;
+      --x4: 0px;
+    }
+
+    > [data-tile="rules"] {
+      --y1: 6px;
+      --y2: -6px;
+    }
+
+    > [data-tile="score"] {
+      --y2: 0px;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+    > [data-tile="play"] {
+      grid-area: auto / 1 / span 2 / span 2;
+      --x2: -9px;
+      --x3: 9px;
+      --y3: 0px;
+      --y4: 0px;
+    }
+
+    > [data-tile="continue"] + [data-tile="play"] {
+      --y2: 0px;
+    }
+
+    > [data-tile="friends"] {
+      grid-column: span 2;
+      --x1: -9px;
+      --y1: 0px;
+      --y2: 0px;
+      --y3: 7px;
+      --y4: -7px;
+    }
+
+    > [data-tile="continue"] ~ [data-tile="friends"] {
+      --y2: -6px;
+    }
+
+    > [data-tile="rules"] {
+      --y1: -7px;
+      --x4: 9px;
+      --x2: 7px;
+      --x3: -7px;
+    }
+
+    > [data-tile="score"] {
+      --x1: 7px;
+      --y2: 7px;
+      --x4: -7px;
+    }
+  }
 }
