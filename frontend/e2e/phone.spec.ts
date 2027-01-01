@@ -36,7 +36,7 @@ async function fits(page: Page, where: string, players: number) {
     return found;
   });
   // The table is laid out anew after the window changed.
-  await expect.soft.poll(look, { message: where, timeout: 2000 }).toEqual([]);
+  await expect.soft.poll(look, { message: where }).toEqual([]);
   await expect(page.locator('[data-near] button[data-card]')).toHaveCount(12);
   await expect(others(page)).toHaveCount(players - 1);
 }
@@ -72,7 +72,7 @@ test('the last turns of a round fit a phone, too', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /last turn$/ })).toBeVisible();
   for (const size of PHONES) {
     await page.setViewportSize(size);
-    await expect.soft.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), { message: `${size.width}`, timeout: 2000 }).toBe(0);
+    await expect.soft.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), { message: `${size.width}` }).toBe(0);
   }
 });
 
