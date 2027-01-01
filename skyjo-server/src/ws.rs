@@ -1,5 +1,6 @@
 mod record;
 mod turns;
+mod upgrade;
 
 use std::time::Duration;
 
@@ -21,6 +22,7 @@ pub use turns::{
     after_game_start, run_bot_turns_with_persistence, schedule_disconnect_check,
     schedule_turn_timeout_with_persistence, snapshot_genetic,
 };
+pub use upgrade::ws_upgrade;
 
 use record::{extract_player_data, persist_game_completion};
 use turns::schedule_host_promotion;

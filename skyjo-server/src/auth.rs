@@ -1,3 +1,6 @@
+pub mod middleware;
+pub mod routes;
+
 use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},

@@ -22,12 +22,22 @@ pub mod strategies;
 pub mod visitor;
 pub mod ws;
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Mutex;
 
+use axum::Router;
 use axum::extract::{Path, State};
+use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Json, Response};
+use axum::routing::{get, get_service, post};
+use serde::Serialize;
+use tower_http::compression::CompressionLayer;
+
+pub use auth::middleware::require_moderator_middleware;
+pub use genetic::routes::genetic_status;
 
 use error::ServerError;
 use genetic::GeneticTrainingState;
@@ -50,96 +60,172 @@ pub struct AppStateInner {
 
 pub type AppState = Arc<AppStateInner>;
 
-// --- Auth Middleware ---
+/// The whole site: the API, and the pages when `static_dir` has them.
+pub fn build_app(app_state: AppState, static_dir: Option<PathBuf>) -> Router {
+    let features = app_state.features;
 
-/// Resolve the request's Bearer token to a user. With shared accounts enabled
-/// the token is an accounts access token and the Skyjo role comes from
-/// `skyjo_roles`; otherwise it is a legacy Skyjo JWT.
-pub async fn authenticate_request(
-    state: &AppState,
-    headers: &axum::http::HeaderMap,
-) -> Result<auth::AuthUser, ServerError> {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "))
-        .ok_or(ServerError::Unauthorized)?;
-    match state.persistence.accounts() {
-        Some(accounts) => {
-            let player = accounts.verify(token)?;
-            let permission = state
-                .persistence
-                .account_role(player.id)
-                .await
-                .map_err(|e| ServerError::InternalError(e.to_string()))?;
-            Ok(auth::AuthUser {
-                id: player.id,
-                username: player.name.clone(),
-                display_name: player.name,
-                permission,
-            })
-        }
-        None => auth::validate_access_token(token, &state.jwt_secret),
+    // API routes
+    let api_routes = Router::new()
+        .route("/health", get(health))
+        .route("/rooms", post(create_room))
+        .route("/rooms/{code}", get(room_info))
+        .route("/rooms/{code}/join", post(join_room))
+        .route("/rooms/{code}/validate-session", get(validate_session))
+        .route("/rooms/{code}/ws", get(ws::ws_upgrade))
+        .route("/party/{party_id}", post(open_party))
+        .route("/me/rooms", get(my_rooms))
+        .route("/matchmaking/config", get(matchmaking::config_handler))
+        .route("/games", get(leaderboard::list_games))
+        .route("/games/{id}", get(leaderboard::get_game_detail))
+        .route("/games/{id}/replay", get(leaderboard::get_game_replay))
+        .route("/replays/{local_ref}", get(get_replay_bundle))
+        .merge(shared::routes())
+        .route(
+            "/history/local",
+            post(local_history::submit_local_game).layer(axum::extract::DefaultBodyLimit::max(
+                local_history::MAX_BODY_BYTES,
+            )),
+        )
+        .merge(genetic::routes::routes(&app_state, features))
+        .route("/features", get(features::features).with_state(features))
+        .merge(auth::routes::routes(&app_state, features));
+
+    // Build the app — optionally serve static files for single-binary mode
+    if let Some(ref static_dir) = static_dir {
+        use tower_http::services::{ServeDir, ServeFile};
+        let index_path = static_dir.join("index.html");
+        let static_service =
+            ServeDir::new(static_dir).not_found_service(ServeFile::new(&index_path));
+        // Party links are shared in messages: answer 200 (the fallback is a 404)
+        // so link previews work, and never serve a stale build.
+        let party_page = get_service(ServeFile::new(&index_path)).layer(
+            axum::middleware::map_response(|mut response: Response| async {
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+                response
+            }),
+        );
+
+        let shared_page = shared::page(ServeFile::new(&index_path));
+
+        let site = Router::new()
+            .nest("/api", api_routes)
+            .route_service("/party/{party_id}", party_page)
+            .route("/shared/{token}", shared_page)
+            .fallback_service(static_service)
+            .layer(axum::middleware::from_fn_with_state(
+                app_state.clone(),
+                rate_limit_middleware,
+            ))
+            .layer(CompressionLayer::new())
+            .with_state(app_state.clone());
+        Router::new()
+            .fallback_service(site)
+            .layer(axum::middleware::map_request(remove_base_path))
+    } else {
+        Router::new()
+            .nest("/api", api_routes)
+            .layer(axum::middleware::from_fn_with_state(
+                app_state.clone(),
+                rate_limit_middleware,
+            ))
+            .layer(CompressionLayer::new())
+            .with_state(app_state.clone())
     }
 }
 
-async fn require_permission(
-    state: AppState,
-    mut req: axum::extract::Request,
-    next: Next,
-    allowed: fn(auth::PermissionLevel) -> bool,
-) -> Response {
-    match authenticate_request(&state, req.headers()).await {
-        Ok(user) => {
-            if !allowed(user.permission) {
-                return ServerError::Forbidden.into_response();
+/// Spawn room cleanup + periodic snapshot task
+pub fn spawn_maintenance(app_state: &AppState) {
+    let cleanup_state = app_state.clone();
+    let cleanup_persistence = app_state.persistence.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            // Reap clocks pause with the store; release credits the interval.
+            if cleanup_persistence.gate().is_paused() {
+                continue;
             }
-            req.extensions_mut().insert(user);
-            next.run(req).await
+            let abandoned_game_ids = cleanup_state.lobby.cleanup_stale_rooms(
+                Duration::from_secs(300), // 5 min after game over
+                Duration::from_secs(600), // 10 min after all disconnect
+            );
+
+            // Mark abandoned in-progress games
+            for game_id in abandoned_game_ids {
+                if let Err(e) = cleanup_persistence
+                    .update_game_state(game_id, "abandoned")
+                    .await
+                {
+                    tracing::error!(game_id = %game_id, "Failed to mark abandoned game: {e}");
+                }
+                if let Err(e) = cleanup_persistence
+                    .set_game_room_status(game_id, "abandoned")
+                    .await
+                {
+                    tracing::error!(game_id = %game_id, "Failed to mark game log abandoned: {e}");
+                }
+                if let Some(accounts) = cleanup_persistence.accounts() {
+                    cleanup_persistence.report_abandoned_history(game_id).await;
+                    accounts.abandon(game_id).await;
+                }
+            }
+
+            // Clean up stale rate limiter entries
+            cleanup_state.rate_limiter.cleanup(Duration::from_secs(300));
+
+            // Periodic snapshot of active in-game rooms
+            for entry in cleanup_state.lobby.rooms.iter() {
+                let code = entry.key().clone();
+                // Capture snapshot while holding the lock, then drop before awaiting
+                let snapshot = if let Ok(room) = entry.value().try_lock()
+                    && room.phase == room::RoomPhase::InGame
+                {
+                    Some(room.to_snapshot())
+                } else {
+                    None
+                };
+                if let Some(snapshot) = snapshot
+                    && let Err(e) = cleanup_persistence.save_room_snapshot(&snapshot).await
+                {
+                    tracing::warn!(room = %code, "Failed to save snapshot: {e}");
+                }
+            }
         }
-        Err(e) => e.into_response(),
+    });
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    database: &'static str,
+}
+
+async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    let db_ok = sqlx::query("SELECT 1")
+        .execute(state.persistence.pool())
+        .await
+        .is_ok();
+
+    Json(HealthResponse {
+        status: if db_ok { "ok" } else { "degraded" },
+        database: if db_ok { "ok" } else { "error" },
+    })
+}
+
+/// The shared host's proxy removes `/skyjo`. Without it the pages, which are
+/// built for that path, still ask for it.
+async fn remove_base_path(mut request: axum::extract::Request) -> axum::extract::Request {
+    let uri = request.uri();
+    let path = uri.path_and_query().map_or("/", |p| p.as_str());
+    if let Some(rest) = path.strip_prefix("/skyjo")
+        && rest.starts_with('/')
+        && let Ok(rest) = rest.parse()
+    {
+        *request.uri_mut() = rest;
     }
-}
-
-/// Middleware that requires a valid JWT with moderator or admin permission.
-/// Used to protect genetic mutation endpoints and other privileged routes.
-pub async fn require_moderator_middleware(
-    State(state): State<AppState>,
-    req: axum::extract::Request,
-    next: Next,
-) -> Response {
-    require_permission(state, req, next, |p| p != auth::PermissionLevel::User).await
-}
-
-/// Middleware that requires a valid JWT (any permission level).
-pub async fn require_auth_middleware(
-    State(state): State<AppState>,
-    req: axum::extract::Request,
-    next: Next,
-) -> Response {
-    require_permission(state, req, next, |_| true).await
-}
-
-/// Middleware that requires admin permission.
-pub async fn require_admin_middleware(
-    State(state): State<AppState>,
-    req: axum::extract::Request,
-    next: Next,
-) -> Response {
-    require_permission(state, req, next, |p| p == auth::PermissionLevel::Admin).await
-}
-
-/// Legacy Skyjo account endpoints (`/auth/*`, `/users/me/*`, `/admin/users*`)
-/// answer 410 Gone once shared accounts are enabled (design §14).
-pub async fn legacy_accounts_gone_middleware(
-    State(state): State<AppState>,
-    req: axum::extract::Request,
-    next: Next,
-) -> Response {
-    if state.persistence.accounts().is_some() {
-        return ServerError::Gone.into_response();
-    }
-    next.run(req).await
+    request
 }
 
 /// The caller's account, when shared accounts are enabled and a Bearer is sent.
@@ -430,11 +516,6 @@ pub async fn get_replay_bundle(
         Ok(None) => Err(ServerError::GameNotFound),
         Err(e) => Err(ServerError::InternalError(e.to_string())),
     }
-}
-
-pub async fn genetic_status(State(state): State<AppState>) -> Json<genetic::TrainingStatus> {
-    let s = state.genetic.lock().await;
-    Json(s.status())
 }
 
 // --- Rate Limit Middleware ---
