@@ -256,7 +256,7 @@ function ScoreCell({ value, onCommit, round, col, label, preferred, grid }: {
         }
       }}
     />
-    <button className="block mx-auto text-xs underline py-1" onClick={()=>detailed?setQuick(true):setOpen(true)}>{detailed?'Quick points':'Enter grid'}</button>
+    <button className="block mx-auto min-h-12 min-w-12 text-xs underline py-1" onClick={()=>detailed?setQuick(true):setOpen(true)}>{detailed?'Quick points':'Enter grid'}</button>
     {open && <GridEntry label={label} grid={grid} close={()=>setOpen(false)} save={(score,cards)=>{
       setText(String(score));setQuick(false);setOpen(false);onCommit(score,cards);
       document.querySelector(`[data-cell="${round}:${col}"]`)?.dispatchEvent(new CustomEvent('scorecard-next',{detail:{round,col},bubbles:true}));
@@ -382,7 +382,7 @@ function Scoresheet({ game: initial, onSaved, onOpen }: {
         </p>
       )}
 
-      <label className="block py-2"><input type="checkbox" checked={preferred} onChange={e=>{setPreferred(e.target.checked);localStorage.setItem('skyjo-detailed',e.target.checked?'1':'0')}}/> Detailed scoring by default</label>
+      <label className="flex min-h-12 items-center gap-2 py-2"><input type="checkbox" checked={preferred} onChange={e=>{setPreferred(e.target.checked);localStorage.setItem('skyjo-detailed',e.target.checked?'1':'0')}}/> Detailed scoring by default</label>
       <div ref={tableRef} className="relative overflow-x-auto rounded-lg border bg-card">
         <table className="w-full border-collapse">
           <thead>

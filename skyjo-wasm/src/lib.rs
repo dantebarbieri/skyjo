@@ -20,8 +20,8 @@ pub fn score_grid(cards: &[i8]) -> Option<i32> {
         return None;
     }
     let mut board = PlayerBoard::new(cards, 3, 4);
-    for (col, column) in cards.chunks_exact(3).enumerate() {
-        if column.contains(&-3) && column != [-3; 3] {
+    for (col, column) in cards.as_chunks::<3>().0.iter().enumerate() {
+        if column.contains(&-3) && *column != [-3; 3] {
             return None;
         }
         for index in board.column_indices(col) {
