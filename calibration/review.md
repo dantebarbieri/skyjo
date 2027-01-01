@@ -1,5 +1,7 @@
 # Skyjo single-game review, `skyjo-1`
 
+Grandmaster agreement is a separate count. For Standard tables with a trained policy, the review asks the frozen strategy to draw from the visible position, then to play the card the player actually drew. Each reviewed decision counts once if the strategy returns a legal move. Matches require the exact action and position, even when several plays have equal immediate value. This comparison has no effect on grades, draw luck, the Elo estimate or the private summary.
+
 The reference scale is the [FFA display rating](skyjo-ffa.md) of ten bots. The UI calls this approximate Elo. The scale is anchored at Greedy = 1500. Random has no calibrated rating. No game result, opponent identity, account rating or previous game enters the estimate.
 
 Run `cargo run -j2 --release -p skyjo-core --example review_calibration` to reproduce the observations. Columns: game index, player count, reference rating, decision count, mean loss and agreement fraction. Standard rules, seeds 95000–96399, rotating 2–8 seats. Fit games 0–1049; hold out games 1050–1399. The same policies play both sets. This tests repeatability across deals; humans and unfamiliar policies could have substantially larger errors.

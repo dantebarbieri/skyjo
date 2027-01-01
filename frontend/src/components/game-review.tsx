@@ -25,6 +25,8 @@ export function GameReview({ reports, names, initial, ownSeat, historyId }: {
   const report = reports[seat];
   if (!report) return null;
   const { choices, draws, luck, estimate } = report;
+  const eligible = choices.filter(c => c.grandmaster);
+  const matched = eligible.filter(c => c.grandmaster?.matched).length;
   const sorted = [...choices].sort((a, b) => a.advantage - b.advantage);
   const highlights = [...new Set([sorted.at(-1), sorted[0]])].filter(c => c !== undefined);
   return (
@@ -40,12 +42,17 @@ export function GameReview({ reports, names, initial, ownSeat, historyId }: {
         <p className="font-semibold">{estimate ? `About ${estimate[0]} Elo this game (${estimate[1]}–${estimate[2]})` : 'Too little comparable play to estimate Elo'}</p>
         <p>{choices.length} decisions · {choices.filter(c => c.agrees).length} matched the Statistician’s immediate value. Official ratings stay unchanged.</p>
       </div>
+      {eligible.length > 0 && <div>
+        <p><strong>Grandmaster agreement: {Math.round(100 * matched / eligible.length)}%</strong> ({matched} of {eligible.length} eligible decisions matched)</p>
+        <p>Matches require the same move and position. A different choice alone doesn’t mean you made a mistake.</p>
+      </div>}
       <p><strong>Draw luck:</strong> {draws ? `${Math.abs(luck).toFixed(1)} points ${luck >= 0 ? 'better' : 'worse'} than expected across ${draws} blind draws, assuming the best immediate play each time.` : 'No blind draws to compare.'}</p>
       <ol tabIndex={all ? 0 : undefined} className={all ? 'grid max-h-96 gap-3 overflow-y-auto' : 'grid gap-3'}>
         {(all ? choices : highlights).map((c, i) => (
           <li className="border-t pt-2" key={i}>
             <p className="text-sm text-muted-foreground">Round {c.round} · Turn {c.turn}</p>
             <p className="font-semibold">{c.played}</p>
+            {c.grandmaster && <p>Grandmaster would play: {c.grandmaster.play} · {c.grandmaster.matched ? 'Match' : 'Different'}</p>}
             <p>{Math.abs(c.advantage) < 0.05 ? 'About equal to' : `${Math.abs(c.advantage).toFixed(1)} expected points ${c.advantage > 0 ? 'better' : 'worse'} than`}: {c.alternative}.</p>
           </li>
         ))}

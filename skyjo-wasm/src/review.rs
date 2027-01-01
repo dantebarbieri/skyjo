@@ -32,6 +32,8 @@ pub fn review_turns(players: usize, input: &str) -> String {
         {
             let invalid = || "Invalid turn".to_string();
             if view.my_board.len() != 12
+                || view.opponent_boards.len() + 1 != players
+                || view.opponent_boards.iter().any(|board| board.len() != 12)
                 || view.num_rows != 3
                 || view.num_cols != 4
                 || view.discard_piles.len() != 1
@@ -49,4 +51,41 @@ pub fn review_turns(players: usize, input: &str) -> String {
         }
         Ok(reports)
     })
+}
+
+#[test]
+fn comparisons_follow_playable_tables_and_match_the_actual_bot() {
+    use skyjo_core::{InteractiveGame, StandardRules, StatisticianStrategy, Strategy};
+
+    for players in 2..=8 {
+        let names = vec!["Grandmaster".to_string(); players];
+        let strategies = crate::make_strategies(&names);
+        let policy: &dyn Strategy = match &strategies {
+            Ok(bots) => bots[0].as_ref(),
+            Err(_) => &StatisticianStrategy,
+        };
+        let mut game = InteractiveGame::new(Box::new(StandardRules), players, names, 27).unwrap();
+        while !game.is_game_over() {
+            let action = if game.current_player_index().is_some() {
+                game.get_bot_action(policy).unwrap()
+            } else {
+                PlayerAction::ContinueToNextRound
+            };
+            game.apply_action(action).unwrap();
+        }
+        for report in game.review().unwrap() {
+            assert!(!report.choices.is_empty());
+            for choice in report.choices {
+                assert_eq!(
+                    choice.grandmaster.is_some(),
+                    strategies.is_ok(),
+                    "{players} seats"
+                );
+                if let Some(gm) = choice.grandmaster {
+                    assert!(gm.matched);
+                    assert_eq!(gm.play, choice.played);
+                }
+            }
+        }
+    }
 }

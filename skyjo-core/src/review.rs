@@ -1,6 +1,7 @@
 //! One-turn comparisons. The evaluator receives a public strategy view. The
 //! actual deck card is used only after valuing the draw decision.
 use crate::history::TurnAction;
+use crate::strategies::Grandmaster;
 use crate::{
     DeckDrawAction, DrawChoice, InteractiveGame, PlayerAction, Rules, StandardRules,
     StatisticianStrategy, Strategy, StrategyView, VisibleSlot, standard_deck,
@@ -25,6 +26,14 @@ pub struct Choice {
     pub alternative: String,
     pub advantage: f64,
     pub agrees: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grandmaster: Option<Comparison>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Comparison {
+    pub play: String,
+    pub matched: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,6 +45,29 @@ enum Move {
 }
 
 impl Move {
+    fn draw(strategy: &dyn Strategy, view: &StrategyView, rng: &mut ChaCha12Rng) -> Option<Self> {
+        match strategy.choose_draw(view, rng) {
+            DrawChoice::DrawFromDeck => Some(Self::Deck),
+            DrawChoice::DrawFromDiscard(p) => view.discard_top(p).map(Self::Pile),
+        }
+    }
+
+    fn place(
+        strategy: &dyn Strategy,
+        after: &StrategyView,
+        card: i8,
+        deck: bool,
+        rng: &mut ChaCha12Rng,
+    ) -> Self {
+        if !deck {
+            return Self::Keep(strategy.choose_discard_draw_placement(after, card, rng));
+        }
+        match strategy.choose_deck_draw_action(after, card, rng) {
+            DeckDrawAction::Keep(p) => Self::Keep(p),
+            DeckDrawAction::DiscardAndFlip(p) => Self::Flip(p),
+        }
+    }
+
     fn label(self, view: &StrategyView, card: i8) -> String {
         let pos = match self {
             Self::Deck => return "Draw blind".into(),
@@ -169,10 +201,14 @@ impl Review {
         if let Some(v) = view.discard_top(0) {
             draw_options.push((Move::Pile(v), best(&placements(view, v, false, &counts))));
         }
-        let bot_draw = match StatisticianStrategy.choose_draw(view, &mut rng) {
-            DrawChoice::DrawFromDeck => Move::Deck,
-            DrawChoice::DrawFromDiscard(p) => Move::Pile(view.discard_top(p).unwrap_or_default()),
-        };
+        let bot_draw = Move::draw(&StatisticianStrategy, view, &mut rng);
+        // Standard only (checked by both review entry points). The frozen policy
+        // ignores RNG; never thread the actual game's seed into either decision.
+        let qualified = view.opponent_boards.len() == 1;
+        let mut policy_rng = ChaCha12Rng::seed_from_u64(0);
+        let gm_draw = qualified
+            .then(|| Move::draw(&Grandmaster, view, &mut policy_rng))
+            .flatten();
         let (source, played) = match *placement {
             PlayerAction::KeepDeckDraw { position } => (Move::Deck, Move::Keep(position)),
             PlayerAction::DiscardAndFlip { position } => (Move::Deck, Move::Flip(position)),
@@ -189,19 +225,18 @@ impl Review {
             self.luck += best(&options) - draw_options[0].1;
         }
         let mut after = view.clone();
-        let bot_place = if deck {
+        if deck {
             after.deck_remaining -= 1;
-            match StatisticianStrategy.choose_deck_draw_action(&after, card, &mut rng) {
-                DeckDrawAction::Keep(p) => Move::Keep(p),
-                DeckDrawAction::DiscardAndFlip(p) => Move::Flip(p),
-            }
         } else {
             after.discard_piles[0].pop();
-            Move::Keep(StatisticianStrategy.choose_discard_draw_placement(&after, card, &mut rng))
-        };
-        for (moves, actual, bot) in [
-            (draw_options, source, bot_draw),
-            (options, played, bot_place),
+        }
+        // Condition on the player's draw even if Grandmaster would draw elsewhere.
+        let bot_place = Move::place(&StatisticianStrategy, &after, card, deck, &mut rng);
+        let gm_place =
+            qualified.then(|| Move::place(&Grandmaster, &after, card, deck, &mut policy_rng));
+        for (moves, actual, bot, recommendation) in [
+            (draw_options, source, bot_draw, gm_draw),
+            (options, played, Some(bot_place), gm_place),
         ] {
             let Some((_, value)) = moves.iter().find(|(m, _)| *m == actual) else {
                 continue;
@@ -224,7 +259,13 @@ impl Review {
                 advantage: value - score,
                 agrees: moves
                     .iter()
-                    .any(|(m, s)| *m == bot && (s - value).abs() < 0.01),
+                    .any(|(m, s)| Some(*m) == bot && (s - value).abs() < 0.01),
+                grandmaster: recommendation
+                    .filter(|play| moves.iter().any(|(m, _)| m == play))
+                    .map(|play| Comparison {
+                        play: play.label(view, card),
+                        matched: play == actual,
+                    }),
             });
         }
     }
@@ -380,6 +421,9 @@ mod tests {
         assert!(r.choices[0].advantage > 0.);
         assert!(r.choices[1].alternative.contains("clear column"));
         assert!(r.choices[1].advantage < -15.);
+        let gm = r.choices[1].grandmaster.as_ref().unwrap();
+        assert!(!gm.matched);
+        assert!(gm.play.contains("column 1, row 3 (clear column)"));
         r.calibrate();
         assert_eq!(r.estimate, None);
     }
@@ -395,9 +439,25 @@ mod tests {
         let good = review(-2, 3);
         let bad = review(12, 3);
         assert_eq!(good.choices[0].advantage, bad.choices[0].advantage);
+        assert_eq!(good.choices[0].grandmaster, bad.choices[0].grandmaster);
+        assert_eq!(
+            good.choices[1].grandmaster.as_ref().unwrap().play,
+            review(-2, 0).choices[1].grandmaster.as_ref().unwrap().play
+        );
         assert!(good.luck > 0. && bad.luck < 0.);
         assert_eq!(good.luck, review(-2, 0).luck);
         assert!(good.choices[1].advantage > 0.);
+    }
+
+    #[test]
+    fn unqualified_tables_keep_grades_without_comparisons() {
+        let view = InteractiveGame::new(Box::new(StandardRules), 4, vec![String::new(); 4], 27)
+            .unwrap()
+            .build_strategy_view(0);
+        let mut report = Review::default();
+        report.record(&view, 1, 1, -2, &PlayerAction::KeepDeckDraw { position: 3 });
+        assert!(!report.choices.is_empty());
+        assert!(report.choices.iter().all(|c| c.grandmaster.is_none()));
     }
 
     #[test]
