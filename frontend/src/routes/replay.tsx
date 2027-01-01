@@ -130,7 +130,7 @@ export function ReplayViewer({ bundle, first, near = 0 }: { bundle: ReplayBundle
   const button = 'min-w-0 grow basis-0 px-1';
 
   return (
-    <div className="-mx-4 flex flex-col overflow-hidden border-y sm:mx-0 sm:rounded-lg sm:border">
+    <div className="-mx-4 flex flex-col overflow-clip border-y sm:mx-0 sm:rounded-lg sm:border">
       <GameTable
         view={view}
         near={near}
@@ -138,7 +138,7 @@ export function ReplayViewer({ bundle, first, near = 0 }: { bundle: ReplayBundle
         action={step.action}
         caption={winners.length ? `${new Intl.ListFormat('en').format(winners)} ${winners.length > 1 ? 'win' : 'wins'} the game. ${caption}` : caption}
       >
-        <div className="border-t bg-card px-3 pt-1 pb-3">
+        <div className="border-t bg-card px-3 pt-1 pb-[max(0.75rem,var(--inset-bottom))]">
           <label className="flex items-center gap-3 text-sm whitespace-nowrap tabular-nums">
             <span>Round {view.round} · Step {at} of {last}</span>
             <input

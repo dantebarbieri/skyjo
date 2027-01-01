@@ -205,7 +205,7 @@ function SetupSection() {
           <div className="flex flex-col items-center gap-3">
             <p className="text-xs text-muted-foreground">
               {flipped.size < 2
-                ? `Click ${2 - flipped.size} card${flipped.size === 1 ? '' : 's'} to flip`
+                ? `Tap ${2 - flipped.size} card${flipped.size === 1 ? '' : 's'} to flip`
                 : 'Both cards flipped!'}
             </p>
             <div

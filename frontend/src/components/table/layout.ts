@@ -13,6 +13,8 @@ export interface TableLayout {
   seat: number;
   /** Less air around the messages, for the smallest phones. */
   tight: boolean;
+  /** Text so large that one line is not enough for a name and its numbers. */
+  narrow: boolean;
 }
 
 const EDGE = 10;
@@ -50,6 +52,7 @@ export function layoutTable({ width, height, players, rem, said = 0, rows = 3, c
   const others = players - 1;
   const side = height < 30 * rem && width > height * 1.3;
   const tight = !side && height < 34 * rem;
+  const narrow = width < 18 * rem;
   const head = (tight ? 1.5 : 2) * rem + (tight ? 12 : 16);
   const status = Math.max((side ? 7 : tight ? 5 : 5.5) * rem, said) + 18;
   let best: (TableLayout & { worth: number }) | null = null;
@@ -71,10 +74,10 @@ export function layoutTable({ width, height, players, rem, said = 0, rows = 3, c
       // A large window has room for names and numbers in full.
       const roomy = !isCompact(mini) && width > 48 * rem ? 20 : 0;
       const worth = (fits(mini) ? 1000 : 0) + roomy + Math.min(own, 68) * 4 + own * 0.5 + Math.min(mini, 26) * 2 + mini - lines;
-      if (!best || worth > best.worth) best = { side, tight, seats, own, pile: Math.round(own * 0.95), mini, compact: isCompact(mini), seat: Math.min(slot, seatWidth(mini, cols, rem) + 24), worth };
+      if (!best || worth > best.worth) best = { side, tight, narrow, seats, own, pile: Math.round(own * 0.95), mini, compact: isCompact(mini), seat: Math.min(slot, seatWidth(mini, cols, rem) + 24), worth };
     }
   }
-  if (!best) return { side: false, tight, seats: 1, own: OWN, pile: OWN, mini: MINI, compact: true, seat: width - 2 * EDGE };
+  if (!best) return { side: false, tight, narrow, seats: 1, own: OWN, pile: OWN, mini: MINI, compact: true, seat: width - 2 * EDGE };
   const { worth: _, ...layout } = best;
   return layout;
 }

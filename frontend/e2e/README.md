@@ -20,6 +20,7 @@ databases. `SKYJO_SERVER` names another server to test.
   refreshing, a deploy in the middle of a game, and everything in `samples/`
 - `layout`: every page that players see, at 320, 390, 667 (a phone on its
   side), 820 and 1440 px
+- `phone`: a turn never scrolls on a phone, for 2 to 8 players
 - `old-page`: the site that is live now, with the new server
 
 `scripts/table.mjs` and `table.ts` know how to find cards, piles and turns. A

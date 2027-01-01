@@ -301,6 +301,25 @@ describe('useOnlineGame', () => {
     };
   }
 
+  it('does not go back to an older state when a move comes while a cleared column is shown', async () => {
+    const { hook, ws } = await connectWs();
+    const send = (action: object, state: object) => act(() => {
+      ws.onmessage?.({ data: JSON.stringify({ type: 'ActionApplied', player: 0, action, state }) });
+    });
+    const cleared = {
+      ...makeGameState(1),
+      boards: [['Cleared', 'Cleared', 'Cleared'], [{ Revealed: 3 }]],
+      last_column_clears: [{ player_index: 0, column: 0, card_value: 5, displaced_card: null }],
+    };
+    send({ type: 'DiscardAndFlip', position: 2 }, cleared);
+    expect(hook.result.current.pendingClearColumns).toEqual([{ playerIndex: 0, column: 0 }]);
+    expect(hook.result.current.gameState?.boards[0][0]).toEqual({ Revealed: 5 });
+    send({ type: 'DrawFromDeck' }, { ...cleared, last_column_clears: [], deck_remaining: 99 });
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(hook.result.current.pendingClearColumns).toBeNull();
+    expect(hook.result.current.gameState?.deck_remaining).toBe(99);
+  });
+
   describe('shared accounts', () => {
     it('authenticates an account seat with a first-frame Hello instead of a URL token', async () => {
       mockShared.enabled = true;

@@ -162,7 +162,7 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
       className="relative flex flex-1 flex-col bg-table pr-(--inset-right) pb-(--inset-bottom) pl-(--inset-left)"
     >
       <div className={cn('flex flex-1 gap-x-2', layout.side ? 'items-center justify-evenly py-1' : 'flex-col items-center justify-evenly pt-2 pb-1')}>
-        <div className={cn('grid min-w-0', layout.side ? 'flex-1 gap-1 pl-2.5' : 'w-full max-w-[90rem] gap-1 px-2.5')}>
+        <div className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)]', layout.side ? 'flex-1 gap-1 pl-2.5' : 'w-full max-w-[90rem] gap-1 px-2.5')}>
           {seats}
           <div ref={said}>{messages}</div>
         </div>
@@ -174,12 +174,13 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
           own={layout.own}
           pile={layout.pile}
           tight={layout.tight}
+          narrow={layout.narrow}
           flipping={flipping}
           onFlipping={setFlipping}
           onAction={mayAct ? onAction : undefined}
         />
       </div>
-      <div ref={below}>{children}</div>
+      <div ref={below} className="sticky bottom-0 z-10">{children}</div>
       <div ref={ruler} aria-hidden className="invisible fixed top-0 left-0 h-dvh w-0" />
       <div role="log" aria-label="What happened" className="sr-only">
         {log.map((entry) => <p key={entry.id}>{entry.text}</p>)}
@@ -191,7 +192,7 @@ export function GameTable({ view, near, you, action, onAction, live, aside, inst
 }
 
 /** The cards of whoever plays at this side of the table, with the piles on the right, under the thumb. */
-export function NearSide({ view, near, you, live, own, pile, tight, flipping, onFlipping, onAction }: {
+export function NearSide({ view, near, you, live, own, pile, tight, narrow, flipping, onFlipping, onAction }: {
   view: TableView;
   near: number;
   you: number | null;
@@ -200,6 +201,8 @@ export function NearSide({ view, near, you, live, own, pile, tight, flipping, on
   own: number;
   pile: number;
   tight?: boolean;
+  /** Text so large that the line above the cards needs to wrap. */
+  narrow?: boolean;
   flipping: boolean;
   onFlipping: (flipping: boolean) => void;
   /** Given when they may act now. */
@@ -257,7 +260,7 @@ export function NearSide({ view, near, you, live, own, pile, tight, flipping, on
       onFocus={() => { here.current = true; }}
       onBlur={(event) => { if (event.relatedTarget) here.current = false; }}
     >
-      <div className={cn('flex items-center gap-x-2', tight ? 'min-h-6' : 'min-h-8')} style={{ maxWidth: own * (view.cols + 0.95) + 40 }}>
+      <div className={cn('flex items-center gap-x-2', narrow && 'flex-wrap', tight ? 'min-h-6' : 'min-h-8')} style={{ maxWidth: own * (view.cols + 0.95) + 40 }}>
         <ChevronRight className="-mr-1 size-4 shrink-0" strokeWidth={3} aria-hidden />
         <h3 className="min-w-12 font-semibold">
           {you === near ? 'You' : <SeatName name={view.names[near]} bot={view.bots[near]} live={live} oneLine />}

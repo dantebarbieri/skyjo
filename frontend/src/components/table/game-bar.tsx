@@ -22,9 +22,9 @@ export function GameBar({ title, status, scores, children }: {
   return (
     <div className="@container border-b bg-card pt-(--inset-top)">
       <div className="mx-auto flex min-h-11 max-w-[90rem] flex-wrap items-center gap-x-1 pr-[max(0.25rem,var(--inset-right))] pl-[max(0.75rem,var(--inset-left))]">
-        <h1 className="mr-auto text-[1.6rem]">{title}</h1>
+        <h1 className="mr-auto text-[1.6rem] @max-[11rem]:text-xl">{title}</h1>
         {status}
-        <Button variant="ghost" className="min-h-11 px-2" onClick={() => setSheet(true)}>
+        <Button variant="ghost" className="min-h-11 px-2 @max-[11rem]:px-1" onClick={() => setSheet(true)}>
           <ListOrdered className="size-5" aria-hidden /> <span className="@max-[17rem]:sr-only">Scores</span>
         </Button>
         <Dialog open={sheet} onOpenChange={setSheet}>
@@ -37,7 +37,7 @@ export function GameBar({ title, status, scores, children }: {
         </Dialog>
         <Sheet open={menu} onOpenChange={setMenu}>
           <SheetTrigger asChild>
-            <Button variant="ghost" className="min-h-11 px-2">
+            <Button variant="ghost" className="min-h-11 px-2 @max-[11rem]:px-1">
               <Menu className="size-5" aria-hidden /> <span className="@max-[17rem]:sr-only">Menu</span>
             </Button>
           </SheetTrigger>

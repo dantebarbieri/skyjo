@@ -63,7 +63,7 @@ export function Results({ state, view, you, live, history, ready, children }: {
         {!over && <p className="text-muted-foreground">{list.format(ahead)} {ahead.length > 1 || ahead[0] === 'you' ? 'are' : 'is'} ahead. The game ends when someone has 100 points or more.</p>}
       </div>
 
-      <table className="w-full rounded-lg bg-card wrap-anywhere tabular-nums">
+      <table className="w-full rounded-lg bg-card tabular-nums">
         <caption className="sr-only">{over ? 'Final scores' : `Scores after round ${view.round}`}</caption>
         <thead>
           <tr className="border-b text-sm">
@@ -78,7 +78,7 @@ export function Results({ state, view, you, live, history, ready, children }: {
             <tr key={player} className={cn('border-b last:border-0', winners.includes(player) && 'bg-win-soft')}>
               {over && <td className="p-2">{place(player)}</td>}
               <td className="p-2 any-pointer-coarse:py-3">
-                <span className="font-semibold"><SeatName name={names[player]} bot={view.bots[player]} live={live} /></span>
+                <span className="font-semibold [&_span]:wrap-anywhere"><SeatName name={names[player]} bot={view.bots[player]} live={live} /></span>
                 {player === you && ' (you)'}
                 {winners.includes(player) && <Trophy className="ml-1 inline size-4" role="img" aria-label="Winner" />}
                 {ready?.[player] && <span className="ml-1.5 inline-flex items-center gap-0.5 text-sm text-good"><Check className="size-4" aria-hidden /> Ready</span>}
