@@ -62,6 +62,7 @@ describe('base path', () => {
       '/src/contexts/auth-context.tsx: /',
       // The rest go to the router.
       '/src/lib/paths.ts: /rooms/${roomCode}',
+      '/src/lib/paths.ts: /scorecard/shared',
       '/src/lib/paths.ts: /shared/',
       '/src/routes/genetic-manage.tsx: /rules/strategies/Genetic/manage',
       '/src/routes/login.tsx: /',

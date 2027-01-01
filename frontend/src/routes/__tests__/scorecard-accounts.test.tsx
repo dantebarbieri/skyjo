@@ -27,6 +27,9 @@ vi.mock('@danteb/accounts-client/replay-share', () => ({
   hasShareSheet: () => false,
 }));
 
+const { openScorecardShareDialog } = vi.hoisted(() => ({ openScorecardShareDialog: vi.fn(() => Promise.resolve()) }));
+vi.mock('@danteb/accounts-client/scorecard-share', () => ({ openScorecardShareDialog }));
+
 import ScorecardRoute from '@/routes/scorecard';
 import { SAVE_RETRY_DELAYS_MS } from '@/components/scorecard-account';
 import { createGame, loadGames, saveGame, setScore, STORAGE_KEY, type ManualGame } from '@/lib/manual-scorecard';
@@ -152,6 +155,15 @@ describe('ScorecardRoute with accounts', () => {
     await waitFor(() => expect(screen.queryByLabelText('Link for Dante')).toBeNull());
     expect(client.revokeClaimLinks).toHaveBeenCalledWith(g.id, ['s2']);
     expect(JSON.stringify(localStorage.getItem(STORAGE_KEY))).not.toContain('claim#');
+  });
+
+  it('opens the sharing dialog for a saved sheet', async () => {
+    const g = { ...finished(), account: { historyId: 'h1', recorderSeat: 's1', dirty: false, savedAt: 'x' } };
+    saveGame(g);
+    client.getManualGame.mockResolvedValue(remoteGame(g));
+    renderAt(`/scorecard?id=${g.id}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await waitFor(() => expect(openScorecardShareDialog).toHaveBeenCalledWith(expect.objectContaining({ historyId: 'h1' })));
   });
 
   it('asks guests to save their account first and signed-out visitors to sign in', () => {

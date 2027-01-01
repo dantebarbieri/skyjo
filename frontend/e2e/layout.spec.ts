@@ -45,6 +45,16 @@ const manual = (link: RegExp) => async ({ page }: Scene) => {
   await expect(button(page, 'All games')).toBeVisible();
 };
 
+/** A hand-scored game as Accounts keeps it: eight people, as wide as a sheet usually gets. */
+const SHEET = {
+  players: people(8).player_names.map((name, i) => ({ seatId: `s${i + 1}`, name })),
+  rounds: [[12, 30], [-3, 75]].map(([low, high], round) => ({
+    scores: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i + 1}`, i === round ? high * 2 : low + i])),
+    raw: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i + 1}`, i === round ? high : low + i])),
+    wentOut: `s${round + 1}`,
+  })),
+};
+
 const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
   home: open('.', heading('Trade high cards for low ones')),
   'home-saved-game': async ({ page }) => {
@@ -179,6 +189,27 @@ const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
   },
   'scorecard-unfinished': manual(/Sample Cleo/),
   'scorecard-finished': manual(/Won by/),
+  'saved-scorecard': async ({ page, host }) => {
+    host.signIn(randomUUID(), 'Ann');
+    await page.route('**/accounts/v1/me/history/h1', (route) => route.fulfill({ json: { id: 'h1', manual: SHEET, ended_at: '2026-12-31T22:00:00Z', recorded_by: { id: 'b', name: 'Bartholomew' } } }));
+    await page.goto('scorecard/history/h1');
+    await expect(page.getByRole('row', { name: /^Total/ })).toBeVisible();
+    await expect(button(page, 'Share')).toBeVisible();
+  },
+  'shared-scorecard': async ({ page, host }) => {
+    await page.route('**/accounts/v1/manual-shares/open', (route) => route.fulfill({ json: {
+      game: 'skyjo', game_name: 'Skyjo', ended_at: '2026-12-31T22:00:00Z', score_order: 'asc', shared_by: { name: 'Ann', seat_id: 's1' },
+      manual: { ...SHEET, players: SHEET.players.map((player, i) => (i ? { ...player, name: `Player ${i + 1}` } : player)) },
+    } }));
+    await page.goto('scorecard/shared#secret');
+    await expect(page.getByRole('heading', { name: 'A game shared by Ann' })).toBeVisible();
+    expect((host.requests as string[]).filter((path) => path.startsWith('/accounts/'))).toEqual([]);
+  },
+  'scorecard-not-shared': async ({ page }) => {
+    await page.route('**/accounts/v1/manual-shares/open', (route) => route.fulfill({ status: 404, json: { error: 'share_link_invalid' } }));
+    await page.goto('scorecard/shared#old');
+    await expect(page.getByRole('heading', { name: /does not work/ })).toBeVisible();
+  },
   simulator: open('simulator', heading('Bots against bots')),
   'simulator-results': async ({ page }) => {
     await page.goto('simulator');

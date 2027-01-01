@@ -29,7 +29,7 @@ export function RoundScorecard({
   return (
     <div className="min-w-0">
         <div className="overflow-hidden rounded-lg border">
-          <Table>
+          <Table scrollLabel="Scores of every round">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-14 sm:w-20 text-center">Round</TableHead>
