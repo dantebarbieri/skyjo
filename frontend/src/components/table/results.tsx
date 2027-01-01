@@ -93,8 +93,8 @@ export function Results({ state, view, you, live, history, ready, children }: {
         </tbody>
       </table>
 
-      <section aria-labelledby="everyones-cards">
-        <h3 id="everyones-cards" className="mb-2 font-semibold">Everyone's cards</h3>
+      <section aria-label="Everyone's cards">
+        <h3 className="mb-2 font-semibold">Everyone's cards</h3>
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
           {view.boards.map((board, player) => (
             <li key={player} className="grid justify-items-center gap-1 rounded-lg bg-card p-2">
@@ -106,8 +106,8 @@ export function Results({ state, view, you, live, history, ready, children }: {
         </ul>
       </section>
       {history.length > 1 && (
-        <section aria-labelledby="all-rounds">
-          <h3 id="all-rounds" className="mb-2 font-semibold">All rounds</h3>
+        <section aria-label="All rounds">
+          <h3 className="mb-2 font-semibold">All rounds</h3>
           <RoundScorecard roundHistory={history} playerNames={names} seatBots={view.bots} live={live} currentCumulativeScores={totals} />
         </section>
       )}

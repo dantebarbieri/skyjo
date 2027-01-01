@@ -117,11 +117,11 @@ async function checkSite(browser, host, accounts) {
   check(await playTheComputer(ann), 'local game: the computer answers a move');
   await ann.reload();
   await button(ann, 'Resume Saved Game').click();
-  await ann.getByRole('button', { name: /^(Draw from the deck|Deck), / }).waitFor();
+  await ann.getByRole('heading', { name: /turn$/ }).waitFor();
   check(true, 'local game: resumed after a refresh');
   await ann.goto(site);
   await ann.getByRole('link', { name: /^Continue your game/ }).click();
-  await ann.getByRole('button', { name: /^(Draw from the deck|Deck), / }).waitFor();
+  await ann.getByRole('heading', { name: /turn$/ }).waitFor();
   check(true, 'home: goes on with the saved game');
 
   await ann.goto(site);
