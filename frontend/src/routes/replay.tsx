@@ -73,7 +73,8 @@ export default function ReplayRoute() {
     case 'ok':
       return (
         <>
-          <div className="mx-auto flex max-w-5xl justify-end sm:px-4">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 sm:px-4">
+            <h1 className="text-4xl">Replay</h1>
             <ShareReplay localRef={id} />
           </div>
           <ReplayViewer bundle={state.bundle} />
@@ -107,7 +108,7 @@ export function ReplayViewer({ bundle, first }: { bundle: ReplayBundle; first?: 
     const seat = bundle.header.seats.find((s) => s.seat === p);
     return seat?.bot_strategy ? { strategy: seat.bot_strategy, standIn: seat.stand_in } : null;
   };
-  const control = 'h-11 grow px-2 sm:grow-0 sm:px-4';
+  const control = 'grow px-2 sm:grow-0 sm:px-4';
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 py-4 sm:px-4">
@@ -145,11 +146,11 @@ export function ReplayViewer({ bundle, first }: { bundle: ReplayBundle; first?: 
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {view.boards.map((_, p) => (
-          <div key={p} className="rounded-lg border p-3">
+          <div key={p} className="rounded-lg border bg-card p-3">
             <div className="mb-2 flex justify-between gap-2 text-sm font-medium">
               <span>
                 <SeatName name={view.player_names[p]} bot={botAt(p)} />
-                {outcome && index === last && outcome.winners.includes(p) ? ' 👑' : ''}
+                {outcome && index === last && outcome.winners.includes(p) ? ' (Winner)' : ''}
               </span>
               <span>Total {view.cumulative_scores[p]}</span>
             </div>

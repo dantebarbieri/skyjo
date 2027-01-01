@@ -60,9 +60,9 @@ export default function SharedReplayRoute() {
       );
     case 'ok':
       return (
-        <main className="mx-auto max-w-5xl space-y-2">
+        <div className="mx-auto max-w-5xl space-y-2">
           <div className="space-y-2 sm:px-4">
-            <h1 className="text-2xl font-bold wrap-anywhere">
+            <h1 className="text-4xl wrap-anywhere">
               A game shared by {state.bundle.header.seats[state.bundle.shared_by]?.display_name}
             </h1>
             <p className="max-w-prose text-muted-foreground">
@@ -71,7 +71,7 @@ export default function SharedReplayRoute() {
           </div>
           <ReplayViewer key={token} bundle={state.bundle} first={0} />
           <p className="text-sm text-muted-foreground sm:px-4">For programs: {data}.</p>
-        </main>
+        </div>
       );
   }
 }
@@ -84,17 +84,17 @@ function Message({ title, done, retry, children }: {
   children: ReactNode;
 }) {
   return (
-    <main className="mx-auto max-w-lg space-y-4">
-      <h1 className="text-2xl font-bold">{title}</h1>
+    <div className="mx-auto max-w-lg space-y-4">
+      <h1 className="text-4xl">{title}</h1>
       {children}
       {done && (
         <div className="flex flex-wrap gap-2">
-          {retry && <Button className="h-11" onClick={retry}>Try again</Button>}
-          <Button className="h-11" variant="outline" asChild>
+          {retry && <Button onClick={retry}>Try again</Button>}
+          <Button variant="outline" asChild>
             <Link to="/">See the game</Link>
           </Button>
         </div>
       )}
-    </main>
+    </div>
   );
 }

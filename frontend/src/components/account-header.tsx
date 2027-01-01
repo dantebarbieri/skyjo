@@ -26,8 +26,8 @@ export default function AccountHeader() {
 
   if (!accountsClient) return null;
   return (
-    <div className="border-b">
-      <div ref={host} className="mx-auto max-w-7xl min-w-0 px-3 py-2 sm:px-4" data-testid="account-header" />
+    <div className="border-t bg-card">
+      <div ref={host} className="mx-auto gutter max-w-7xl min-w-0" data-testid="account-header" />
     </div>
   );
 }

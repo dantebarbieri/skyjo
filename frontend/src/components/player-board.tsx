@@ -35,7 +35,7 @@ export default function PlayerBoard({
 
   let borderClass = 'border-border';
   if (isActive) {
-    borderClass = 'border-blue-500 border-2';
+    borderClass = 'border-turn border-2';
   } else if (isGoingOut && state.roundScores) {
     const roundScore = state.roundScores[p];
     const isSoloLowest =
@@ -44,11 +44,11 @@ export default function PlayerBoard({
     const wouldBePenalized = roundScore > 0 && !isSoloLowest;
 
     if (isSoloLowest) {
-      borderClass = 'border-green-500 border-2 bg-green-50 dark:bg-green-950/20';
+      borderClass = 'border-good border-2 bg-good-soft';
     } else if (wouldBePenalized) {
-      borderClass = 'border-red-500 border-2 bg-red-50 dark:bg-red-950/20';
+      borderClass = 'border-destructive border-2 bg-destructive/10';
     } else {
-      borderClass = 'border-blue-400 border-2 bg-blue-50 dark:bg-blue-950/20';
+      borderClass = 'border-good border-2';
     }
   }
 
@@ -68,7 +68,7 @@ export default function PlayerBoard({
   const isLowestScore = isRoundEnd && state.roundScores && state.roundScores[p] === lowestRoundScore;
 
   return (
-    <div className={cn('rounded-lg border p-3 transition-colors', borderClass)}>
+    <div className={cn('rounded-lg border bg-card p-3 transition-colors', borderClass)}>
       <h4 className="text-sm font-medium mb-2">
         {seat ? (
           <SeatName name={seat.name} bot={seat.bot} />

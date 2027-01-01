@@ -636,11 +636,11 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
               <>
                 <div className="flex items-center justify-between text-sm">
                   {wasCanceled ? (
-                    <span className="font-medium text-amber-600 dark:text-amber-400">
+                    <span className="font-medium text-last">
                       Training canceled — Gen {status.generation}
                     </span>
                   ) : (
-                    <span className="font-medium text-green-600 dark:text-green-400">
+                    <span className="font-medium text-good">
                       Training complete — Gen {status.generation}
                     </span>
                   )}
@@ -649,7 +649,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
                   </span>
                 </div>
                 <div className="h-2 bg-muted rounded-full overflow-hidden">
-                  <div className={`h-full rounded-full ${wasCanceled ? 'bg-amber-500' : 'bg-green-500'}`}
+                  <div className={`h-full rounded-full ${wasCanceled ? 'bg-amber-500' : 'bg-low'}`}
                     style={{ width: wasCanceled && completedStats
                       ? `${Math.min(100, completedStats.gensDone / Math.max(1, completedStats.targetGen - (status.generation - completedStats.gensDone)) * 100)}%`
                       : '100%' }}
@@ -696,7 +696,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
       {/* 4. NN Diagram */}
       <Card>
         <CardHeader className="pb-2 pt-3 px-4">
-          <CardTitle className="text-sm font-semibold">Network Architecture</CardTitle>
+          <CardTitle className="font-sans text-lg font-bold">Network Architecture</CardTitle>
         </CardHeader>
         <CardContent className="px-4 pb-4">
           <NetworkDiagram model={model} />
@@ -716,7 +716,7 @@ export function NeuralNetworkViz({ className }: NeuralNetworkVizProps) {
         <p><strong className="text-foreground">Bias</strong> — an offset added to a neuron's output before activation. Allows the network to shift its decision boundary independently of inputs.</p>
         <p><strong className="text-foreground">Mutation (μ / σ)</strong> — μ (mu) is the mutation rate — the probability a weight is changed each generation. σ (sigma) is the standard deviation of the Gaussian noise added to mutated weights. Both adapt conservatively (σ ≤ 0.5, μ ≤ 10%). On prolonged stagnation, 20% of the population is replaced with fresh random individuals.</p>
         <p><strong className="text-foreground">SBX (η)</strong> — Simulated Binary Crossover. Combines two parent genomes to produce offspring. η (eta) is the distribution index: higher values (η=20) keep offspring close to parents (exploitation), lower values allow more exploration. Unlike BLX-α, SBX preserves locality in high-dimensional weight spaces.</p>
-        <p><strong className="text-foreground">Edge colors</strong> — connections between layers show average weights. <span className="text-blue-500 font-semibold">Blue = positive</span> (amplifying), <span className="text-red-500 font-semibold">Red = negative</span> (suppressing). Thicker = stronger. Each edge averages all weights between its source group and destination layer.</p>
+        <p><strong className="text-foreground">Edge colors</strong> — connections between layers show average weights. <span className="text-blue-700 dark:text-blue-400 font-semibold">Blue = positive</span> (amplifying), <span className="text-destructive font-semibold">Red = negative</span> (suppressing). Thicker = stronger. Each edge averages all weights between its source group and destination layer.</p>
       </div>
 
       {/* Reset confirmation dialog */}
@@ -877,7 +877,7 @@ function NetworkDiagram({ model }: { model: GeneticModelData }) {
   }
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto" role="region" aria-label="Network diagram" tabIndex={0}>
       <svg
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         className="w-full max-w-[900px] min-w-[400px] sm:min-w-[600px] mx-auto"

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -27,6 +29,8 @@ import {
   partyForRoom,
   rememberPlayerName,
   responseError,
+  ROOM_CODE_LENGTH,
+  roomCodeIn,
   roomHeaders,
   setCurrentRoom,
   storeOnlineSession,
@@ -223,7 +227,7 @@ export default function PlayOnlineRoute() {
   if (game.kicked) {
     return (
       <div className="max-w-md mx-auto space-y-4 text-center">
-        <h1 className="text-2xl font-bold">Kicked from Room</h1>
+        <h1 className="text-4xl">Kicked from Room</h1>
         <p className="text-muted-foreground">{game.lastError || 'You were removed from the room by the host.'}</p>
         <Button onClick={handleLeave}>Back to Online Play</Button>
       </div>
@@ -233,7 +237,7 @@ export default function PlayOnlineRoute() {
   if (game.signInNeeded) {
     return (
       <div className="max-w-md mx-auto space-y-4 text-center">
-        <h1 className="text-2xl font-bold">Sign In to Continue</h1>
+        <h1 className="text-4xl">Sign In to Continue</h1>
         <p className="text-muted-foreground">
           Your seat in room {roomCode} belongs to an account. Sign in to go back to it.
         </p>
@@ -259,7 +263,7 @@ export default function PlayOnlineRoute() {
   if (game.sessionExpired) {
     return (
       <div className="max-w-md mx-auto space-y-4 text-center">
-        <h1 className="text-2xl font-bold">Session Expired</h1>
+        <h1 className="text-4xl">Session Expired</h1>
         <p className="text-muted-foreground">
           Your session is no longer valid. This can happen after a server restart.
         </p>
@@ -273,7 +277,7 @@ export default function PlayOnlineRoute() {
   if (!backendAvailable) {
     return (
       <div className="max-w-md mx-auto space-y-6">
-        <h1 className="text-2xl font-bold text-center">Online Play</h1>
+        <h1 className="text-4xl text-center">Online Play</h1>
         <div className="text-center py-8 text-muted-foreground">
           <p className="text-lg font-medium mb-2">Server unavailable</p>
           <p>Online play requires a connection to the game server.</p>
@@ -300,8 +304,10 @@ export default function PlayOnlineRoute() {
     );
   }
 
+  const inLobby = game.roomState && !game.gameState;
   return (
     <div className="space-y-4">
+      {!inLobby && <h1 className="sr-only">Online game</h1>}
       <ConnectionIndicator
         status={game.connectionStatus}
         roomCode={roomCode}
@@ -312,15 +318,11 @@ export default function PlayOnlineRoute() {
       />
 
       {game.updating && (
-        <div className="bg-muted text-muted-foreground px-4 py-2 rounded-md text-sm" role="status">
-          Updating… your move will go through in a moment.
-        </div>
+        <Notice>Updating… your move will go through in a moment.</Notice>
       )}
 
       {game.lastError && (
-        <div className="bg-destructive/15 text-destructive px-4 py-2 rounded-md text-sm">
-          {game.lastError}
-        </div>
+        <Notice kind="problem">{game.lastError}</Notice>
       )}
 
       {game.roomState && !game.gameState && (
@@ -395,12 +397,10 @@ function JoinOrCreate({
 
   return (
     <div className="max-w-md mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-center">Online Play</h1>
+      <h1 className="text-4xl text-center">Online Play</h1>
 
       {error && (
-        <div className="bg-destructive/15 text-destructive px-4 py-3 rounded-md text-sm text-center">
-          {error}
-        </div>
+        <Notice kind="problem">{error}</Notice>
       )}
 
       {shared.enabled && (
@@ -437,43 +437,35 @@ function JoinOrCreate({
 
       {mode === 'create' && (
         <Card>
-          <CardContent className="pt-6 space-y-4">
-            <h2 className="text-lg font-semibold">Create Room</h2>
-            <div>
-              <label className="text-sm font-medium">Your Display Name</label>
+          <CardContent className="space-y-4">
+            <h2 className="text-3xl">Create Room</h2>
+            <Field label="Your Display Name" hint="This is your player name, visible to everyone in the room.">{control => (
               <Input
+                {...control}
                 value={name}
                 onChange={e => setName(e.target.value)}
                 placeholder={isAuthenticated && user ? user.display_name : 'Your Name'}
                 maxLength={20}
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                This is your player name, visible to everyone in the room.
-              </p>
-            </div>
-            <div>
-              <label className="text-sm font-medium">Number of Players</label>
+            )}</Field>
+            <Field label="Number of Players" hint="You can change this in the lobby and fill empty slots with bots.">{control => (
               <Select value={numPlayers.toString()} onValueChange={v => setNumPlayers(parseInt(v))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full" {...control}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {[2, 3, 4, 5, 6, 7, 8].map(n => (
                     <SelectItem key={n} value={n.toString()}>{n} players</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground mt-1">
-                You can change this in the lobby and fill empty slots with bots.
-              </p>
-            </div>
-            <div>
-              <label className="text-sm font-medium">Rules</label>
+            )}</Field>
+            <Field label="Rules">{control => (
               <Select value={rules} onValueChange={setRules}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full" {...control}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Standard">Standard</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            )}</Field>
             <div className="flex gap-2">
               <Button onClick={() => setMode('choose')} variant="outline">Back</Button>
               <Button
@@ -490,27 +482,35 @@ function JoinOrCreate({
 
       {mode === 'join' && (
         <Card>
-          <CardContent className="pt-6 space-y-4">
-            <h2 className="text-lg font-semibold">Join Room</h2>
-            <div>
-              <label className="text-sm font-medium">Your Display Name</label>
+          <CardContent className="space-y-4">
+            <h2 className="text-3xl">Join Room</h2>
+            <Field label="Your Display Name">{control => (
               <Input
+                {...control}
                 value={name}
                 onChange={e => setName(e.target.value)}
                 placeholder={isAuthenticated && user ? user.display_name : 'Your Name'}
                 maxLength={20}
               />
-            </div>
-            <div>
-              <label className="text-sm font-medium">Room Code</label>
-              <RoomCodeInput value={joinCode} onChange={setJoinCode} />
-            </div>
+            )}</Field>
+            <Field label="Room Code" hint="6 letters and numbers. You can also paste the link.">{control => (
+              <Input
+                {...control}
+                className="h-13 font-mono text-2xl font-bold tracking-[0.2em] uppercase placeholder:font-normal"
+                value={joinCode}
+                onChange={e => setJoinCode(roomCodeIn(e.target.value))}
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            )}</Field>
             <div className="flex gap-2">
               <Button onClick={() => setMode('choose')} variant="outline">Back</Button>
               <Button
                 onClick={() => onJoin(joinCode, effectiveName)}
                 className="flex-1"
-                disabled={!canSubmit || joinCode.replace(/[^A-Z0-9]/gi, '').length < 6}
+                disabled={!canSubmit || joinCode.length < ROOM_CODE_LENGTH}
               >
                 Join
               </Button>
@@ -523,84 +523,6 @@ function JoinOrCreate({
         Online play requires an internet connection.{' '}
         <Link to="/play" className="underline">Play locally</Link> for offline mode.
       </p>
-    </div>
-  );
-}
-
-// --- OTP-style Room Code Input ---
-
-function RoomCodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const CODE_LENGTH = 6;
-  // Always produce exactly CODE_LENGTH entries — never shrink the array
-  const chars = Array.from({ length: CODE_LENGTH }, (_, i) => value[i] ?? '');
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  const buildValue = (arr: string[]) =>
-    arr.join('').replace(/\s/g, '');
-
-  const handleChange = (index: number, char: string) => {
-    const upper = char.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!upper) return;
-
-    const newChars = [...chars];
-    newChars[index] = upper[0];
-    onChange(buildValue(newChars));
-
-    if (index < CODE_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      e.preventDefault();
-      if (value.length > 0) {
-        // Remove the last character and focus the appropriate cell
-        const newValue = value.slice(0, -1);
-        onChange(newValue);
-        const focusIdx = Math.max(0, newValue.length - 1);
-        // Use setTimeout so the re-render completes before focusing
-        setTimeout(() => inputRefs.current[focusIdx]?.focus(), 0);
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < CODE_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
-    if (pasted) {
-      onChange(pasted);
-      const focusIdx = Math.min(pasted.length, CODE_LENGTH - 1);
-      inputRefs.current[focusIdx]?.focus();
-    }
-  };
-
-  return (
-    <div className="flex gap-1.5 justify-center">
-      {chars.map((char, i) => (
-        <input
-          key={i}
-          ref={el => { inputRefs.current[i] = el; }}
-          type="text"
-          inputMode="text"
-          autoComplete="one-time-code"
-          maxLength={1}
-          value={char}
-          onChange={e => handleChange(i, e.target.value)}
-          onKeyDown={e => handleKeyDown(i, e)}
-          onPaste={handlePaste}
-          onFocus={e => e.target.select()}
-          className={cn(
-            'w-9 h-11 sm:w-10 sm:h-12 text-center text-lg sm:text-xl font-mono font-bold rounded-md border border-input bg-background',
-            'focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent',
-            'uppercase transition-colors',
-          )}
-        />
-      ))}
     </div>
   );
 }
@@ -660,9 +582,9 @@ function ConnectionIndicator({
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <div className={cn(
           'w-2 h-2 rounded-full',
-          status === 'connected' && 'bg-green-500',
-          status === 'connecting' && 'bg-yellow-500 animate-pulse',
-          status === 'disconnected' && 'bg-red-500',
+          status === 'connected' && 'bg-low',
+          status === 'connecting' && 'bg-mid animate-pulse',
+          status === 'disconnected' && 'bg-high',
         )} />
         <span className="text-muted-foreground">
           {status === 'connected' && 'Connected'}
@@ -692,11 +614,11 @@ function ConnectionIndicator({
       {(isReconnecting || failedAllRetries) && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground pl-4">
           {failedAllRetries && (
-            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={retryConnect}>
+            <Button variant="outline" size="sm" className="text-sm" onClick={retryConnect}>
               Retry
             </Button>
           )}
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onLeave}>
+          <Button variant="ghost" size="sm" className="text-sm" onClick={onLeave}>
             Leave Game
           </Button>
         </div>
@@ -755,9 +677,9 @@ function Lobby({
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-4">
+      <CardContent className="space-y-4">
         <div className="text-center">
-          <h2 className="text-xl font-bold">Room {state.room_code}</h2>
+          <h1 className="text-3xl">Room {state.room_code}</h1>
           <p className="text-sm text-muted-foreground">
             {state.rules} rules
           </p>
@@ -777,13 +699,13 @@ function Lobby({
         {/* Room config (creator only) */}
         {isCreator && (
           <div className="flex items-center gap-4 justify-center flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
               <label className="text-sm font-medium">Players:</label>
               <Select
                 value={state.num_players.toString()}
                 onValueChange={v => onSetNumPlayers(parseInt(v))}
               >
-                <SelectTrigger className="w-20 h-8 text-sm">
+                <SelectTrigger className="w-20" aria-label="Number of players">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -793,13 +715,13 @@ function Lobby({
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
               <label className="text-sm font-medium">Rules:</label>
               <Select
                 value={state.rules}
                 onValueChange={onSetRules}
               >
-                <SelectTrigger className="w-28 h-8 text-sm">
+                <SelectTrigger className="w-32" aria-label="Rules">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -809,13 +731,13 @@ function Lobby({
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
               <label className="text-sm font-medium">Turn Timer:</label>
               <Select
                 value={state.turn_timer_secs?.toString() ?? 'unlimited'}
                 onValueChange={v => onSetTurnTimer(v === 'unlimited' ? null : parseInt(v))}
               >
-                <SelectTrigger className="w-28 h-8 text-sm">
+                <SelectTrigger className="w-32" aria-label="Turn timer">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -836,21 +758,21 @@ function Lobby({
         )}
 
         <div className="space-y-2">
-          <h3 className="font-medium text-sm">Players</h3>
+          <h2 className="font-sans font-semibold">Players</h2>
           {state.players.map((player, i) => (
             <div
               key={i}
               className={cn(
-                'flex items-center gap-2 px-3 py-2 rounded-md border',
+                'flex flex-wrap items-center gap-2 rounded-md border px-3 py-2',
                 i === playerIndex && 'border-primary bg-primary/5',
               )}
             >
               <div className={cn(
                 'w-2 h-2 rounded-full shrink-0',
-                player.player_type.kind === 'Bot' ? 'bg-blue-500' :
-                player.player_type.kind === 'Empty' ? 'bg-gray-300' :
-                !player.connected ? 'bg-red-500' :
-                player.ready ? 'bg-green-500' : 'bg-purple-500',
+                player.player_type.kind === 'Bot' ? 'bg-zero' :
+                player.player_type.kind === 'Empty' ? 'bg-input' :
+                !player.connected ? 'bg-high' :
+                player.ready ? 'bg-low' : 'bg-negative',
               )} title={
                 player.player_type.kind === 'Bot' ? 'Bot' :
                 player.player_type.kind === 'Empty' ? 'Empty slot' :
@@ -858,13 +780,13 @@ function Lobby({
                 player.ready ? 'Ready' : 'Not ready'
               } />
 
-              <span className="flex-1 text-sm min-w-0 flex items-center gap-1 flex-wrap">
+              <span className="flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-1">
                 {player.player_type.kind === 'Empty' ? (
                   <span className="text-muted-foreground italic">Waiting for player...</span>
                 ) : (
                   <>
                     {state.last_winners.includes(i) && (
-                      <span className="text-yellow-500" title="Winner of last game">👑</span>
+                      <span className="text-foreground" title="Winner of last game">👑</span>
                     )}
                     {player.player_type.kind === 'Bot' ? (
                       <SeatName
@@ -874,18 +796,20 @@ function Lobby({
                         generation={state.genetic_generation}
                       />
                     ) : (
-                      <span className="truncate">{player.name}</span>
+                      <span>{player.name}</span>
                     )}
                     {!matchmade && i === state.creator && (
-                      <Badge className="bg-amber-500 text-white text-[10px] py-0 px-1">host</Badge>
+                      <Badge className="bg-mid text-on-mid text-xs py-0 px-1">host</Badge>
                     )}
                     {i === playerIndex && (
-                      <Badge variant="outline" className="text-[10px] py-0 px-1">you</Badge>
+                      <Badge variant="outline" className="text-xs py-0 px-1">you</Badge>
                     )}
-                    {player.disconnect_secs != null && (
-                      <span className="text-xs text-destructive">
-                        (dc {Math.max(0, 60 - player.disconnect_secs)}s)
+                    {player.disconnect_secs != null ? (
+                      <span className="text-sm text-destructive">
+                        offline, {Math.max(0, 60 - player.disconnect_secs)}s left
                       </span>
+                    ) : !matchmade && player.player_type.kind === 'Human' && i !== state.creator && (
+                      <span className="text-sm text-muted-foreground">{player.ready ? 'ready' : 'not ready'}</span>
                     )}
                   </>
                 )}
@@ -901,7 +825,7 @@ function Lobby({
                   }
                   onValueChange={v => onConfigureSlot(i, v)}
                 >
-                  <SelectTrigger className="w-36 h-8 text-xs shrink-0" aria-label={`Player type for ${player.name || `seat ${i + 1}`}`}>
+                  <SelectTrigger className="w-36 shrink-0" aria-label={`Player type for ${player.name || `seat ${i + 1}`}`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -917,11 +841,11 @@ function Lobby({
 
               {/* Host actions for other humans */}
               {isCreator && i !== playerIndex && player.player_type.kind === 'Human' && (
-                <div className="flex gap-1 shrink-0">
+                <div className="flex flex-wrap gap-1">
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 text-xs"
+                    className="px-2 text-sm"
                     onClick={() => onPromoteHost(i)}
                     title="Make this player the host"
                   >
@@ -930,7 +854,7 @@ function Lobby({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                    className="px-2 text-sm text-destructive hover:text-destructive"
                     onClick={() => onKickPlayer(i)}
                   >
                     Kick
@@ -938,7 +862,7 @@ function Lobby({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                    className="px-2 text-sm text-destructive hover:text-destructive"
                     onClick={() => setBanConfirmSlot(i)}
                   >
                     Ban
@@ -956,7 +880,7 @@ function Lobby({
               variant={state.players[playerIndex].ready ? 'default' : 'outline'}
               className={cn(
                 'w-full',
-                state.players[playerIndex].ready && 'bg-green-600 hover:bg-green-700',
+                state.players[playerIndex].ready && 'bg-low text-on-low hover:bg-low',
               )}
               onClick={() => onSetReady(!state.players[playerIndex].ready)}
             >
@@ -1014,11 +938,11 @@ function Lobby({
                   </DialogDescription>
                 </DialogHeader>
                 {sharesIp ? (
-                  <div className="bg-destructive/15 text-destructive px-4 py-3 rounded-md text-sm">
+                  <Notice kind="problem">
                     This player is on the same network as you. Banning them would also ban you from your own room.
-                  </div>
+                  </Notice>
                 ) : (
-                  <p className="text-sm text-amber-600 dark:text-amber-400">
+                  <p className="text-sm text-last">
                     IP bans affect all users sharing the same network (e.g., same household or office Wi-Fi). Use this only for genuinely disruptive players.
                   </p>
                 )}
@@ -1066,8 +990,8 @@ function TurnTimer({ deadlineSecs }: { deadlineSecs: number }) {
     <span className={cn(
       'text-sm font-mono font-bold',
       secs > 15 ? 'text-muted-foreground' :
-      secs > 5 ? 'text-yellow-600 dark:text-yellow-400' :
-      'text-red-600 dark:text-red-400 animate-pulse',
+      secs > 5 ? 'text-last' :
+      'text-destructive animate-pulse',
     )}>
       {secs}s
     </span>
@@ -1135,7 +1059,7 @@ function OnlinePlayBoard({
   // Auto-scroll to active player's board on mobile
   useEffect(() => {
     if (window.innerWidth < 640 && activeBoardRef.current) {
-      activeBoardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      activeBoardRef.current.scrollIntoView({ block: 'nearest' });
     }
   }, [activePlayer]);
 
@@ -1259,22 +1183,22 @@ function OnlinePlayBoard({
   const hasGoneOut = state.going_out_player !== null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 rounded-lg border bg-table px-2 py-3 sm:p-5">
       {/* Info / going-out banner */}
       <div
         className={cn(
           'rounded-lg border p-3 text-center transition-all duration-300',
           hasGoneOut
-            ? 'border-orange-400 border-2 bg-orange-50 dark:bg-orange-950/30'
-            : 'border-border bg-muted/30'
+            ? 'border-last border-2 bg-last-soft'
+            : 'border-border bg-card'
         )}
       >
         {hasGoneOut ? (
           <>
-            <p className="text-sm font-bold text-orange-600 dark:text-orange-400">
+            <p className="text-sm font-bold text-last">
               {getPlayerName(state, state.going_out_player!)} has gone out!
             </p>
-            <p className="text-xs text-orange-500 dark:text-orange-400/80 mt-0.5">
+            <p className="text-xs text-last mt-0.5">
               Each remaining player gets one final turn.
             </p>
           </>
@@ -1283,7 +1207,7 @@ function OnlinePlayBoard({
             <p className="text-sm font-medium text-muted-foreground">
               Online Game · {state.num_players} players
             </p>
-            <p className="text-xs text-muted-foreground/70 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               Round {state.round_number + 1} · {state.deck_remaining} cards in deck
             </p>
           </>
@@ -1292,16 +1216,16 @@ function OnlinePlayBoard({
 
       {/* Timeout flash */}
       {wasTimeout && (
-        <div className="text-center text-sm font-medium text-red-600 dark:text-red-400 animate-pulse">
+        <div className="text-center text-sm font-medium text-destructive animate-pulse">
           Time ran out! A random move was played.
         </div>
       )}
 
       {/* Status bar */}
       <div className="text-center space-y-1">
-        <h3 className={cn(
+        <h2 className={cn(
           'text-lg font-semibold flex items-center justify-center gap-2',
-          state.is_final_turn && 'text-orange-600 dark:text-orange-400'
+          state.is_final_turn && 'text-last'
         )}>
           <span>
             {getPlayerName(state, activePlayer)}'s{' '}
@@ -1310,7 +1234,7 @@ function OnlinePlayBoard({
           {turnDeadlineSecs != null && turnDeadlineSecs > 0 && (
             <TurnTimer key={deadlineKey} deadlineSecs={turnDeadlineSecs} />
           )}
-        </h3>
+        </h2>
         <p className="text-sm text-muted-foreground">
           Round {state.round_number + 1}
         </p>
@@ -1337,7 +1261,7 @@ function OnlinePlayBoard({
               <div
                 className={cn(
                   'rounded-lg',
-                  isMyTurn && isChooseDraw && 'ring-2 ring-blue-400'
+                  isMyTurn && isChooseDraw && 'ring-3 ring-turn'
                 )}
               >
                 <SkyjoCard slot={{ Hidden: 0 }} size={cardSizes.draw} />
@@ -1374,7 +1298,7 @@ function OnlinePlayBoard({
                       isChooseDraw &&
                       top !== null &&
                       action_needed.drawable_piles?.includes(pileIdx) &&
-                      'ring-2 ring-blue-400'
+                      'ring-3 ring-turn'
                   )}
                 >
                   {top !== null ? (
@@ -1393,7 +1317,7 @@ function OnlinePlayBoard({
             <div className="flex flex-col items-center gap-1">
               <span className="text-xs text-muted-foreground">Drawn</span>
               {hasDrawnCard ? (
-                <div className="ring-2 ring-green-400 rounded-lg">
+                <div className="ring-3 ring-good rounded-lg">
                   <SkyjoCard
                     slot={{ Revealed: action_needed.drawn_card! }}
                     size={cardSizes.draw}
@@ -1418,7 +1342,7 @@ function OnlinePlayBoard({
 
       {/* Column clear notification */}
       {state.last_column_clears.length > 0 && (
-        <div className="text-center text-sm font-medium text-green-600">
+        <div className="text-center text-sm font-medium text-good">
           Column cleared! ({state.last_column_clears.map(c => {
             const displaced = c.displaced_card !== null ? `, discarded ${c.displaced_card}` : '';
             return `column ${c.column + 1}${displaced}`;
@@ -1437,23 +1361,22 @@ function OnlinePlayBoard({
               key={boardPlayerIdx}
               ref={isActive ? activeBoardRef : undefined}
               className={cn(
-                'rounded-lg border p-3 transition-colors',
-                isActive && !state.is_final_turn && 'border-blue-500 border-2',
-                isActive && state.is_final_turn && 'border-orange-500 border-2 bg-orange-50/50 dark:bg-orange-950/20',
-                !isActive && boardPlayerIdx === state.going_out_player && 'border-orange-300 border-2 opacity-75',
+                'rounded-lg border bg-card p-3 transition-colors',
+                isActive && !state.is_final_turn && 'border-turn border-2',
+                isActive && state.is_final_turn && 'border-last border-2 bg-last-soft',
+                !isActive && boardPlayerIdx === state.going_out_player && 'border-last border-2',
                 !isActive && boardPlayerIdx !== state.going_out_player && 'border-border',
-                boardPlayerIdx === playerIndex && 'bg-primary/5',
               )}
             >
-              <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
+              <h3 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
                 <SeatName name={getPlayerName(state, boardPlayerIdx)} bot={seatBots[boardPlayerIdx]} live />
                 {boardPlayerIdx === playerIndex && (
-                  <Badge variant="outline" className="text-[10px] py-0">you</Badge>
+                  <Badge variant="outline" className="text-xs py-0">you</Badge>
                 )}
                 {boardPlayerIdx === state.going_out_player && (
-                  <span className="text-xs font-semibold text-orange-500 ml-1">went out</span>
+                  <span className="text-xs font-semibold text-last ml-1">went out</span>
                 )}
-              </h4>
+              </h3>
               <div className="flex gap-0.5 sm:gap-1">
                 {Array.from({ length: num_cols }, (_, c) => {
                   const clearInfo = pendingClearColumns?.find(
@@ -1560,13 +1483,13 @@ function OnlineRoundSummary({
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-4">
-        <h2 className="text-xl font-bold text-center">
+      <CardContent className="space-y-4">
+        <h2 className="text-3xl text-center">
           Round {actionNeeded.round_number + 1} Complete
         </h2>
 
         {end_of_round_clears.length > 0 && (
-          <div className="text-center text-sm text-green-600">
+          <div className="text-center text-sm text-good">
             End-of-round column clears:{' '}
             {end_of_round_clears.map(
               (c) => `${getPlayerName(state, c.player_index)} col ${c.column + 1}`
@@ -1580,23 +1503,23 @@ function OnlineRoundSummary({
               key={playerIdx}
               className={cn(
                 'rounded-lg border p-3',
-                playerIdx === going_out_player && 'border-orange-400 border-2'
+                playerIdx === going_out_player && 'border-last border-2'
               )}
             >
-              <h4 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
+              <h3 className="text-sm font-medium mb-2 flex flex-wrap items-center gap-1">
                 <SeatName name={getPlayerName(state, playerIdx)} bot={seatBots[playerIdx]} live />
                 {playerIdx === going_out_player && (
-                  <span className="text-xs text-orange-500">(went out)</span>
+                  <span className="text-xs text-last">(went out)</span>
                 )}
                 {roundReady && (
                   <span className={cn(
                     'ml-auto text-xs',
-                    roundReady[playerIdx] ? 'text-green-600' : 'text-muted-foreground',
+                    roundReady[playerIdx] ? 'text-good' : 'text-muted-foreground',
                   )}>
                     {roundReady[playerIdx] ? '✓' : '…'}
                   </span>
                 )}
-              </h4>
+              </h3>
               <div
                 className="grid gap-0.5 sm:gap-1"
                 style={{ gridTemplateColumns: `repeat(${state.num_cols}, 1fr)` }}
@@ -1614,7 +1537,7 @@ function OnlineRoundSummary({
           ))}
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">
@@ -1654,7 +1577,7 @@ function OnlineRoundSummary({
 
         <Button
           onClick={onContinue}
-          className={cn('w-full', isPlayerReady && 'bg-green-600 hover:bg-green-700')}
+          className={cn('w-full', isPlayerReady && 'bg-low text-on-low hover:bg-low')}
           disabled={isPlayerReady}
         >
           {isPlayerReady ? '✓ Waiting for others...' : 'Ready for Next Round'}
@@ -1691,8 +1614,8 @@ function OnlineGameOver({
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-4">
-        <h2 className="text-xl font-bold text-center">Game Over</h2>
+      <CardContent className="space-y-4">
+        <h2 className="text-3xl text-center">Game Over</h2>
 
         <div className="space-y-2">
           {sorted.map((p, i) => (
@@ -1700,7 +1623,7 @@ function OnlineGameOver({
               key={i}
               className={cn(
                 'flex items-center justify-between px-3 py-2 rounded-md',
-                p.isWinner ? 'bg-yellow-100 dark:bg-yellow-900/30 border border-yellow-400' : 'border'
+                p.isWinner ? 'bg-win-soft border border-mid' : 'border'
               )}
             >
               <span className="font-medium">
@@ -1714,8 +1637,8 @@ function OnlineGameOver({
 
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={onLeave}>Leave</Button>
-          <Button variant="secondary" className="flex-1" onClick={onReturnToLobby}>Return to Lobby</Button>
-          <Button className="flex-1" onClick={onPlayAgain}>Play Again</Button>
+          <Button variant="secondary" className="grow" onClick={onReturnToLobby}>Return to Lobby</Button>
+          <Button className="flex-1 basis-32" onClick={onPlayAgain}>Play Again</Button>
         </div>
         {replayRef && <ShareReplay localRef={replayRef} className="w-full" />}
       </CardContent>

@@ -147,12 +147,12 @@ export default function AdminRoute() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Admin Panel</h1>
+      <h1 className="text-4xl">Admin Panel</h1>
 
       {/* Settings */}
       <Card>
-        <CardContent className="pt-6">
-          <h2 className="text-lg font-semibold mb-3">Settings</h2>
+        <CardContent>
+          <h2 className="text-3xl mb-3">Settings</h2>
           {settings && (
             <div className="flex items-center gap-3">
               <span className="text-sm">Public account registration:</span>
@@ -170,8 +170,8 @@ export default function AdminRoute() {
 
       {/* Create User */}
       <Card>
-        <CardContent className="pt-6">
-          <h2 className="text-lg font-semibold mb-3">Create User</h2>
+        <CardContent>
+          <h2 className="text-3xl mb-3">Create User</h2>
           <form onSubmit={handleCreateUser} className="space-y-3">
             <div className="flex gap-3 flex-wrap">
               <Input
@@ -217,8 +217,8 @@ export default function AdminRoute() {
 
       {/* User List */}
       <Card>
-        <CardContent className="pt-6">
-          <h2 className="text-lg font-semibold mb-3">Users</h2>
+        <CardContent>
+          <h2 className="text-3xl mb-3">Users</h2>
           <Table>
             <TableHeader>
               <TableRow>

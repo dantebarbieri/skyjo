@@ -5,6 +5,9 @@ import { StrategyDescriptionsDataSchema } from '@/schemas';
 // Module-level cache so WASM functions are accessible after init
 let wasmModule: typeof import('../../pkg/skyjo_wasm.js') | null = null;
 
+/** The engine, once `useWasm` has loaded it. */
+export const loadedWasm = () => wasmModule;
+
 export interface WasmState {
   ready: boolean;
   strategies: string[];

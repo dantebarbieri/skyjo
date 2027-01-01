@@ -46,8 +46,8 @@ export default function LoginRoute() {
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
       <Card className="w-full max-w-sm">
-        <CardContent className="pt-6">
-          <h1 className="text-xl font-bold mb-4 text-center">Sign In</h1>
+        <CardContent>
+          <h1 className="text-4xl mb-4 text-center">Sign In</h1>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="text-sm font-medium" htmlFor="username">

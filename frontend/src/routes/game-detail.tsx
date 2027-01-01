@@ -73,7 +73,7 @@ export default function GameDetailRoute() {
 
       {/* Game metadata */}
       <div>
-        <h1 className="text-2xl font-bold">Game Detail</h1>
+        <h1 className="text-4xl">Game Detail</h1>
         <div className="flex flex-wrap gap-4 mt-1 text-sm text-muted-foreground">
           {game.room_code && <span>Room: {game.room_code}</span>}
           <span>Rules: {game.rules}</span>
@@ -135,10 +135,10 @@ export default function GameDetailRoute() {
                           >
                             {score.adjusted_score}
                             {score.went_out && (
-                              <span className="text-[10px] ml-0.5">*</span>
+                              <span className="text-xs ml-0.5">*</span>
                             )}
                           </div>
-                          <div className="text-[10px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             {score.cumulative_score}
                           </div>
                         </TableCell>
@@ -155,12 +155,12 @@ export default function GameDetailRoute() {
                       className={cn(
                         'text-center text-sm',
                         p.is_winner &&
-                          'text-green-600 dark:text-green-400',
+                          'text-good',
                       )}
                     >
                       {p.final_score}
                       {p.is_winner && (
-                        <span className="text-[10px] ml-0.5">W</span>
+                        <span className="text-xs ml-0.5">W</span>
                       )}
                     </TableCell>
                   ))}
@@ -169,10 +169,10 @@ export default function GameDetailRoute() {
             </Table>
           </div>
 
-          <div className="mt-2 text-[10px] text-muted-foreground">
+          <div className="mt-2 text-xs text-muted-foreground">
             * = went out | <strong>Bold</strong> = lowest round score |{' '}
             <span className="text-destructive">Red</span> = penalized |{' '}
-            <span className="text-green-600">W</span> = winner |{' '}
+            <span className="text-good">W</span> = winner |{' '}
             <span className="italic">Small number</span> = cumulative score
           </div>
         </CardContent>

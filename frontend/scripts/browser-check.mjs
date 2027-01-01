@@ -101,7 +101,7 @@ async function checkSite(browser, host, accounts) {
   });
 
   await ann.goto(site);
-  await ann.waitForURL(`${site}/rules`);
+  await ann.getByRole('navigation', { name: 'Start here' }).getByRole('link', { name: /^Play now/ }).waitFor();
   check(true, 'home opens');
   check((await ann.getByRole('link', { name: 'All games' }).first().getAttribute('href')) === '/', '"All games" leads to the portal');
   check((await linksOf(ann)).every(inside), 'home links stay inside the game', (await linksOf(ann)).join());
@@ -119,6 +119,18 @@ async function checkSite(browser, host, accounts) {
   await button(ann, 'Resume Saved Game').click();
   await ann.getByText('Bot Speed:').waitFor();
   check(true, 'local game: resumed after a refresh');
+  await ann.goto(site);
+  await ann.getByRole('link', { name: /^Continue your game/ }).click();
+  await ann.getByText('Bot Speed:').waitFor();
+  check(true, 'home: goes on with the saved game');
+
+  await button(ann, 'Light or dark').click();
+  await ann.getByRole('radio', { name: 'Dark' }).check();
+  await ann.reload();
+  check(await ann.evaluate(() => document.documentElement.classList.contains('dark')), 'theme: the choice outlives a refresh');
+  await button(ann, 'Light or dark').click();
+  await ann.getByRole('radio', { name: 'Same as this device' }).check();
+  check(!await ann.evaluate(() => document.documentElement.classList.contains('dark')), 'theme: back to following the device');
 
   await ann.goto(`${site}/simulator`);
   await button(ann, 'Run & Save Histories').click();
@@ -262,7 +274,7 @@ async function checkAccounts(browser, host, accounts) {
   const ada = { id: randomUUID(), name: 'Ada', kind: 'full', flag: null };
 
   accounts.sessions.length = 0;
-  for (const path of ['/rules', '/play/local', '/simulator', `/replay/${REPLAY}`, '/play/online']) {
+  for (const path of ['/', '/rules', '/play/local', '/simulator', `/replay/${REPLAY}`, '/play/online']) {
     await page.goto(site + path);
     await bar.getByRole('link', { name: 'Sign in' }).waitFor();
   }
@@ -515,7 +527,7 @@ async function checkSharing(browser, host, accounts, issuer) {
   await visitor.getByRole('heading', { name: 'This replay cannot be played here' }).waitFor();
   check(true, 'shared page: a replay of another version is explained');
   await visitor.getByRole('link', { name: 'See the game' }).click();
-  await visitor.waitForURL(`${site}/rules`);
+  await visitor.getByRole('navigation', { name: 'Start here' }).waitFor();
   await visitor.locator('accounts-header').getByText('Ada').first().waitFor();
   check(asked.some((path) => path.startsWith('/accounts/')), 'shared page: going on to the game finds the account');
   check(errors.length === 0, 'sharing: no page errors', errors.join(' | '));

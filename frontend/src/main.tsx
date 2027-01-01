@@ -1,10 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { WasmProvider } from '@/contexts/wasm-context';
 import { AuthProvider } from '@/contexts/auth-context';
 import { SharedAccountsProvider } from '@/lib/shared-accounts';
 import App from './App';
+import HomeRoute from '@/routes/home';
+import NotFoundRoute from '@/routes/not-found';
 import SimulatorRoute from '@/routes/simulator';
 import PlayRoute from '@/routes/play';
 import PlayOnlineRoute, { OldRoomRoute } from '@/routes/play-online';
@@ -23,7 +25,10 @@ import GameDetailRoute from '@/routes/game-detail';
 import ReplayRoute from '@/routes/replay';
 import SharedReplayRoute from '@/routes/shared-replay';
 import ScorecardRoute from '@/routes/scorecard';
+import { startTheme } from '@/lib/theme';
 import './index.css';
+
+startTheme();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -33,7 +38,7 @@ createRoot(document.getElementById('root')!).render(
         <WasmProvider>
           <Routes>
             <Route element={<App />}>
-              <Route index element={<Navigate to="/rules" replace />} />
+              <Route index element={<HomeRoute />} />
               <Route path="simulator" element={<SimulatorRoute />} />
               <Route path="play" element={<PlayMenuRoute />} />
               <Route path="play/local" element={<PlayRoute />} />
@@ -55,6 +60,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="leaderboard/:gameId" element={<GameDetailRoute />} />
               <Route path="replay/:id" element={<ReplayRoute />} />
               <Route path="shared/:token" element={<SharedReplayRoute />} />
+              <Route path="*" element={<NotFoundRoute />} />
             </Route>
           </Routes>
         </WasmProvider>

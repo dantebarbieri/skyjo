@@ -32,9 +32,9 @@ export default function RegisterRoute() {
   if (!isLoading && !registrationEnabled) {
     return (
       <div className="text-center py-12 text-muted-foreground">
-        <p className="text-lg font-medium mb-2">Registration is disabled</p>
+        <h1 className="text-4xl mb-2 text-foreground">Registration is disabled</h1>
         <p>Public registration has not been enabled by the administrator.</p>
-        <Link to="/login" className="text-primary underline mt-4 inline-block">
+        <Link to="/login" className="mt-2 inline-flex min-h-11 items-center text-primary underline underline-offset-4">
           Sign in instead
         </Link>
       </div>
@@ -87,9 +87,9 @@ export default function RegisterRoute() {
   return (
     <div className="flex items-center justify-center min-h-[70vh]">
       <Card className="w-full max-w-md">
-        <CardContent className="pt-6">
+        <CardContent>
           <div className="text-center mb-6">
-            <h1 className="text-2xl font-bold">Create Account</h1>
+            <h1 className="text-4xl">Create Account</h1>
             <p className="text-sm text-muted-foreground mt-2">
               Sign up to track your games on the leaderboard.
             </p>

@@ -72,17 +72,17 @@ function TableOfContents() {
   }, []);
 
   return (
-    <nav className="sticky top-0 lg:top-8 z-10 bg-background py-2 lg:py-0 shrink-0 border-b lg:border-b-0 -mx-3 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:px-0 lg:self-start">
+    <nav className="sticky top-0 lg:top-8 z-10 bg-background py-2 lg:py-0 shrink-0 border-b lg:border-b-0 -mx-4 px-4 lg:mx-0 lg:px-0 lg:self-start">
       {/* Horizontal scrollable nav on small/medium screens, vertical sidebar on large */}
-      <ul className="flex lg:flex-col gap-1 text-sm overflow-x-auto pb-1 lg:pb-0 lg:w-48">
+      <ul className="flex lg:flex-col gap-1 text-sm overflow-x-auto lg:w-48">
         {sections.map(({ id, label }) => (
           <li key={id} className="shrink-0">
             <a
               href={`#${id}`}
               className={cn(
-                'block px-3 py-1 rounded-md transition-colors whitespace-nowrap',
+                'flex min-h-11 items-center rounded-md px-3 whitespace-nowrap',
                 active === id
-                  ? 'bg-accent text-accent-foreground font-medium'
+                  ? 'bg-accent font-semibold text-accent-foreground underline decoration-2 underline-offset-4'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
@@ -100,9 +100,9 @@ function TableOfContents() {
 function OverviewSection() {
   return (
     <section id="overview" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Overview</h2>
+      <h2 className="text-3xl mb-4">Overview</h2>
       <Card>
-        <CardContent className="pt-6 space-y-3 text-sm leading-relaxed">
+        <CardContent className="space-y-3 leading-relaxed">
           <p>
             <strong>Skyjo</strong> is a card game for 2-8 players. The goal is to have the{' '}
             <strong>lowest cumulative score</strong> across multiple rounds. Each player has a grid
@@ -137,10 +137,10 @@ const DECK_COMPOSITION: { value: number; count: number }[] = [
 function CardsSection() {
   return (
     <section id="cards" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Cards & Deck</h2>
+      <h2 className="text-3xl mb-4">Cards & Deck</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4">
-          <p className="text-sm leading-relaxed">
+        <CardContent className="space-y-4">
+          <p className="leading-relaxed">
             The deck contains <strong>150 cards</strong> with values from <strong>-2</strong> to{' '}
             <strong>12</strong>. Lower cards are better — negative cards reduce your score!
           </p>
@@ -153,11 +153,11 @@ function CardsSection() {
             ))}
           </div>
           <div className="text-xs text-muted-foreground space-y-1 pt-2 border-t">
-            <p><span className="inline-block w-3 h-3 rounded bg-purple-600 align-middle mr-1" /> Purple: negative values (-2, -1)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-sky-300 align-middle mr-1" /> Blue: zero (0)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-green-500 align-middle mr-1" /> Green: low (1-4)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-yellow-400 align-middle mr-1" /> Yellow: mid (5-8)</p>
-            <p><span className="inline-block w-3 h-3 rounded bg-red-500 align-middle mr-1" /> Red: high (9-12)</p>
+            <p><span className="inline-block w-3 h-3 rounded bg-negative align-middle mr-1" /> Purple: negative values (-2, -1)</p>
+            <p><span className="inline-block w-3 h-3 rounded bg-zero align-middle mr-1" /> Blue: zero (0)</p>
+            <p><span className="inline-block w-3 h-3 rounded bg-low align-middle mr-1" /> Green: low (1-4)</p>
+            <p><span className="inline-block w-3 h-3 rounded bg-mid align-middle mr-1" /> Yellow: mid (5-8)</p>
+            <p><span className="inline-block w-3 h-3 rounded bg-high align-middle mr-1" /> Red: high (9-12)</p>
           </div>
         </CardContent>
       </Card>
@@ -187,10 +187,10 @@ function SetupSection() {
 
   return (
     <section id="setup" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Setup</h2>
+      <h2 className="text-3xl mb-4">Setup</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="text-sm leading-relaxed space-y-2">
+        <CardContent className="space-y-4">
+          <div className="space-y-2 leading-relaxed">
             <p>
               Each player is dealt <strong>12 cards</strong> arranged in a 3x4 grid, all
               face-down. Then each player <strong>flips 2 cards</strong> of their choice to
@@ -397,10 +397,10 @@ function TurnFlowSection() {
 
   return (
     <section id="turns" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Turn Flow</h2>
+      <h2 className="text-3xl mb-4">Turn Flow</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="text-sm leading-relaxed space-y-2">
+        <CardContent className="space-y-4">
+          <div className="space-y-2 leading-relaxed">
             <p>On your turn, you have two options:</p>
             <ol className="list-decimal list-inside space-y-1 ml-2">
               <li>
@@ -419,7 +419,7 @@ function TurnFlowSection() {
             </ol>
           </div>
 
-          <div className="border rounded-lg p-4 bg-muted/30 space-y-4">
+          <div className="border rounded-lg p-3 sm:p-4 bg-table space-y-4">
             <div className="text-sm font-medium text-center">{message}</div>
 
             {/* Draw area — horizontal row matching real gameplay layout */}
@@ -436,7 +436,7 @@ function TurnFlowSection() {
                   )}
                 >
                   <span className="text-xs text-muted-foreground">Deck</span>
-                  <div className={cn('rounded-lg', phase === 'choose_draw' && 'ring-2 ring-blue-400')}>
+                  <div className={cn('rounded-lg', phase === 'choose_draw' && 'ring-3 ring-turn')}>
                     <SkyjoCard slot={{ Hidden: 0 }} size="md" />
                   </div>
                 </button>
@@ -451,7 +451,7 @@ function TurnFlowSection() {
                   )}
                 >
                   <span className="text-xs text-muted-foreground">Discard</span>
-                  <div className={cn('rounded-lg', phase === 'choose_draw' && 'ring-2 ring-blue-400')}>
+                  <div className={cn('rounded-lg', phase === 'choose_draw' && 'ring-3 ring-turn')}>
                     <SkyjoCard slot={{ Revealed: discardTop }} size="md" />
                   </div>
                 </button>
@@ -463,7 +463,7 @@ function TurnFlowSection() {
                 <div className="flex flex-col items-center gap-1">
                   <span className="text-xs text-muted-foreground">Drawn</span>
                   {drawnCard !== null ? (
-                    <div className="ring-2 ring-green-400 rounded-lg">
+                    <div className="ring-3 ring-good rounded-lg">
                       <SkyjoCard slot={{ Revealed: drawnCard }} size="md" />
                     </div>
                   ) : (
@@ -588,10 +588,10 @@ function ColumnClearSection() {
 
   return (
     <section id="columns" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Column Clearing</h2>
+      <h2 className="text-3xl mb-4">Column Clearing</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="text-sm leading-relaxed space-y-2">
+        <CardContent className="space-y-4">
+          <div className="space-y-2 leading-relaxed">
             <p>
               When all cards in a column are <strong>revealed</strong> and have the{' '}
               <strong>same value</strong>, the entire column is <strong>discarded</strong>. This
@@ -600,7 +600,7 @@ function ColumnClearSection() {
             <p>Column clearing can happen during your turn or at the end of a round.</p>
           </div>
 
-          <div className="border rounded-lg p-4 bg-muted/30 space-y-4">
+          <div className="border rounded-lg p-3 sm:p-4 bg-table space-y-4">
             <div className="text-sm font-medium text-center">
               {phase === 'ready' && (
                 <>You drew from the deck and discarded. Now flip a hidden card — tap the <strong>pulsing card</strong> in column 2.</>
@@ -711,10 +711,10 @@ function ColumnClearSection() {
 function GoingOutSection() {
   return (
     <section id="going-out" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Going Out & Penalties</h2>
+      <h2 className="text-3xl mb-4">Going Out & Penalties</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="text-sm leading-relaxed space-y-2">
+        <CardContent className="space-y-4">
+          <div className="space-y-2 leading-relaxed">
             <p>
               When a player <strong>reveals all</strong> their cards, the round enters its final
               phase. Every other player gets <strong>one more turn</strong>, then the round ends
@@ -727,9 +727,9 @@ function GoingOutSection() {
             </p>
           </div>
 
-          <div className="border rounded-lg p-4 bg-muted/30">
-            <h4 className="text-sm font-semibold mb-3">Penalty Examples</h4>
-            <div className="overflow-x-auto">
+          <div className="border rounded-lg p-3 sm:p-4 bg-table">
+            <h3 className="text-sm font-semibold mb-3">Penalty Examples</h3>
+            <div className="overflow-x-auto" role="region" aria-label="Penalty examples" tabIndex={0}>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b">
@@ -745,28 +745,28 @@ function GoingOutSection() {
                     <td className="py-2 pr-4">Solo lowest</td>
                     <td className="text-center py-2 px-2">8</td>
                     <td className="text-center py-2 px-2">15</td>
-                    <td className="text-center py-2 px-2 text-green-600">No</td>
+                    <td className="text-center py-2 px-2 text-good">No</td>
                     <td className="text-center py-2 px-2 font-medium">8</td>
                   </tr>
                   <tr className="border-b">
                     <td className="py-2 pr-4">Tied for lowest</td>
                     <td className="text-center py-2 px-2">10</td>
                     <td className="text-center py-2 px-2">10</td>
-                    <td className="text-center py-2 px-2 text-red-600">Yes (tie)</td>
+                    <td className="text-center py-2 px-2 text-destructive">Yes (tie)</td>
                     <td className="text-center py-2 px-2 font-medium">20</td>
                   </tr>
                   <tr className="border-b">
                     <td className="py-2 pr-4">Not lowest</td>
                     <td className="text-center py-2 px-2">12</td>
                     <td className="text-center py-2 px-2">8</td>
-                    <td className="text-center py-2 px-2 text-red-600">Yes</td>
+                    <td className="text-center py-2 px-2 text-destructive">Yes</td>
                     <td className="text-center py-2 px-2 font-medium">24</td>
                   </tr>
                   <tr>
                     <td className="py-2 pr-4">Negative score</td>
                     <td className="text-center py-2 px-2">-3</td>
                     <td className="text-center py-2 px-2">-5</td>
-                    <td className="text-center py-2 px-2 text-green-600">No (exempt)</td>
+                    <td className="text-center py-2 px-2 text-good">No (exempt)</td>
                     <td className="text-center py-2 px-2 font-medium">-3</td>
                   </tr>
                 </tbody>
@@ -811,10 +811,10 @@ function ScoringSection() {
 
   return (
     <section id="scoring" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Scoring</h2>
+      <h2 className="text-3xl mb-4">Scoring</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="text-sm leading-relaxed space-y-2">
+        <CardContent className="space-y-4">
+          <div className="space-y-2 leading-relaxed">
             <p>
               At the end of each round, every player's score is the <strong>sum of all their
               remaining cards</strong>. Cleared columns count as 0. Scores accumulate across rounds.
@@ -832,8 +832,8 @@ function ScoringSection() {
           )}
 
           {sampleHistory && (
-            <div className="border rounded-lg p-4 bg-muted/30">
-              <h4 className="text-sm font-semibold mb-2">Sample Game Score Sheet</h4>
+            <div className="border rounded-lg p-3 sm:p-4 bg-table">
+              <h3 className="text-sm font-semibold mb-2">Sample Game Score Sheet</h3>
               <ScoringSheet history={sampleHistory} onClose={() => {}} />
             </div>
           )}
@@ -850,9 +850,9 @@ function ScoringSection() {
 function StrategyGuideSection() {
   return (
     <section id="strategy-guide" className="scroll-mt-12 lg:scroll-mt-20">
-      <h2 className="text-2xl font-bold mb-4">Strategy Guide</h2>
+      <h2 className="text-3xl mb-4">Strategy Guide</h2>
       <Card>
-        <CardContent className="pt-6 space-y-4 text-sm leading-relaxed">
+        <CardContent className="space-y-4 leading-relaxed">
           <p>
             Skyjo rewards a balance of <strong>risk management</strong> and{' '}
             <strong>information advantage</strong>. Here are the key principles that strong players
@@ -891,7 +891,7 @@ function StrategyGuideSection() {
           <div className="pt-2">
             <Link
               to="/rules/strategies"
-              className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
+              className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline underline-offset-4"
             >
               Explore the full Strategy Guide
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
@@ -907,7 +907,7 @@ export default function RulesRoute() {
   useDocumentTitle('Rules');
   return (
     <>
-      <h1 className="text-3xl font-bold mb-6">How to Play Skyjo</h1>
+      <h1 className="text-4xl mb-6">How to Play Skyjo</h1>
       <div className="flex flex-col lg:flex-row gap-4 lg:gap-8">
         <TableOfContents />
         <div className="flex-1 space-y-8 min-w-0">

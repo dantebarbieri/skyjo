@@ -56,13 +56,13 @@ function ScoreBadges({ game }: { game: GameSummary }) {
           key={i}
           className={cn(
             'text-xs',
-            p.is_winner && 'font-bold text-green-600 dark:text-green-400',
+            p.is_winner && 'font-bold text-good',
           )}
         >
           {i > 0 && ', '}
           {p.final_score}
           {p.is_winner && (
-            <span className="text-[10px] ml-0.5">W</span>
+            <span className="text-xs ml-0.5">W</span>
           )}
         </span>
       ))}
@@ -90,20 +90,20 @@ export default function LeaderboardRoute() {
     <div className="space-y-6">
       <div className="flex items-center gap-2">
         <Trophy className="h-6 w-6" />
-        <h1 className="text-2xl font-bold">Leaderboard</h1>
+        <h1 className="text-4xl">Leaderboard</h1>
       </div>
 
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <CardTitle>Game History</CardTitle>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>{lb.total} games</span>
               <Select
                 value={String(lb.perPage)}
                 onValueChange={(v) => lb.setPerPage(parseInt(v))}
               >
-                <SelectTrigger className="w-20 h-8">
+                <SelectTrigger className="w-32" aria-label="Games on each page">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -130,7 +130,7 @@ export default function LeaderboardRoute() {
               aria-label={lb.signedIn ? 'Search names in your games, or bots' : 'Search bots'}
               value={lb.filters.playerName}
               onChange={(e) => lb.setFilters({ playerName: e.target.value })}
-              className="w-32 sm:w-40 h-8 text-sm"
+              className="w-full sm:w-56"
             />
             <Select
               value={lb.filters.numPlayers !== null ? String(lb.filters.numPlayers) : 'all'}
@@ -138,7 +138,7 @@ export default function LeaderboardRoute() {
                 lb.setFilters({ numPlayers: v === 'all' ? null : parseInt(v) })
               }
             >
-              <SelectTrigger className="w-28 h-8">
+              <SelectTrigger className="w-36" aria-label="Number of players">
                 <SelectValue placeholder="Players" />
               </SelectTrigger>
               <SelectContent>
@@ -156,7 +156,7 @@ export default function LeaderboardRoute() {
                 lb.setFilters({ rules: v === 'all' ? null : v })
               }
             >
-              <SelectTrigger className="w-28 h-8">
+              <SelectTrigger className="w-36" aria-label="Rules">
                 <SelectValue placeholder="Rules" />
               </SelectTrigger>
               <SelectContent>
@@ -212,7 +212,7 @@ export default function LeaderboardRoute() {
                 {showYourScore && (
                   <TableHead className="text-right">Your Score</TableHead>
                 )}
-                <TableHead className="w-20" />
+                <TableHead className="w-20"><span className="sr-only">View</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -246,7 +246,7 @@ export default function LeaderboardRoute() {
                             key={i}
                             className={cn(
                               'text-xs inline-flex items-center',
-                              p.is_bot && 'any-pointer-coarse:min-h-11',
+                              p.is_bot && 'whitespace-nowrap any-pointer-coarse:min-h-11',
                             )}
                           >
                             <SeatName name={p.name} bot={p.is_bot ? { strategy: p.bot_strategy } : null} />
@@ -283,9 +283,9 @@ export default function LeaderboardRoute() {
             </TableBody>
           </Table>
 
-          <div className="px-4 py-2 text-[10px] text-muted-foreground border-t">
-            <span className="text-green-600 font-bold">Green bold</span> = winner |{' '}
-            <span className="text-[10px]">W</span> = winner
+          <div className="px-4 py-2 text-xs text-muted-foreground border-t">
+            <span className="text-good font-bold">Green bold</span> = winner |{' '}
+            <span className="text-xs">W</span> = winner
           </div>
 
           {totalPages > 1 && (
@@ -295,11 +295,7 @@ export default function LeaderboardRoute() {
                   <PaginationItem>
                     <PaginationPrevious
                       onClick={() => handlePageChange(lb.page - 1)}
-                      className={
-                        lb.page <= 1
-                          ? 'pointer-events-none opacity-50'
-                          : 'cursor-pointer'
-                      }
+                      disabled={lb.page <= 1}
                     />
                   </PaginationItem>
                   {Array.from(
@@ -320,7 +316,6 @@ export default function LeaderboardRoute() {
                           <PaginationLink
                             isActive={pageIdx === lb.page}
                             onClick={() => handlePageChange(pageIdx)}
-                            className="cursor-pointer"
                           >
                             {pageIdx}
                           </PaginationLink>
@@ -331,11 +326,7 @@ export default function LeaderboardRoute() {
                   <PaginationItem>
                     <PaginationNext
                       onClick={() => handlePageChange(lb.page + 1)}
-                      className={
-                        lb.page >= totalPages
-                          ? 'pointer-events-none opacity-50'
-                          : 'cursor-pointer'
-                      }
+                      disabled={lb.page >= totalPages}
                     />
                   </PaginationItem>
                 </PaginationContent>

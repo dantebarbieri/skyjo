@@ -4,12 +4,12 @@ import { cn } from '@/lib/utils';
 import { getCardColorGroup, type CardColorGroup } from '@/lib/card-styles';
 import { useMouseSubscription, type MousePosition } from '@/hooks/use-mouse-position';
 
-const COLOR_CONFIG: Record<CardColorGroup, { bg: string; text: string; cornerBg: string }> = {
-  negative: { bg: 'from-purple-500 to-purple-700', text: 'text-white', cornerBg: 'bg-white/90' },
-  zero: { bg: 'from-sky-200 to-sky-400', text: 'text-sky-900', cornerBg: 'bg-white/90' },
-  low: { bg: 'from-green-400 to-green-600', text: 'text-white', cornerBg: 'bg-white/90' },
-  mid: { bg: 'from-yellow-300 to-yellow-500', text: 'text-yellow-900', cornerBg: 'bg-white/90' },
-  high: { bg: 'from-red-400 to-red-600', text: 'text-white', cornerBg: 'bg-white/90' },
+const FACES: Record<CardColorGroup, string> = {
+  negative: 'bg-negative text-on-negative mosaic',
+  zero: 'bg-zero text-on-zero mosaic-pale',
+  low: 'bg-low text-on-low mosaic',
+  mid: 'bg-mid text-on-mid mosaic-pale',
+  high: 'bg-high text-on-high mosaic',
 };
 
 interface SkyjoCardProps {
@@ -21,15 +21,16 @@ interface SkyjoCardProps {
 }
 
 const SIZES = {
-  sm: 'w-10 h-14 text-sm',
-  md: 'w-14 h-20 text-xl',
-  lg: 'w-18 h-26 text-3xl',
+  sm: 'w-[min(2.75rem,15vw)] aspect-[44/62] text-[24px]',
+  md: 'w-[min(3.5rem,17vw)] aspect-[56/80] text-[32px]',
+  lg: 'w-[min(4.5rem,20vw)] aspect-[72/104] text-[44px]',
 };
 
+/** Small cards have no room for corner numbers that can be read. */
 const CORNER_SIZES = {
-  sm: 'text-[7px] w-3 h-3',
-  md: 'text-[9px] w-3.5 h-3.5',
-  lg: 'text-[11px] w-4 h-4',
+  sm: 'hidden',
+  md: 'text-[12px] w-[17px] h-[17px]',
+  lg: 'text-[13px] w-[20px] h-[20px]',
 };
 
 const MAX_TILT = 10; // degrees
@@ -101,7 +102,7 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
         {...interactiveProps}
         className={cn(
           SIZES[size],
-          'rounded-lg border-2 border-dashed border-muted-foreground/30 bg-muted/30 flex items-center justify-center select-none',
+          'rounded-lg border-2 border-dashed border-input bg-transparent flex items-center justify-center select-none',
           className
         )}
       />
@@ -116,8 +117,8 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
         {...interactiveProps}
         className={cn(
           SIZES[size],
-          'rounded-lg border-[3px] border-white bg-gradient-to-br from-teal-600 to-teal-800 flex items-center justify-center relative overflow-hidden will-change-transform select-none cursor-default',
-          highlight && 'ring-2 ring-blue-400 ring-offset-1',
+          'rounded-lg border-[3px] border-card-edge bg-back mosaic flex items-center justify-center relative overflow-hidden will-change-transform select-none cursor-default',
+          highlight && 'ring-3 ring-turn',
           className
         )}
         style={{
@@ -125,8 +126,7 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
         }}
       >
-        <div className="absolute inset-0 bg-hex-pattern opacity-50" />
-        <span className="relative text-white font-bold text-center leading-tight" style={{ fontSize: size === 'sm' ? '0.5rem' : size === 'md' ? '0.6rem' : '0.7rem' }}>
+        <span className="relative font-display text-white font-black tracking-wide text-center leading-tight" style={{ fontSize: size === 'sm' ? '14px' : size === 'md' ? '16px' : '21px' }}>
           SKYJO
         </span>
       </div>
@@ -134,8 +134,6 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
   }
 
   const value = slot.Revealed;
-  const group = getCardColorGroup(value);
-  const colors = COLOR_CONFIG[group];
   const valueStr = String(value);
 
   return (
@@ -145,8 +143,8 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
       {...interactiveProps}
       className={cn(
         SIZES[size],
-        `rounded-lg border-[3px] border-white bg-gradient-to-br ${colors.bg} ${colors.text} flex items-center justify-center relative overflow-hidden will-change-transform select-none cursor-default`,
-        highlight && 'ring-2 ring-blue-400 ring-offset-1',
+        `rounded-lg border-[3px] border-card-edge ${FACES[getCardColorGroup(value)]} flex items-center justify-center relative overflow-hidden will-change-transform select-none cursor-default`,
+        highlight && 'ring-3 ring-turn',
         className
       )}
       style={{
@@ -154,29 +152,26 @@ export default function SkyjoCard({ slot, size = 'md', className, highlight, onC
         boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
       }}
     >
-      {/* Stained-glass mosaic pattern overlay */}
-      <div className="absolute inset-0 bg-hex-pattern opacity-50" />
-
       {/* Top-left corner number in white circle */}
-      <div className={cn(
+      <div aria-hidden className={cn(
         'absolute top-0.5 left-0.5 rounded-full flex items-center justify-center font-bold',
-        colors.cornerBg,
+        'bg-white',
         CORNER_SIZES[size]
       )}>
         <span className="text-gray-800">{valueStr}</span>
       </div>
 
       {/* Bottom-right corner number in white circle, rotated */}
-      <div className={cn(
+      <div aria-hidden className={cn(
         'absolute bottom-0.5 right-0.5 rounded-full flex items-center justify-center font-bold rotate-180',
-        colors.cornerBg,
+        'bg-white',
         CORNER_SIZES[size]
       )}>
         <span className="text-gray-800">{valueStr}</span>
       </div>
 
       {/* Center number */}
-      <span className="relative font-bold z-10">{valueStr}</span>
+      <span className="relative z-10 font-display font-black">{valueStr}</span>
     </div>
   );
 }
@@ -219,7 +214,7 @@ export function PileCard({ value, label, count, hint, size = 'md' }: PileCardPro
         {cardElement}
       </div>
       {hint && (
-        <div className="text-[10px] text-muted-foreground italic">{hint}</div>
+        <div className="text-xs text-muted-foreground">{hint}</div>
       )}
     </div>
   );

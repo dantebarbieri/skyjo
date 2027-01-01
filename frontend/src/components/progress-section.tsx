@@ -66,12 +66,12 @@ export default function ProgressSection({
     <Card>
       <CardHeader className="pb-2">
         <div className="flex items-center gap-2">
-          <CardTitle className="text-base">Progress</CardTitle>
+          <CardTitle className="font-sans text-lg font-bold">Progress</CardTitle>
           <Badge variant={STATUS_VARIANT[status]}>{STATUS_LABEL[status]}</Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-2">
-        <Progress value={pct} className="h-3" />
+        <Progress aria-label="Games simulated" value={pct} className="h-3" />
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {gamesCompleted.toLocaleString()} / {totalGames.toLocaleString()} games ({pct.toFixed(1)}%)

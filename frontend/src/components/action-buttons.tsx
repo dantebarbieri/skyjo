@@ -32,7 +32,6 @@ export function ActionButtons({
               size="icon"
               disabled={!trashEnabled}
               onClick={onToggleFlip}
-              className="h-9 w-9"
               aria-label={wantsFlip ? 'Back to Place Mode' : 'Discard & Flip'}
               aria-pressed={wantsFlip}
             >
@@ -50,7 +49,6 @@ export function ActionButtons({
               size="icon"
               disabled={!undoEnabled}
               onClick={onUndo}
-              className="h-9 w-9"
               aria-label="Undo Draw"
             >
               <Undo2 className="h-4 w-4" />

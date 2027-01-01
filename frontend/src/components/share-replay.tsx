@@ -3,7 +3,6 @@ import { Share2 } from 'lucide-react';
 import { replayLink, type ReplayLink } from '@danteb/accounts-client/replay-share';
 import { Button } from '@/components/ui/button';
 import { useSharedAccount } from '@/lib/shared-accounts';
-import { cn } from '@/lib/utils';
 
 /** How long to wait before asking again whether a game can be shared. */
 const RETRY_MS = 10_000;
@@ -61,7 +60,7 @@ export function ShareReplay({ localRef, className }: { localRef: string; classNa
   return (
     <Button
       variant="outline"
-      className={cn('h-11', className)}
+      className={className}
       onClick={(e) => {
         open(e.currentTarget).catch(() => {});
       }}

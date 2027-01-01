@@ -24,10 +24,10 @@ import type {
 
 const COMPLEXITY_COLORS: Record<string, string> = {
   Trivial: 'bg-muted text-muted-foreground',
-  Low: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
+  Low: 'bg-good-soft text-good',
   Medium:
-    'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  High: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
+    'bg-win-soft text-foreground',
+  High: 'bg-destructive/5 text-destructive',
 };
 
 // --- Decision Logic Renderers ---
@@ -51,7 +51,7 @@ function PriorityRuleItem({
     <div className="flex gap-2 items-start">
       <Badge
         variant="outline"
-        className="shrink-0 mt-0.5 size-5 justify-center rounded-full p-0 text-[10px] font-semibold"
+        className="shrink-0 mt-0.5 size-5 justify-center rounded-full p-0 text-xs font-semibold"
       >
         {index + 1}
       </Badge>
@@ -70,7 +70,7 @@ function PriorityRuleItem({
   return (
     <li className="py-1">
       <Collapsible>
-        <CollapsibleTrigger className="w-full text-left group cursor-pointer">
+        <CollapsibleTrigger className="group min-h-11 w-full cursor-pointer text-left">
           <div className="flex items-start gap-1">
             <div className="flex-1">{content}</div>
             <span className="text-muted-foreground text-xs shrink-0 mt-1 group-data-[state=open]:rotate-90 transition-transform">
@@ -107,7 +107,7 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
           <span className="text-sm">{node.action}</span>
           {node.detail && (
             <Collapsible>
-              <CollapsibleTrigger className="text-xs text-muted-foreground cursor-pointer hover:text-foreground ml-1">
+              <CollapsibleTrigger className="ml-1 min-h-11 cursor-pointer text-xs text-muted-foreground underline underline-offset-4">
                 [details]
               </CollapsibleTrigger>
               <CollapsibleContent>
@@ -130,19 +130,19 @@ function DecisionTreeLogic({ node, depth = 0 }: { node: DecisionNode; depth?: nu
   return (
     <div className={cn('space-y-1', depth > 0 && 'ml-4 pl-3 border-l-2 border-border')}>
       <div className="flex items-start gap-2">
-        <Badge variant="outline" className="shrink-0 mt-0.5 text-[10px] px-1.5 py-0">
+        <Badge variant="outline" className="shrink-0 mt-0.5 text-xs px-1.5 py-0">
           IF
         </Badge>
         <span className="text-sm font-medium">{node.test}</span>
       </div>
-      <div className="ml-4 pl-3 border-l-2 border-green-300 dark:border-green-700 space-y-1">
-        <span className="text-xs font-semibold text-green-700 dark:text-green-400">
+      <div className="ml-4 pl-3 border-l-2 border-good space-y-1">
+        <span className="text-xs font-semibold text-good">
           YES
         </span>
         <DecisionTreeLogic node={node.if_true} depth={depth + 1} />
       </div>
-      <div className="ml-4 pl-3 border-l-2 border-red-300 dark:border-red-700 space-y-1">
-        <span className="text-xs font-semibold text-red-700 dark:text-red-400">
+      <div className="ml-4 pl-3 border-l-2 border-destructive space-y-1">
+        <span className="text-xs font-semibold text-destructive">
           NO
         </span>
         <DecisionTreeLogic node={node.if_false} depth={depth + 1} />
@@ -178,9 +178,9 @@ function PhaseSection({
 }) {
   return (
     <div className="space-y-2">
-      <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+      <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
         {PHASE_LABELS[phase.phase] ?? phase.label}
-      </h4>
+      </h3>
       <LogicRenderer logic={phase.logic} />
     </div>
   );
@@ -211,7 +211,7 @@ function StrategyDetail({
       {/* Header */}
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <h2 className="text-2xl font-bold">{strategy.name}</h2>
+          <h1 className="text-3xl">{strategy.name}</h1>
           <Badge className={cn('text-xs', COMPLEXITY_COLORS[strategy.complexity])}>
             {strategy.complexity}
           </Badge>
@@ -223,7 +223,7 @@ function StrategyDetail({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Card>
           <CardHeader className="pb-2 pt-3 px-4">
-            <CardTitle className="text-sm font-semibold text-green-700 dark:text-green-400">
+            <CardTitle className="font-sans text-lg font-bold text-good">
               Strengths
             </CardTitle>
           </CardHeader>
@@ -231,7 +231,7 @@ function StrategyDetail({
             <ul className="space-y-1">
               {strategy.strengths.map((s, i) => (
                 <li key={i} className="text-sm flex gap-2">
-                  <span className="text-green-600 dark:text-green-400 shrink-0">+</span>
+                  <span className="text-good shrink-0">+</span>
                   {s}
                 </li>
               ))}
@@ -240,7 +240,7 @@ function StrategyDetail({
         </Card>
         <Card>
           <CardHeader className="pb-2 pt-3 px-4">
-            <CardTitle className="text-sm font-semibold text-red-700 dark:text-red-400">
+            <CardTitle className="font-sans text-lg font-bold text-destructive">
               Weaknesses
             </CardTitle>
           </CardHeader>
@@ -248,7 +248,7 @@ function StrategyDetail({
             <ul className="space-y-1">
               {strategy.weaknesses.map((w, i) => (
                 <li key={i} className="text-sm flex gap-2">
-                  <span className="text-red-600 dark:text-red-400 shrink-0">−</span>
+                  <span className="text-destructive shrink-0">−</span>
                   {w}
                 </li>
               ))}
@@ -260,17 +260,17 @@ function StrategyDetail({
       {/* Decision Phases / Neural Network */}
       {strategy.name === 'Genetic' ? (
         <div className="space-y-5">
-          <h3 className="text-lg font-semibold">Neural Network</h3>
+          <h2 className="text-lg font-semibold">Neural Network</h2>
           <NeuralNetworkViz />
           <Separator />
-          <h3 className="text-lg font-semibold">Decision Logic</h3>
+          <h2 className="text-lg font-semibold">Decision Logic</h2>
           {strategy.phases.map((phase) => (
             <PhaseSection key={phase.phase} phase={phase} />
           ))}
         </div>
       ) : (
         <div className="space-y-5">
-          <h3 className="text-lg font-semibold">Decision Logic</h3>
+          <h2 className="text-lg font-semibold">Decision Logic</h2>
           {strategy.phases.map((phase) => (
             <PhaseSection key={phase.phase} phase={phase} />
           ))}
@@ -280,13 +280,13 @@ function StrategyDetail({
       {/* Concepts Used */}
       {usedConcepts.length > 0 && (
         <div className="space-y-3">
-          <h3 className="text-lg font-semibold">Concepts Used</h3>
+          <h2 className="text-lg font-semibold">Concepts Used</h2>
           <div className="space-y-2">
             {usedConcepts.map((c) => (
-              <div key={c.id} className="flex gap-2 items-start text-sm">
+              <div key={c.id} className="flex flex-wrap items-center gap-x-2 text-sm">
                 <a
                   href={`#concept-${c.id}`}
-                  className="shrink-0 font-medium text-primary hover:underline"
+                  className="inline-flex min-h-11 shrink-0 items-center font-medium text-primary underline underline-offset-4"
                 >
                   {c.label}
                 </a>
@@ -305,17 +305,17 @@ function StrategyDetail({
 function CommonConceptsSection({ concepts }: { concepts: CommonConcept[] }) {
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-semibold" id="common-concepts">
+      <h2 className="text-lg font-semibold" id="common-concepts">
         Common Concepts
-      </h3>
+      </h2>
       <p className="text-sm text-muted-foreground">
         Shared techniques used by multiple strategies.
       </p>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {concepts.map((concept) => (
           <Card key={concept.id} id={`concept-${concept.id}`}>
             <CardHeader className="pb-2 pt-3 px-4">
-              <CardTitle className="text-sm font-semibold">
+              <CardTitle className="font-sans text-lg font-bold">
                 {concept.label}
               </CardTitle>
             </CardHeader>
@@ -351,17 +351,17 @@ function StrategyNav({
     <>
       {/* Desktop: vertical sidebar */}
       <nav className="hidden lg:block sticky top-20 space-y-1 min-w-44">
-        <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-2">
+        <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-2">
           Strategies
-        </h3>
+        </h2>
         {strategies.map((s) => (
           <button
             key={s.name}
             onClick={() => onSelect(s.name)}
             className={cn(
-              'block w-full text-left px-3 py-1.5 rounded-md text-sm transition-colors',
+              'block min-h-10 w-full cursor-pointer rounded-md px-3 text-left',
               active === s.name
-                ? 'bg-primary/10 text-primary font-medium'
+                ? 'bg-accent font-semibold text-accent-foreground'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted'
             )}
           >
@@ -369,7 +369,7 @@ function StrategyNav({
               {s.name}
               <Badge
                 className={cn(
-                  'text-[9px] px-1 py-0 leading-tight',
+                  'text-xs px-1 py-0 leading-tight',
                   COMPLEXITY_COLORS[s.complexity]
                 )}
               >
@@ -387,13 +387,13 @@ function StrategyNav({
         </a>
       </nav>
       {/* Mobile: horizontal scrollable tabs */}
-      <nav className="lg:hidden sticky top-0 z-10 bg-background flex gap-2 overflow-x-auto py-2 -mx-3 px-3 sm:-mx-4 sm:px-4 border-b">
+      <nav className="lg:hidden sticky top-0 z-10 bg-background flex gap-2 overflow-x-auto py-2 -mx-4 px-4 border-b">
         {strategies.map((s) => (
           <button
             key={s.name}
             onClick={() => onSelect(s.name)}
             className={cn(
-              'shrink-0 px-3 py-1.5 rounded-full text-sm border transition-colors',
+              'min-h-11 shrink-0 cursor-pointer rounded-md border px-3 font-medium',
               active === s.name
                 ? 'bg-primary text-primary-foreground border-primary'
                 : 'bg-background text-muted-foreground border-border hover:text-foreground'
@@ -436,7 +436,7 @@ export default function StrategiesRoute() {
     setActive(name);
     navigate(`/rules/strategies/${name}`, { replace: true });
     // On mobile, scroll to top of content
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
   };
 
   if (!data) {

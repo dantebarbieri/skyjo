@@ -19,11 +19,11 @@ export function getCardColorGroup(value: CardValue): CardColorGroup {
  * - High (9-12): Red
  */
 export const CARD_COLORS: Record<CardColorGroup, { bg: string; text: string; border: string }> = {
-  negative: { bg: 'bg-purple-600', text: 'text-white', border: 'border-purple-700' },
-  zero: { bg: 'bg-sky-300', text: 'text-sky-900', border: 'border-sky-400' },
-  low: { bg: 'bg-green-500', text: 'text-white', border: 'border-green-600' },
-  mid: { bg: 'bg-yellow-400', text: 'text-yellow-900', border: 'border-yellow-500' },
-  high: { bg: 'bg-red-500', text: 'text-white', border: 'border-red-600' },
+  negative: { bg: 'bg-negative', text: 'text-on-negative', border: 'border-negative' },
+  zero: { bg: 'bg-zero', text: 'text-on-zero', border: 'border-zero' },
+  low: { bg: 'bg-low', text: 'text-on-low', border: 'border-low' },
+  mid: { bg: 'bg-mid', text: 'text-on-mid', border: 'border-mid' },
+  high: { bg: 'bg-high', text: 'text-on-high', border: 'border-high' },
 };
 
 /** CSS color values for column-clear border animation (keyed by color group) */

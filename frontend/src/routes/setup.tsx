@@ -75,9 +75,9 @@ export default function SetupRoute() {
   return (
     <div className="flex items-center justify-center min-h-[70vh]">
       <Card className="w-full max-w-md">
-        <CardContent className="pt-6">
+        <CardContent>
           <div className="text-center mb-6">
-            <h1 className="text-2xl font-bold">Welcome to Skyjo</h1>
+            <h1 className="text-4xl">Welcome to Skyjo</h1>
             <p className="text-sm text-muted-foreground mt-2">
               Create the administrator account to get started.
             </p>

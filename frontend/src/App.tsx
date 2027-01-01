@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NavBar from '@/components/nav-bar';
@@ -10,7 +10,39 @@ import { useAuth } from '@/contexts/auth-context';
 import { initApiClient } from '@/lib/api';
 import { isSharedReplay } from '@/lib/paths';
 
+function focusContent() {
+  const main = document.getElementById('content');
+  if (!main) return;
+  main.tabIndex = -1;
+  main.style.outline = 'none';
+  main.focus({ preventScroll: true });
+}
+
+/** Starts each page the visitor goes to at its top, for the eyes and for a screen reader. */
+function useFreshPages() {
+  const { pathname } = useLocation();
+  const how = useNavigationType();
+  const last = useRef(pathname);
+  useEffect(() => {
+    if (last.current === pathname) return;
+    last.current = pathname;
+    // A replaced address is the same page with more to say, such as a room that was joined.
+    if (how === 'REPLACE') return;
+    if (how === 'PUSH') window.scrollTo({ top: 0, behavior: 'instant' });
+    focusContent();
+  }, [pathname, how]);
+}
+
+function SiteFooter() {
+  return (
+    <footer className="gutter mx-auto w-full max-w-7xl pt-4 pb-[max(1.5rem,var(--inset-bottom))] text-sm text-muted-foreground">
+      An unofficial fan project, not affiliated with the makers of Skyjo.
+    </footer>
+  );
+}
+
 export default function App() {
+  useFreshPages();
   const auth = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -35,17 +67,33 @@ export default function App() {
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background text-foreground">
-        <header>
+      <div className="flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
+        <a
+          href="#content"
+          className="sr-only z-50 rounded-md bg-card px-4 py-3 font-medium focus:not-sr-only focus:absolute focus:top-[max(0.5rem,var(--inset-top))] focus:left-[max(0.5rem,var(--inset-left))]"
+          onClick={(event) => {
+            event.preventDefault();
+            focusContent();
+          }}
+        >
+          Skip to the content
+        </a>
+        <header className="border-b">
           <NavBar />
           {!isSharedReplay(location.pathname) && <AccountHeader />}
         </header>
         <ConnectionBanner />
-        <div className="mx-auto max-w-7xl px-3 py-4 sm:px-4 sm:py-6">
+        <main id="content" className="gutter mx-auto w-full max-w-7xl flex-1 py-5 sm:py-8">
           <Outlet />
-        </div>
+        </main>
+        <SiteFooter />
         <PwaUpdatePrompt />
-        <Toaster position="bottom-right" richColors closeButton />
+        <Toaster
+          position="bottom-right"
+          closeButton
+          style={{ '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)', '--normal-border': 'var(--input)' } as CSSProperties}
+          toastOptions={{ classNames: { title: 'text-base', description: 'text-sm' } }}
+        />
       </div>
     </TooltipProvider>
   );

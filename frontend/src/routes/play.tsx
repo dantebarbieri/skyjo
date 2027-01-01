@@ -1,8 +1,10 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import {
   Select,
@@ -70,7 +72,7 @@ function GameSetup({
     return typedNames(lastConfig.player_names, lastConfig.player_types);
   });
   const [playerTypes, setPlayerTypes] = useState<PlayerType[]>(
-    () => lastConfig?.player_types ?? ['Human', 'Human']
+    () => lastConfig?.player_types ?? ['Human', strategies.includes('Greedy') ? 'Bot:Greedy' : 'Human']
   );
   const [selectedRules, setSelectedRules] = useState(
     () => lastConfig?.rules ?? 'Standard'
@@ -146,14 +148,13 @@ function GameSetup({
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-4">
-        <h2 className="text-lg font-semibold">Game Setup</h2>
+      <CardContent className="space-y-4">
+        <h2 className="text-3xl">Game Setup</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Number of Players</label>
+          <Field label="Number of Players">{(control) => (
             <Select value={String(numPlayers)} onValueChange={handleNumPlayersChange}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full" {...control}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -164,12 +165,11 @@ function GameSetup({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          )}</Field>
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Rules</label>
+          <Field label="Rules">{(control) => (
             <Select value={selectedRules} onValueChange={setSelectedRules}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full" {...control}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -180,11 +180,11 @@ function GameSetup({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          )}</Field>
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">Players</label>
+          <h3 className="font-semibold">Players</h3>
           <div className="space-y-2">
             {Array.from({ length: numPlayers }, (_, i) => (
               <div key={i} className="flex flex-col sm:flex-row gap-2">
@@ -194,7 +194,7 @@ function GameSetup({
                     value={playerTypes[i] || 'Human'}
                     onValueChange={(v) => handleTypeChange(i, v as PlayerType)}
                   >
-                    <SelectTrigger className="w-44 shrink-0">
+                    <SelectTrigger className="w-44 grow sm:grow-0" aria-label={`Who plays seat ${i + 1}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -211,7 +211,7 @@ function GameSetup({
                       value={playerTypes[i] === 'Bot:Genetic' ? '__latest__' : playerTypes[i]?.slice(12) || '__latest__'}
                       onValueChange={(v) => handleTypeChange(i, v === '__latest__' ? 'Bot:Genetic' : `Bot:Genetic:${v}` as PlayerType)}
                     >
-                      <SelectTrigger className="w-32 sm:w-40 shrink-0 text-xs">
+                      <SelectTrigger className="w-32 sm:w-40" aria-label={`Generation for seat ${i + 1}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -232,7 +232,7 @@ function GameSetup({
                     </Select>
                   )}
                 </div>
-                <div className="flex gap-2 items-center sm:flex-1 min-w-0 pl-8 sm:pl-0">
+                <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center sm:flex-1 min-w-0 pl-8 sm:pl-0">
                   <Input
                     placeholder={seatNames[i]}
                     aria-label={`Name for player ${i + 1}`}
@@ -246,7 +246,7 @@ function GameSetup({
                   {playerTypes[i] !== 'Human' && (
                     <Link
                       to={`/rules/strategies/${playerTypes[i]?.slice(4) || ''}`}
-                      className="text-muted-foreground hover:text-primary transition-colors shrink-0"
+                      className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent"
                       title={`View ${playerTypes[i]?.slice(4) || ''} strategy guide`}
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
@@ -258,10 +258,10 @@ function GameSetup({
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium">Seed</label>
-          <div className="flex gap-2">
+        <Field label="Seed" hint="The same number deals the same cards.">{(control) => (
+          <div className="flex flex-wrap gap-2">
             <Input
+              {...control}
               type="number"
               value={seed}
               onChange={(e) => setSeed(parseInt(e.target.value) || 0)}
@@ -275,23 +275,21 @@ function GameSetup({
               Random
             </Button>
           </div>
-        </div>
+        )}</Field>
 
         {hasSavedGame && (
-          <Button onClick={onResume} className="w-full">
+          <Button onClick={onResume} size="lg" className="w-full">
             Resume Saved Game
           </Button>
         )}
 
-        <Button onClick={handleStart} variant={hasSavedGame ? 'secondary' : 'default'} className="w-full">
+        <Button onClick={handleStart} variant={hasSavedGame ? 'secondary' : 'default'} size="lg" className="w-full">
           Start New Game
         </Button>
 
-        <Link to="/play/online">
-          <Button variant="outline" className="w-full">
-            Play Online
-          </Button>
-        </Link>
+        <Button variant="outline" className="w-full" asChild>
+          <Link to="/play/online">Play Online</Link>
+        </Button>
 
         <div className="flex justify-center pt-2">
           <Button
@@ -352,7 +350,7 @@ function PlayBoard({
   // Auto-scroll to active player's board on mobile
   useEffect(() => {
     if (window.innerWidth < 640 && activeBoardRef.current) {
-      activeBoardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      activeBoardRef.current.scrollIntoView({ block: 'nearest' });
     }
   }, [activePlayer]);
 
@@ -481,16 +479,16 @@ function PlayBoard({
         className={cn(
           'rounded-lg border p-3 text-center transition-all duration-300',
           hasGoneOut
-            ? 'border-orange-400 border-2 bg-orange-50 dark:bg-orange-950/30'
-            : 'border-border bg-muted/30'
+            ? 'border-last border-2 bg-last-soft'
+            : 'border-border bg-card'
         )}
       >
         {hasGoneOut ? (
           <>
-            <p className="text-sm font-bold text-orange-600 dark:text-orange-400">
+            <p className="text-sm font-bold text-last">
               ⚠ {getPlayerName(state, state.going_out_player!)} has gone out!
             </p>
-            <p className="text-xs text-orange-500 dark:text-orange-400/80 mt-0.5">
+            <p className="text-xs text-last mt-0.5">
               Each remaining player gets one final turn.
             </p>
           </>
@@ -499,7 +497,7 @@ function PlayBoard({
             <p className="text-sm font-medium text-muted-foreground">
               🎮 Local Game · {state.num_players} players
             </p>
-            <p className="text-xs text-muted-foreground/70 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               Round {state.round_number + 1} · {state.deck_remaining} cards in deck
             </p>
           </>
@@ -508,13 +506,13 @@ function PlayBoard({
 
       {/* Status bar */}
       <div className="text-center space-y-1">
-        <h3 className={cn(
+        <h2 className={cn(
           'text-lg font-semibold',
-          state.is_final_turn && 'text-orange-600 dark:text-orange-400'
+          state.is_final_turn && 'text-last'
         )}>
           {getPlayerName(state, activePlayer)}'s{' '}
           {state.is_final_turn ? 'Final Turn!' : 'Turn'}
-        </h3>
+        </h2>
         <p className="text-sm text-muted-foreground">
           Round {state.round_number + 1}
         </p>
@@ -541,7 +539,7 @@ function PlayBoard({
               <div
                 className={cn(
                   'rounded-lg',
-                  isChooseDraw && 'ring-2 ring-blue-400'
+                  isChooseDraw && 'ring-3 ring-turn'
                 )}
               >
                 <SkyjoCard slot={{ Hidden: 0 }} size={cardSizes.draw} />
@@ -575,7 +573,7 @@ function PlayBoard({
                     isChooseDraw &&
                       top !== null &&
                       action_needed.drawable_piles?.includes(pileIdx) &&
-                      'ring-2 ring-blue-400'
+                      'ring-3 ring-turn'
                   )}
                 >
                   {top !== null ? (
@@ -596,7 +594,7 @@ function PlayBoard({
                 {hasDrawnCard ? 'Drawn' : 'Drawn'}
               </span>
               {hasDrawnCard ? (
-                <div className="ring-2 ring-green-400 rounded-lg">
+                <div className="ring-3 ring-good rounded-lg">
                   <SkyjoCard
                     slot={{ Revealed: action_needed.drawn_card! }}
                     size={cardSizes.draw}
@@ -621,7 +619,7 @@ function PlayBoard({
 
       {/* Column clear notification */}
       {state.last_column_clears.length > 0 && (
-        <div className="text-center text-sm font-medium text-green-600">
+        <div className="text-center text-sm font-medium text-good">
           Column cleared! ({state.last_column_clears.map(c => {
             const displaced = c.displaced_card !== null ? `, discarded ${c.displaced_card}` : '';
             return `column ${c.column + 1}${displaced}`;
@@ -640,19 +638,19 @@ function PlayBoard({
               key={playerIdx}
               ref={isActive ? activeBoardRef : undefined}
               className={cn(
-                'rounded-lg border p-3 transition-colors',
-                isActive && !state.is_final_turn && 'border-blue-500 border-2',
-                isActive && state.is_final_turn && 'border-orange-500 border-2 bg-orange-50/50 dark:bg-orange-950/20',
-                !isActive && playerIdx === state.going_out_player && 'border-orange-300 border-2 opacity-75',
+                'rounded-lg border bg-card p-3 transition-colors',
+                isActive && !state.is_final_turn && 'border-turn border-2',
+                isActive && state.is_final_turn && 'border-last border-2 bg-last-soft',
+                !isActive && playerIdx === state.going_out_player && 'border-last border-2',
                 !isActive && playerIdx !== state.going_out_player && 'border-border'
               )}
             >
-              <h4 className="text-sm font-medium mb-2">
+              <h3 className="text-sm font-medium mb-2">
                 <SeatName name={getPlayerName(state, playerIdx)} bot={seatBot(playerTypes[playerIdx])} />
                 {playerIdx === state.going_out_player && (
-                  <span className="text-xs font-semibold text-orange-500 ml-1">✓ went out</span>
+                  <span className="text-xs font-semibold text-last ml-1">✓ went out</span>
                 )}
-              </h4>
+              </h3>
               <div className="flex gap-0.5 sm:gap-1">
                 {Array.from({ length: num_cols }, (_, c) => {
                   const clearInfo = pendingClearColumns?.find(
@@ -747,13 +745,13 @@ function RoundSummary({
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-4">
-        <h2 className="text-xl font-bold text-center">
+      <CardContent className="space-y-4">
+        <h2 className="text-3xl text-center">
           Round {actionNeeded.round_number + 1} Complete
         </h2>
 
         {end_of_round_clears.length > 0 && (
-          <div className="text-center text-sm text-green-600">
+          <div className="text-center text-sm text-good">
             End-of-round column clears:{' '}
             {end_of_round_clears.map(
               (c) => `${getPlayerName(state, c.player_index)} col ${c.column + 1}`
@@ -768,15 +766,15 @@ function RoundSummary({
               key={playerIdx}
               className={cn(
                 'rounded-lg border p-3',
-                playerIdx === going_out_player && 'border-orange-400 border-2'
+                playerIdx === going_out_player && 'border-last border-2'
               )}
             >
-              <h4 className="text-sm font-medium mb-2">
+              <h3 className="text-sm font-medium mb-2">
                 <SeatName name={getPlayerName(state, playerIdx)} bot={seatBot(playerTypes[playerIdx])} />
                 {playerIdx === going_out_player && (
-                  <span className="text-xs text-orange-500 ml-1">(went out)</span>
+                  <span className="text-xs text-last ml-1">(went out)</span>
                 )}
-              </h4>
+              </h3>
               <div
                 className="grid gap-0.5 sm:gap-1"
                 style={{ gridTemplateColumns: `repeat(${state.num_cols}, 1fr)` }}
@@ -799,7 +797,7 @@ function RoundSummary({
         </div>
 
         {/* Score table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">
@@ -866,16 +864,16 @@ function GameOver({
 
   return (
     <Card>
-      <CardContent className="pt-6 space-y-6">
+      <CardContent className="space-y-6">
         <div className="text-center space-y-2">
-          <h2 className="text-2xl font-bold">Game Over!</h2>
+          <h2 className="text-3xl">Game Over!</h2>
           <p className="text-xl text-primary font-semibold">
             {winners.length > 1 ? 'Winners' : 'Winner'}: {winnerNames}
           </p>
         </div>
 
         {/* Final standings */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b">
@@ -893,7 +891,7 @@ function GameOver({
                     key={entry.index}
                     className={cn(
                       'border-b last:border-0',
-                      winners.includes(entry.index) && 'bg-green-50 dark:bg-green-950/20'
+                      winners.includes(entry.index) && 'bg-good-soft'
                     )}
                   >
                     <td className="py-2 pr-4">{rank + 1}</td>
@@ -951,6 +949,16 @@ export default function PlayRoute() {
     if (submitHistory(localSubmission())) submittedRef.current = clientGameId;
   }, [phase, clientGameId, localSubmission, submitHistory]);
 
+  // "Continue your game" on the home page goes straight to the table.
+  const navigate = useNavigate();
+  const resume = (useLocation().state as { resume?: boolean } | null)?.resume ?? false;
+  const resumeGame = game.resumeGame;
+  useEffect(() => {
+    if (!resume) return;
+    resumeGame();
+    navigate('.', { replace: true, state: null });
+  }, [resume, resumeGame, navigate]);
+
   const hasBots = game.playerTypes.some((t) => t !== 'Human');
 
   const handleBotSpeedChange = useCallback((value: string) => {
@@ -973,12 +981,10 @@ export default function PlayRoute() {
 
   return (
     <>
-      <h1 className="text-2xl sm:text-3xl font-bold mb-6">Play Skyjo</h1>
+      <h1 className="text-4xl mb-6">Play Skyjo</h1>
 
       {game.error && (
-        <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-destructive mb-4">
-          {game.error}
-        </div>
+        <Notice kind="problem" className="mb-4">{game.error}</Notice>
       )}
 
       {game.phase === 'setup' && (
@@ -995,13 +1001,13 @@ export default function PlayRoute() {
 
       {(game.phase === 'initial_flips' || game.phase === 'playing') &&
         game.gameState && (
-          <Card>
-            <CardContent className="pt-6">
+          <Card className="bg-table py-3 sm:py-5">
+            <CardContent className="px-2 sm:px-6">
               {hasBots && (
                 <div className="flex items-center gap-2 mb-4">
-                  <label className="text-sm font-medium">Bot Speed:</label>
+                  <label htmlFor="bot-speed" className="text-sm font-medium">Bot Speed:</label>
                   <Select value={botSpeed} onValueChange={handleBotSpeedChange}>
-                    <SelectTrigger className="w-24 sm:w-32">
+                    <SelectTrigger id="bot-speed" className="w-28 sm:w-32">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1076,7 +1082,7 @@ export default function PlayRoute() {
       )}
 
       {game.phase !== 'setup' && (
-        <div className="mt-4 flex justify-center gap-2">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Button
             variant="outline"
             size="sm"

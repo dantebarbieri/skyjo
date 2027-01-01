@@ -46,11 +46,19 @@ const manual = (link: RegExp) => async ({ page }: Scene) => {
 };
 
 const SCENES: Record<string, (scene: Scene) => Promise<unknown>> = {
+  home: open('.', heading('Trade high cards for low ones')),
+  'home-saved-game': async ({ page }) => {
+    await openSave(page, newest.unfinished.save);
+    await expect(deck(page)).toBeEnabled();
+    await page.goto('.');
+    await expect(page.getByRole('link', { name: /^Continue your game/ })).toBeVisible();
+  },
+  'not-found': open('nowhere', heading('There is no page here')),
   rules: open('rules', heading('How to Play Skyjo')),
   strategies: open('rules/strategies', heading(/./)),
   'strategy-greedy': open('rules/strategies/Greedy', heading('Greedy')),
   'strategy-genetic': open('rules/strategies/Genetic', heading('Neural Network')),
-  'play-menu': open('play', heading('Play Skyjo')),
+  'play-menu': open('play', heading('How do you want to play?')),
   setup: open('play/local', ({ page }) => expect(button(page, 'Start New Game')).toBeVisible()),
   'table-first-flips': async ({ page }) => {
     await openSave(page, { config: people(2), actions: [] });

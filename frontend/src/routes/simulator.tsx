@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
+import { Notice } from '@/components/ui/notice';
 import { useWasmContext } from '@/contexts/wasm-context';
 import { useSimulation } from '@/hooks/use-simulation';
 import { useCache } from '@/hooks/use-cache';
@@ -27,7 +28,7 @@ export default function SimulatorRoute() {
   // Auto-scroll to progress when simulation starts
   useEffect(() => {
     if (sim.status === 'running') {
-      progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      progressRef.current?.scrollIntoView({ block: 'start' });
     }
   }, [sim.status]);
 
@@ -50,7 +51,7 @@ export default function SimulatorRoute() {
     setSelectedGameIndex(index);
     // Auto-scroll to the combined view section after render
     requestAnimationFrame(() => {
-      viewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      viewRef.current?.scrollIntoView({ block: 'start' });
     });
   }, []);
 
@@ -67,7 +68,7 @@ export default function SimulatorRoute() {
 
   return (
     <>
-      <h1 className="text-3xl font-bold mb-6">Skyjo Simulator</h1>
+      <h1 className="text-4xl mb-6">Skyjo Simulator</h1>
 
       <div className="space-y-6">
         <ConfigPanel
@@ -86,9 +87,7 @@ export default function SimulatorRoute() {
         />
 
         {sim.error && (
-          <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-destructive">
-            {sim.error}
-          </div>
+          <Notice kind="problem">{sim.error}</Notice>
         )}
 
         <div ref={progressRef}>
@@ -133,7 +132,7 @@ export default function SimulatorRoute() {
           <div ref={viewRef} className="space-y-6">
             {selectedGameIndex !== null && sim.histories?.[selectedGameIndex] && (
               <Card>
-                <CardContent className="pt-6">
+                <CardContent>
                   <ScoringSheet
                     history={sim.histories[selectedGameIndex]}
                     onClose={handleCloseView}
