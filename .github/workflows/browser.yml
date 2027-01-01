@@ -63,6 +63,13 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
+    # Has the browsers, what they need, and always the same fonts, which the list of known problems
+    # depends on. Its version must be the one of @playwright/test, and its system the runner's.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-resolute
+      options: --ipc=host
+    env:
+      DATABASE_URL: postgres://skyjo:skyjo@postgres:5432/skyjo
     services: &postgres
       postgres:
         image: postgres:17-alpine
@@ -92,7 +99,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: cd frontend && pnpm install --frozen-lockfile
-      - run: cd frontend && pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: Journeys, saves, layout and accessibility
         run: cd frontend && pnpm test:e2e --project=${{ matrix.browser }}
       - name: On the shared host
